@@ -1,4 +1,4 @@
-HOST := lus20@157.230.175.5
+HOST := $(or $(FIELDMEDIC_HOST),lus20@157.230.175.5)
 
 .PHONY: test run smoke ship deploy rollback install logs dashboard ssh status events faults inject recover
 
