@@ -1,5 +1,3 @@
-// Command fieldmedic is the on-box agent. Placeholder loop until the
-// metrics, agent, and safety packages land.
 package main
 
 import (
@@ -13,7 +11,7 @@ import (
 	"time"
 )
 
-var version = "dev" // overridden at build time via -ldflags
+var version = "dev" // set via -ldflags
 
 func main() {
 	once := flag.Bool("once", false, "run a single tick and exit")
@@ -22,10 +20,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, slog.New(slog.NewJSONHandler(os.Stdout, nil)), interval(), *once); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(1)
-	}
+	run(ctx, slog.New(slog.NewJSONHandler(os.Stdout, nil)), interval(), *once)
 }
 
 func interval() time.Duration {
@@ -35,7 +30,7 @@ func interval() time.Duration {
 	return 30 * time.Second
 }
 
-func run(ctx context.Context, log *slog.Logger, every time.Duration, once bool) error {
+func run(ctx context.Context, log *slog.Logger, every time.Duration, once bool) {
 	log.Info("starting", "version", version, "interval", every.String())
 
 	ticker := time.NewTicker(every)
@@ -43,12 +38,11 @@ func run(ctx context.Context, log *slog.Logger, every time.Duration, once bool) 
 	for {
 		log.Info("tick")
 		if once {
-			return nil
+			return
 		}
 		select {
 		case <-ctx.Done():
-			log.Info("shutting down")
-			return nil
+			return
 		case <-ticker.C:
 		}
 	}

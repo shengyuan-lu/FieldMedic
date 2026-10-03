@@ -1,9 +1,4 @@
 /fieldmedic/fieldmedic
-/bin/
-*.test
-*.out
-coverage.*
 .env
-*.log
 .DS_Store
 *.pdf
