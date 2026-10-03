@@ -68,5 +68,5 @@ curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$rev\""
 # grows by hundreds of MB per deploy and bloats dockerd's memory.
 docker images fieldmedic --format '{{.Tag}}' | grep -vx "$rev" | tail -n +5 |
   xargs -r -I{} docker rmi fieldmedic:{} >/dev/null
-docker builder prune -af --filter until=24h >/dev/null
+docker builder prune -af --max-used-space 512mb >/dev/null
 echo "deployed $rev"
