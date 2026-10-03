@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs the fieldmedic CLI on the droplet from your laptop. Install with `make install`.
+#   fieldmedic status | events | faults | inject cpu | recover cpu
+exec ssh -q "${FIELDMEDIC_HOST:-lus20@157.230.175.5}" fieldmedic "$@"

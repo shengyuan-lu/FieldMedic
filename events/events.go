@@ -1,7 +1,10 @@
-// Package events keeps the agent's recent activity in memory for the dashboard.
+// Package events records the agent's activity: recent events in memory for the
+// dashboard, and every event appended to an audit log.
 package events
 
 import (
+	"encoding/json"
+	"io"
 	"sync"
 	"time"
 )
@@ -26,24 +29,39 @@ type Event struct {
 }
 
 type Log struct {
-	mu   sync.Mutex
-	max  int
-	last int
-	buf  []Event
+	mu    sync.Mutex
+	max   int
+	last  int
+	buf   []Event
+	audit io.Writer
+	err   error
 }
 
-func NewLog(max int) *Log {
-	return &Log{max: max}
+// NewLog keeps the newest max events in memory and writes each one to audit as
+// a JSON line. audit may be nil.
+func NewLog(max int, audit io.Writer) *Log {
+	return &Log{max: max, audit: audit}
 }
 
 func (l *Log) Add(kind Kind, summary string, data map[string]any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.last++
-	l.buf = append(l.buf, Event{ID: l.last, Time: time.Now().UTC(), Kind: kind, Summary: summary, Data: data})
+	e := Event{ID: l.last, Time: time.Now().UTC(), Kind: kind, Summary: summary, Data: data}
+	l.buf = append(l.buf, e)
 	if len(l.buf) > l.max {
 		l.buf = l.buf[len(l.buf)-l.max:]
 	}
+	if l.audit != nil {
+		l.err = json.NewEncoder(l.audit).Encode(e)
+	}
+}
+
+// Err returns the error from the most recent audit write, if it failed.
+func (l *Log) Err() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.err
 }
 
 // Since returns events with ID > id, oldest first.

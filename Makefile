@@ -1,7 +1,6 @@
 HOST := lus20@157.230.175.5
-FM := ssh $(HOST) docker exec fieldmedic /fieldmedic
 
-.PHONY: test run smoke ship deploy rollback logs dashboard ssh status events faults inject recover
+.PHONY: test run smoke ship deploy rollback install logs dashboard ssh status events faults inject recover
 
 test:
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
@@ -30,15 +29,21 @@ rollback:
 logs:
 	ssh $(HOST) docker logs -f --tail 50 fieldmedic
 
+# Install the `fieldmedic` command on this machine; it runs the CLI on the droplet over SSH.
+install:
+	mkdir -p ~/.local/bin && ln -sf "$(CURDIR)/scripts/fieldmedic" ~/.local/bin/fieldmedic
+
+# Tunnel to the droplet: FieldMedic dashboard on :8080, Grafana on :3000, Prometheus on :9090.
 dashboard:
-	(sleep 1; open http://localhost:8080) & ssh -N -L 8080:localhost:8080 $(HOST)
+	(sleep 1; open http://localhost:8080 http://localhost:3000) & \
+	  ssh -N -L 8080:localhost:8080 -L 3000:localhost:3000 -L 9090:localhost:9090 $(HOST)
 
 ssh:
 	ssh $(HOST)
 
-# Droplet CLI: make status | events | faults | inject F=disk | recover F=disk
+# Droplet CLI without installing: make status | events | faults | inject F=disk | recover F=disk
 status events faults:
-	$(FM) $@
+	scripts/fieldmedic $@
 
 inject recover:
-	$(FM) $@ $(F)
+	scripts/fieldmedic $@ $(F)

@@ -58,8 +58,21 @@ chown -R fieldmedic:fieldmedic $ssh_dir
 chmod 600 $ssh_dir/config $ssh_dir/known_hosts
 restorecon -R /home
 
-# Sandbox: the only directory the agent may modify (container runs as uid 65532).
-install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/sandbox
+# Sandbox (the only directory the agent may modify) and audit log; containers run as uid 65532.
+install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/sandbox /var/log/fieldmedic
+cat > /etc/logrotate.d/fieldmedic <<'ROTATE'
+/var/log/fieldmedic/*.jsonl {
+  daily
+  rotate 30
+  compress
+  missingok
+  copytruncate
+}
+ROTATE
+
+# Host CLI: `fieldmedic status` runs the CLI inside the agent container.
+printf '#!/bin/sh\nexec docker exec fieldmedic /fieldmedic "$@"\n' > /usr/local/bin/fieldmedic
+chmod 755 /usr/local/bin/fieldmedic
 
 systemctl disable --now cockpit.socket 2>/dev/null || true
 

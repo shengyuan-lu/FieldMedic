@@ -11,6 +11,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/metrics"
 )
 
 type fakeFaults struct{ started []string }
@@ -25,7 +26,7 @@ func (f *fakeFaults) Start(_ context.Context, name string) error {
 func (f *fakeFaults) Stop(context.Context, string) error { return nil }
 
 func setup(t *testing.T) (*agent.Agent, *fakeFaults, Client) {
-	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10), Log: slog.New(slog.DiscardHandler)}
+	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: metrics.New(), Log: slog.New(slog.DiscardHandler)}
 	fc := &fakeFaults{}
 	srv := httptest.NewServer(Handler(a, fc))
 	t.Cleanup(srv.Close)
@@ -70,7 +71,7 @@ func TestPostWithoutHeaderIsRejected(t *testing.T) {
 
 func TestServesDashboard(t *testing.T) {
 	_, _, c := setup(t)
-	for _, path := range []string{"/", "/app.js", "/style.css"} {
+	for _, path := range []string{"/", "/app.js", "/style.css", "/metrics"} {
 		resp, err := http.Get(c.BaseURL + path)
 		if err != nil {
 			t.Fatal(err)

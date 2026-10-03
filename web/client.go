@@ -17,6 +17,7 @@ type Health struct {
 	Status   string    `json:"status"`
 	Version  string    `json:"version"`
 	LastTick time.Time `json:"last_tick"`
+	Problems []string  `json:"problems,omitempty"`
 }
 
 // Client talks to a running agent; the CLI uses it.
