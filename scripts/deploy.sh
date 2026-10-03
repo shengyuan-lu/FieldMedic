@@ -4,7 +4,7 @@ set -euo pipefail
 cd ~/fieldmedic
 
 rev=$(git rev-parse --short HEAD)
-docker build --build-arg VERSION="$rev" -t fieldmedic:latest fieldmedic
+docker build --build-arg VERSION="$rev" -t fieldmedic:latest .
 docker rm -f fieldmedic 2>/dev/null || true
 
 env_args=()

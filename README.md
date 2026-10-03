@@ -5,7 +5,6 @@ On-box LLM doctor for Linux machines. CS 329M project by Shengyuan Lu and Angela
 ## Develop
 
 ```bash
-cd fieldmedic
 go vet ./... && go test ./...
 go run ./cmd/fieldmedic --once
 ```
