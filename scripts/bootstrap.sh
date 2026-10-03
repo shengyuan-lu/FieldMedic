@@ -58,6 +58,9 @@ chown -R fieldmedic:fieldmedic $ssh_dir
 chmod 600 $ssh_dir/config $ssh_dir/known_hosts
 restorecon -R /home
 
+# Sandbox: the only directory the agent may modify (container runs as uid 65532).
+install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/sandbox
+
 # No root SSH, no web console.
 echo 'PermitRootLogin no' > /etc/ssh/sshd_config.d/01-no-root.conf
 sshd -t && systemctl reload sshd

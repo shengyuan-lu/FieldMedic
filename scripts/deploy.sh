@@ -11,8 +11,11 @@ docker rm -f fieldmedic &>/dev/null || true
 env_args=()
 [[ -f .env ]] && env_args=(--env-file .env)
 
+# The sandbox is the only writable path the agent gets.
 docker run -d --name fieldmedic --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 256m --cpus 0.5 --pids-limit 100 \
+  -v /var/lib/fieldmedic/sandbox:/sandbox:Z \
   -p 127.0.0.1:8080:8080 "${env_args[@]}" "$image" >/dev/null
 
 health() { docker inspect -f '{{.State.Health.Status}}' fieldmedic; }
