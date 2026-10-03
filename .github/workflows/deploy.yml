@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit SHA to deploy (leave as origin/main for latest; use an older SHA to roll back)
+        description: Commit to deploy (an older SHA rolls back)
         default: origin/main
 
 concurrency:

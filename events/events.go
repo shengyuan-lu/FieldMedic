@@ -1,11 +1,12 @@
-package main
+// Package events keeps the agent's recent activity in memory for the dashboard.
+package events
 
 import (
 	"sync"
 	"time"
 )
 
-type event struct {
+type Event struct {
 	ID      int            `json:"id"`
 	Time    time.Time      `json:"time"`
 	Kind    string         `json:"kind"`
@@ -13,33 +14,32 @@ type event struct {
 	Data    map[string]any `json:"data,omitempty"`
 }
 
-// eventLog keeps the most recent events in memory for the dashboard.
-type eventLog struct {
+type Log struct {
 	mu   sync.Mutex
 	max  int
 	last int
-	buf  []event
+	buf  []Event
 }
 
-func newEventLog(max int) *eventLog {
-	return &eventLog{max: max}
+func NewLog(max int) *Log {
+	return &Log{max: max}
 }
 
-func (l *eventLog) add(kind, summary string, data map[string]any) {
+func (l *Log) Add(kind, summary string, data map[string]any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.last++
-	l.buf = append(l.buf, event{ID: l.last, Time: time.Now().UTC(), Kind: kind, Summary: summary, Data: data})
+	l.buf = append(l.buf, Event{ID: l.last, Time: time.Now().UTC(), Kind: kind, Summary: summary, Data: data})
 	if len(l.buf) > l.max {
 		l.buf = l.buf[len(l.buf)-l.max:]
 	}
 }
 
-// since returns events with ID > id, oldest first.
-func (l *eventLog) since(id int) []event {
+// Since returns events with ID > id, oldest first.
+func (l *Log) Since(id int) []Event {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := []event{}
+	out := []Event{}
 	for _, e := range l.buf {
 		if e.ID > id {
 			out = append(out, e)
