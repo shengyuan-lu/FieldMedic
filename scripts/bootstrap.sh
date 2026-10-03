@@ -5,7 +5,7 @@
 set -euo pipefail
 
 repo=git@github.com:shengyuan-lu/FieldMedic.git
-admins=(
+developers=(
   "lus20:ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF2bAHFDagUedmy0dAQVBzwY1jiy40CV/yu/fM2U5wXi shengyuan@MacBook_Pro_16"
   "angelaqc:ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHXefFFvk0MJafF4SNRF0o1uXNcpxvedg/kZ96f3yByG angelaqc@stanford.edu"
 )
@@ -31,12 +31,17 @@ add_key() { # user key
   chown "$1:$1" "$dir/authorized_keys" && chmod 600 "$dir/authorized_keys"
 }
 
-# Admin accounts with passwordless sudo.
-echo '%wheel ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/wheel-nopasswd
-chmod 440 /etc/sudoers.d/wheel-nopasswd
-for entry in "${admins[@]}"; do
+# Developers: passwordless sudo and docker.
+groupadd -f developers
+echo '%developers ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/developers
+chmod 440 /etc/sudoers.d/developers
+visudo -cq
+rm -f /etc/sudoers.d/wheel-nopasswd
+for entry in "${developers[@]}"; do
   user=${entry%%:*}
-  id "$user" &>/dev/null || useradd -m -G wheel "$user"
+  id "$user" &>/dev/null || useradd -m "$user"
+  usermod -aG developers,docker "$user"
+  gpasswd -d "$user" wheel &>/dev/null || true
   add_key "$user" "${entry#*:}"
   sudo -u "$user" touch "/home/$user/.hushlogin"
 done
