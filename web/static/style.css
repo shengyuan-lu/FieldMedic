@@ -26,8 +26,8 @@ td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
 td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 td.kind { white-space: nowrap; font-weight: 600; }
 td.data { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
-.k-alert, .k-error, .k-escalate { color: var(--bad); }
-.k-act, .k-verify { color: var(--ok); }
+.k-alert, .k-error, .k-reject, .k-escalate { color: var(--bad); }
+.k-allow, .k-execute, .k-verify { color: var(--ok); }
 h2 { margin: 24px 0 8px; font-size: 15px; }
 .faults { display: grid; gap: 8px; }
 .fault { display: flex; align-items: center; gap: 12px; background: var(--card); border-left: 3px solid transparent; border-radius: 8px; padding: 8px 12px; }
