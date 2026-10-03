@@ -1,12 +1,8 @@
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-dist/
-build/
+/fieldmedic
+/bin/
+*.test
+*.out
+coverage.*
 .env
 *.log
 .DS_Store

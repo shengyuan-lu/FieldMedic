@@ -7,7 +7,7 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-$HOME/fieldmedic}"
 cd "$APP_DIR"
 
-docker build -t fieldmedic:latest .
+docker build --build-arg VERSION="$(git rev-parse --short HEAD)" -t fieldmedic:latest .
 docker rm -f fieldmedic 2>/dev/null || true
 
 ENV_ARGS=()
