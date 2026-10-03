@@ -10,8 +10,10 @@ result. See [`docs/proposal-draft.pdf`](docs/proposal-draft.pdf).
 ## Layout
 
 ```
-cmd/fieldmedic/      # agent entrypoint (main package)
-internal/            # agent packages: metrics, llm, safety, ... (added as we go)
+fieldmedic/          # the agent (Go module + Dockerfile)
+  cmd/fieldmedic/    #   entrypoint (main package)
+  internal/          #   metrics, llm, safety, ... (added as we go)
+docs/                # proposal, reports
 scripts/deploy.sh    # runs on the droplet: build image + restart container
 .github/workflows/   # ci.yml (lint/test/docker build), deploy.yml (ssh deploy on green main)
 ```
@@ -21,12 +23,13 @@ scripts/deploy.sh    # runs on the droplet: build image + restart container
 Requires Go 1.24+ (the `go` command auto-downloads the 1.27 toolchain pinned in `go.mod`).
 
 ```bash
+cd fieldmedic
 gofmt -l . && go vet ./... && go test -race ./...
 go run ./cmd/fieldmedic --once
 ```
 
 The image is a static binary on `distroless/static:nonroot` (no shell, runs as uid 65532).
-Evaluation/analysis scripts may be written in Python under `eval/`.
+Evaluation/analysis scripts may be written in Python under a top-level `eval/`.
 
 ## Deployment
 
