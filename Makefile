@@ -13,9 +13,10 @@ run:
 # Push the current branch, open a PR into main, merge once CI passes (which deploys).
 ship: test
 	git push -u origin HEAD
-	gh pr view >/dev/null 2>&1 || gh pr create --base main --fill
+	[ -n "$$(gh pr list --head $$(git branch --show-current) --json number --jq '.[]')" ] || gh pr create --base main --fill
 	sleep 10; gh pr checks --watch --interval 10
 	gh pr merge --merge
+	git pull --ff-only origin main
 
 deploy:
 	gh workflow run Deploy
