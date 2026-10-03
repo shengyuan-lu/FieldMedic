@@ -5,7 +5,7 @@ On-box LLM doctor for Linux machines (CS 329M project — Shengyuan Lu, Angela H
 FieldMedic runs in an unprivileged Docker container on a Linux host. It collects local
 metrics, asks an LLM to diagnose a problem and propose a command, checks that command
 against an independent safety policy, executes it only if permitted, then verifies the
-result. See [`docs/proposal-draft.pdf`](docs/proposal-draft.pdf).
+result.
 
 ## Layout
 
@@ -13,7 +13,6 @@ result. See [`docs/proposal-draft.pdf`](docs/proposal-draft.pdf).
 fieldmedic/          # the agent (Go module + Dockerfile)
   cmd/fieldmedic/    #   entrypoint (main package)
   internal/          #   metrics, llm, safety, ... (added as we go)
-docs/                # proposal, reports
 scripts/deploy.sh    # runs on the droplet: build image + restart container
 .github/workflows/   # ci.yml (lint/test/docker build), deploy.yml (ssh deploy on green main)
 ```
