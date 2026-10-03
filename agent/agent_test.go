@@ -43,3 +43,20 @@ func TestRunStopsOnCancel(t *testing.T) {
 	cancel()
 	newTestAgent().Run(ctx)
 }
+
+type pctCheck float64
+
+func (pctCheck) Name() string { return "disk" }
+
+func (p pctCheck) Run(context.Context) (checks.Result, error) {
+	return checks.Result{Data: map[string]any{"used_pct": float64(p)}}, nil
+}
+
+func TestTickAlertsOnThreshold(t *testing.T) {
+	a := newTestAgent(pctCheck(95))
+	a.Tick(context.Background())
+	evs := a.Events.Since(0)
+	if len(evs) != 2 || evs[1].Kind != "alert" || evs[1].Data["value"] != 95.0 {
+		t.Fatalf("got %+v", evs)
+	}
+}

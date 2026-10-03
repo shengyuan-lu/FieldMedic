@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -50,6 +51,10 @@ func (a *Agent) Tick(ctx context.Context) {
 			data[k] = v
 		}
 		a.record("observe", r.Summary, data)
+		for _, b := range checks.Breaches(c.Name(), r) {
+			a.record("alert", fmt.Sprintf("%s %s %.1f >= %.1f", c.Name(), b.Metric, b.Value, b.Max),
+				map[string]any{"check": c.Name(), "metric": b.Metric, "value": b.Value, "max": b.Max})
+		}
 	}
 	a.heartbeat()
 }

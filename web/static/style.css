@@ -26,5 +26,5 @@ td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
 td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 td.kind { white-space: nowrap; font-weight: 600; }
 td.data { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
-.k-error, .k-escalate { color: var(--bad); }
+.k-alert, .k-error, .k-escalate { color: var(--bad); }
 .k-act, .k-verify { color: var(--ok); }
