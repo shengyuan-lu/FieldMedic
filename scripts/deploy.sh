@@ -64,7 +64,9 @@ wait_healthy fieldmedic-injector
 wait_healthy fieldmedic
 curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$rev\""
 
-# Keep the five newest images around for rollback.
+# Keep the five newest images around for rollback; drop build cache, which otherwise
+# grows by hundreds of MB per deploy and bloats dockerd's memory.
 docker images fieldmedic --format '{{.Tag}}' | grep -vx "$rev" | tail -n +5 |
   xargs -r -I{} docker rmi fieldmedic:{} >/dev/null
+docker builder prune -af --filter until=24h >/dev/null
 echo "deployed $rev"
