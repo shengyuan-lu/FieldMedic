@@ -1,0 +1,66 @@
+// Package cli implements the fieldmedic command line.
+// To add a command, write a run function and list it in commands.
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+var Version = "dev" // set via -ldflags
+
+var stdout io.Writer = os.Stdout
+
+type command struct {
+	name, args, summary string
+	run                 func(ctx context.Context, args []string) error
+}
+
+var commands = []command{
+	{"agent", "[-once]", "run the doctor: checks, dashboard and API", runAgent},
+	{"injector", "", "run the fault injector", runInjector},
+	{"healthcheck", "", "exit 0 if the local server is healthy", runHealthcheck},
+	{"status", "", "show agent health and faults", runStatus},
+	{"events", "[-n 20]", "show recent agent events", runEvents},
+	{"faults", "", "list faults", runFaults},
+	{"inject", "<fault>", "start a fault", runInject},
+	{"recover", "<fault>", "stop a fault", runRecover},
+}
+
+func Run(args []string) int {
+	if len(args) == 0 {
+		usage(os.Stderr)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	for _, c := range commands {
+		if c.name == args[0] {
+			if err := c.run(ctx, args[1:]); err != nil {
+				fmt.Fprintln(os.Stderr, "fieldmedic:", err)
+				return 1
+			}
+			return 0
+		}
+	}
+	usage(os.Stderr)
+	return 2
+}
+
+func usage(w io.Writer) {
+	fmt.Fprintln(w, "usage: fieldmedic <command> [args]")
+	for _, c := range commands {
+		fmt.Fprintf(w, "  %-12s %-9s %s\n", c.name, c.args, c.summary)
+	}
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}

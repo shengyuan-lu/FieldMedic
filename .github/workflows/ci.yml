@@ -27,4 +27,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t fieldmedic:ci .
-      - run: docker run --rm fieldmedic:ci --once
+      - run: scripts/smoke.sh fieldmedic:ci

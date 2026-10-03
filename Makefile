@@ -1,14 +1,17 @@
 HOST := lus20@157.230.175.5
-SANDBOX := /var/lib/fieldmedic/sandbox
-GB ?= 30
+FM := ssh $(HOST) docker exec fieldmedic /fieldmedic
 
-.PHONY: test run ship deploy rollback logs dashboard ssh fill-disk clear-disk
+.PHONY: test run smoke ship deploy rollback logs dashboard ssh status events faults inject recover
 
 test:
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
 
+# Local agent + injector; dashboard at http://localhost:8080.
 run:
-	FIELDMEDIC_INTERVAL_SECONDS=2 go run .
+	go run . injector & FIELDMEDIC_INTERVAL_SECONDS=2 go run . agent; kill %1
+
+smoke:
+	docker build -t fieldmedic:dev . && scripts/smoke.sh fieldmedic:dev
 
 # Push the current branch, open a PR into main, merge once CI passes (which deploys).
 ship: test
@@ -33,9 +36,9 @@ dashboard:
 ssh:
 	ssh $(HOST)
 
-# Demo: push disk usage up with a large file in the sandbox, then remove it.
-fill-disk:
-	ssh $(HOST) 'sudo mkdir -p $(SANDBOX) && sudo fallocate -l $(GB)G $(SANDBOX)/big.log && df -h /'
+# Droplet CLI: make status | events | faults | inject F=disk | recover F=disk
+status events faults:
+	$(FM) $@
 
-clear-disk:
-	ssh $(HOST) 'sudo rm -f $(SANDBOX)/*.log && df -h /'
+inject recover:
+	$(FM) $@ $(F)

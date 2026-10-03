@@ -1,0 +1,89 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"text/tabwriter"
+
+	"github.com/shengyuan-lu/fieldmedic/web"
+)
+
+func client() web.Client {
+	return web.Client{BaseURL: env("FIELDMEDIC_URL", "http://localhost:8080")}
+}
+
+func runStatus(ctx context.Context, _ []string) error {
+	h, err := client().Health(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "agent %s, version %s, last tick %s\n", h.Status, h.Version, h.LastTick.Local().Format("15:04:05"))
+	return runFaults(ctx, nil)
+}
+
+func runEvents(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("events", flag.ContinueOnError)
+	n := fs.Int("n", 20, "number of events")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	evs, err := client().Events(ctx)
+	if err != nil {
+		return err
+	}
+	evs = evs[max(0, len(evs)-*n):]
+	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	for _, e := range evs {
+		fmt.Fprintf(w, "%s\t%s\t%s\n", e.Time.Local().Format("15:04:05"), e.Kind, e.Summary)
+	}
+	return w.Flush()
+}
+
+func runFaults(ctx context.Context, _ []string) error {
+	list, err := client().Faults(ctx)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	for _, f := range list {
+		state := "off"
+		if f.Active {
+			state = "ACTIVE"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", f.Name, state, f.Description)
+	}
+	return w.Flush()
+}
+
+func runInject(ctx context.Context, args []string) error {
+	name, err := faultArg(args)
+	if err != nil {
+		return err
+	}
+	if err := client().Inject(ctx, name); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "injected %s\n", name)
+	return nil
+}
+
+func runRecover(ctx context.Context, args []string) error {
+	name, err := faultArg(args)
+	if err != nil {
+		return err
+	}
+	if err := client().Recover(ctx, name); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "recovered %s\n", name)
+	return nil
+}
+
+func faultArg(args []string) (string, error) {
+	if len(args) != 1 {
+		return "", errors.New("expected one fault name; see `fieldmedic faults`")
+	}
+	return args[0], nil
+}

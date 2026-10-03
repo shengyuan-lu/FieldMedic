@@ -43,6 +43,29 @@ function observe(e) {
   t.querySelector("polyline").setAttribute("points", h.map((v, i) => `${i + 60 - h.length},${20 - v / 5}`).join(" "));
 }
 
+async function loadFaults() {
+  const res = await fetch("api/faults");
+  if (!res.ok) return;
+  const list = await res.json();
+  $("faults").replaceChildren(...list.map((f) => {
+    const div = document.createElement("div");
+    div.className = "fault" + (f.active ? " active" : "");
+    div.innerHTML = "<b></b><span></span><button></button>";
+    div.querySelector("b").textContent = f.name;
+    div.querySelector("span").textContent = f.description;
+    const btn = div.querySelector("button");
+    btn.textContent = f.active ? "Recover" : "Inject";
+    btn.onclick = async () => {
+      btn.disabled = true;
+      const r = await fetch(`api/faults/${f.name}/${f.active ? "stop" : "start"}`, { method: "POST", headers: { "X-FieldMedic": "1" } });
+      if (!r.ok) alert(await r.text());
+      await loadFaults();
+      poll();
+    };
+    return div;
+  }));
+}
+
 async function poll() {
   try {
     const h = await fetch("healthz").then((r) => r.json());
@@ -66,4 +89,6 @@ async function poll() {
   }
 }
 poll();
+loadFaults();
 setInterval(poll, 2000);
+setInterval(loadFaults, 5000);

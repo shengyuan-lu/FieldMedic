@@ -3,22 +3,22 @@ package checks
 import (
 	"context"
 	"fmt"
-	"syscall"
+
+	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
 type Disk struct{ Path string }
 
-func (d Disk) Name() string { return "disk" }
+func (Disk) Name() string { return "disk" }
 
 func (d Disk) Run(context.Context) (Result, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(d.Path, &st); err != nil {
+	info, err := sysinfo.ReadDisk(d.Path)
+	if err != nil {
 		return Result{}, err
 	}
-	used := st.Blocks - st.Bfree
-	pct := float64(used) / float64(used+st.Bavail) * 100
+	p := info.UsedPct()
 	return Result{
-		Summary: fmt.Sprintf("%s %.1f%% used", d.Path, pct),
-		Data:    map[string]any{"path": d.Path, "used_pct": pct},
+		Summary: fmt.Sprintf("disk %s %.1f%% used", d.Path, p),
+		Data:    map[string]any{"path": d.Path, "used_pct": p},
 	}, nil
 }

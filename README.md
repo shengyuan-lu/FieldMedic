@@ -3,11 +3,12 @@
 On-box LLM agent that diagnoses and repairs Linux machines. CS 329M, Shengyuan Lu and Angela Hu.
 
 ```bash
-make test       # vet + tests
-make run        # run locally, dashboard at http://localhost:8080
-make ship       # PR into main, merge when CI passes, auto-deploy
-make dashboard  # tunnel to the droplet's dashboard
-make logs       # tail the droplet container
+make test            # vet + unit tests
+make ship            # PR into main, merge when CI passes, auto-deploy
+make dashboard       # open the droplet's dashboard (inject faults from there)
+make inject F=disk   # or cpu, memory; `make recover F=disk` to undo
+make status          # agent health and active faults
+make events          # recent activity
 make rollback SHA=abc1234
 ```
 

@@ -25,7 +25,7 @@ type Agent struct {
 }
 
 func (a *Agent) Run(ctx context.Context) {
-	a.record("start", "fieldmedic started", map[string]any{"version": a.Version, "interval": a.Every.String()})
+	a.Record(events.Start, "fieldmedic started", map[string]any{"version": a.Version, "interval": a.Every.String()})
 	t := time.NewTicker(a.Every)
 	defer t.Stop()
 	for {
@@ -41,22 +41,27 @@ func (a *Agent) Run(ctx context.Context) {
 func (a *Agent) Tick(ctx context.Context) {
 	a.lastTick.Store(time.Now().UnixNano())
 	for _, c := range a.Checks {
-		r, err := c.Run(ctx)
-		if err != nil {
-			a.record("error", c.Name()+" check failed", map[string]any{"check": c.Name(), "err": err.Error()})
-			continue
-		}
-		data := map[string]any{"check": c.Name()}
-		for k, v := range r.Data {
-			data[k] = v
-		}
-		a.record("observe", r.Summary, data)
-		for _, b := range checks.Breaches(c.Name(), r) {
-			a.record("alert", fmt.Sprintf("%s %s %.1f >= %.1f", c.Name(), b.Metric, b.Value, b.Max),
-				map[string]any{"check": c.Name(), "metric": b.Metric, "value": b.Value, "max": b.Max})
-		}
+		a.runCheck(ctx, c)
 	}
-	a.heartbeat()
+	a.heartbeat(ctx)
+}
+
+func (a *Agent) runCheck(ctx context.Context, c checks.Check) {
+	name := c.Name()
+	r, err := c.Run(ctx)
+	if err != nil {
+		a.Record(events.Error, name+" check failed", map[string]any{"check": name, "err": err.Error()})
+		return
+	}
+	data := map[string]any{"check": name}
+	for k, v := range r.Data {
+		data[k] = v
+	}
+	a.Record(events.Observe, r.Summary, data)
+	for _, b := range checks.Breaches(name, r) {
+		a.Record(events.Alert, fmt.Sprintf("%s %s %.1f >= %.1f", name, b.Metric, b.Value, b.Max),
+			map[string]any{"check": name, "metric": b.Metric, "value": b.Value, "max": b.Max})
+	}
 }
 
 // Healthy reports whether the loop has ticked within the last three intervals.
@@ -65,20 +70,26 @@ func (a *Agent) Healthy() (bool, time.Time) {
 	return time.Since(last) <= 3*a.Every, last
 }
 
-func (a *Agent) record(kind, summary string, data map[string]any) {
+// Record adds an event to the dashboard feed and the structured log.
+func (a *Agent) Record(kind events.Kind, summary string, data map[string]any) {
 	a.Events.Add(kind, summary, data)
 	a.Log.Info(summary, "kind", kind, "data", data)
 }
 
-func (a *Agent) heartbeat() {
+func (a *Agent) heartbeat(ctx context.Context) {
 	if a.HeartbeatURL == "" {
 		return
 	}
-	c := http.Client{Timeout: 10 * time.Second}
-	resp, err := c.Get(a.HeartbeatURL)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.HeartbeatURL, nil)
+	if err == nil {
+		var resp *http.Response
+		if resp, err = http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
 	if err != nil {
 		a.Log.Warn("heartbeat failed", "err", err)
-		return
 	}
-	resp.Body.Close()
 }

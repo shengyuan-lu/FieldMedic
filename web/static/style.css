@@ -28,3 +28,12 @@ td.kind { white-space: nowrap; font-weight: 600; }
 td.data { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
 .k-alert, .k-error, .k-escalate { color: var(--bad); }
 .k-act, .k-verify { color: var(--ok); }
+h2 { margin: 24px 0 8px; font-size: 15px; }
+.faults { display: grid; gap: 8px; }
+.fault { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.fault b { min-width: 64px; }
+.fault span { flex: 1; color: var(--muted); }
+.fault.active { border-color: var(--bad); }
+.fault.active b { color: var(--bad); }
+button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }

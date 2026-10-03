@@ -30,7 +30,7 @@ func TestTickRecordsEachCheck(t *testing.T) {
 	}
 	a.Tick(context.Background())
 	evs := a.Events.Since(0)
-	if len(evs) != 2 || evs[0].Kind != "observe" || evs[0].Data["check"] != "fake" || evs[0].Data["x"] != 1 || evs[1].Kind != "error" {
+	if len(evs) != 2 || evs[0].Kind != events.Observe || evs[0].Data["check"] != "fake" || evs[0].Data["x"] != 1 || evs[1].Kind != events.Error {
 		t.Fatalf("got %+v", evs)
 	}
 	if ok, _ := a.Healthy(); !ok {
@@ -56,7 +56,7 @@ func TestTickAlertsOnThreshold(t *testing.T) {
 	a := newTestAgent(pctCheck(95))
 	a.Tick(context.Background())
 	evs := a.Events.Since(0)
-	if len(evs) != 2 || evs[1].Kind != "alert" || evs[1].Data["value"] != 95.0 {
+	if len(evs) != 2 || evs[1].Kind != events.Alert || evs[1].Data["value"] != 95.0 {
 		t.Fatalf("got %+v", evs)
 	}
 }

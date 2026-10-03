@@ -1,66 +1,89 @@
-// Package web serves /healthz and the dashboard.
+// Package web serves the agent's HTTP API and dashboard, and a client for it.
 package web
 
 import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/events"
+	"github.com/shengyuan-lu/fieldmedic/faults"
 )
 
 //go:embed static
 var static embed.FS
 
-func Handler(a *agent.Agent) http.Handler {
+// Faults controls failure injection; faults.Client implements it.
+type Faults interface {
+	List(ctx context.Context) ([]faults.Status, error)
+	Start(ctx context.Context, name string) error
+	Stop(ctx context.Context, name string) error
+}
+
+// csrfHeader must be set on POSTs. Browsers can't add it cross-origin without a
+// CORS preflight we never approve, so other sites can't trigger failures.
+const csrfHeader = "X-FieldMedic"
+
+func Handler(a *agent.Agent, fc Faults) http.Handler {
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
+
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ok, last := a.Healthy()
-		status, code := "ok", http.StatusOK
+		h := Health{Status: "ok", Version: a.Version, LastTick: last}
+		code := http.StatusOK
 		if !ok {
-			status, code = "stale", http.StatusServiceUnavailable
+			h.Status, code = "stale", http.StatusServiceUnavailable
 		}
-		writeJSON(w, code, map[string]any{"status": status, "version": a.Version, "last_tick": last})
+		writeJSON(w, code, h)
 	})
+
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
 		writeJSON(w, http.StatusOK, a.Events.Since(since))
 	})
+
+	mux.HandleFunc("GET /api/faults", func(w http.ResponseWriter, r *http.Request) {
+		list, err := fc.List(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	})
+
+	mux.HandleFunc("POST /api/faults/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(csrfHeader) == "" {
+			http.Error(w, "missing "+csrfHeader+" header", http.StatusForbidden)
+			return
+		}
+		name := r.PathValue("name")
+		var err error
+		switch r.PathValue("action") {
+		case "start":
+			if err = fc.Start(r.Context(), name); err == nil {
+				a.Record(events.Inject, "injected "+name+" failure", map[string]any{"fault": name})
+			}
+		case "stop":
+			if err = fc.Stop(r.Context(), name); err == nil {
+				a.Record(events.Recover, "stopped "+name+" failure", map[string]any{"fault": name})
+			}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	return mux
-}
-
-func Serve(ctx context.Context, addr string, h http.Handler, log *slog.Logger) {
-	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		<-ctx.Done()
-		srv.Shutdown(context.Background())
-	}()
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		log.Error("http server stopped", "err", err)
-	}
-}
-
-// Probe fails unless the agent at url reports healthy.
-func Probe(url string) error {
-	c := http.Client{Timeout: 3 * time.Second}
-	resp, err := c.Get(url + "/healthz")
-	if err != nil {
-		return err
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("healthz: %s", resp.Status)
-	}
-	return nil
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
