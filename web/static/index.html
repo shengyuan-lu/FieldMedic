@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FieldMedic</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>FieldMedic</h1>
+    <span id="health" class="pill">…</span>
+    <span id="version" class="muted"></span>
+  </header>
+  <div class="tiles" id="tiles">
+    <div class="tile"><span class="muted">Last tick</span><b id="tick">–</b></div>
+    <div class="tile"><span class="muted">Events</span><b id="count">0</b></div>
+  </div>
+  <table><tbody id="feed"></tbody></table>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

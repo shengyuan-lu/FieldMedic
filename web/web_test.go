@@ -37,3 +37,18 @@ func TestHealthz(t *testing.T) {
 		t.Fatalf("got %+v", body)
 	}
 }
+
+func TestServesDashboard(t *testing.T) {
+	srv := httptest.NewServer(Handler(&agent.Agent{Events: events.NewLog(1)}))
+	defer srv.Close()
+	for _, path := range []string{"/", "/app.js", "/style.css"} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %s", path, resp.Status)
+		}
+	}
+}
