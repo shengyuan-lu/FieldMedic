@@ -16,4 +16,5 @@ docker run -d --name fieldmedic --restart unless-stopped \
 
 sleep 3
 docker ps --filter name=fieldmedic --filter status=running -q | grep -q .
+docker logs fieldmedic 2>&1 | grep -q "\"version\":\"$rev\""
 echo "deployed $rev"
