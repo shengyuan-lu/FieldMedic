@@ -42,8 +42,9 @@ run fieldmedic-prometheus --memory 256m -p 127.0.0.1:9090:9090 \
   --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=7d
 
 grafana=/etc/grafana/provisioning
-run fieldmedic-grafana --memory 256m -p 127.0.0.1:3000:3000 \
+run fieldmedic-grafana --memory 384m -p 127.0.0.1:3000:3000 \
   -e GF_AUTH_ANONYMOUS_ENABLED=true -e GF_AUTH_ANONYMOUS_ORG_ROLE=Admin -e GF_AUTH_DISABLE_LOGIN_FORM=true \
+  -e GF_PLUGINS_PREINSTALL_DISABLED=true -e GF_ANALYTICS_REPORTING_ENABLED=false -e GF_ANALYTICS_CHECK_FOR_UPDATES=false \
   -e GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=$grafana/dashboards/fieldmedic.json \
   -v "$PWD/deploy/grafana/datasources.yml:$grafana/datasources/datasources.yml:ro,z" \
   -v "$PWD/deploy/grafana/dashboards.yml:$grafana/dashboards/dashboards.yml:ro,z" \
