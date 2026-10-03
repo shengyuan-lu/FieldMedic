@@ -6,8 +6,11 @@ image=${1:-fieldmedic:dev}
 net=fieldmedic-smoke
 sandbox=$(mktemp -d) && chmod 777 "$sandbox"
 
-cleanup() { docker rm -f smoke-agent smoke-injector &>/dev/null; docker network rm "$net" &>/dev/null; rm -rf "$sandbox"; }
-trap cleanup EXIT
+cleanup() {
+  docker rm -f smoke-agent smoke-injector &>/dev/null || true
+  docker network rm "$net" &>/dev/null || true
+}
+trap 'cleanup; rm -rf "$sandbox"' EXIT
 cleanup
 
 docker network create "$net" >/dev/null
