@@ -19,7 +19,7 @@
   .pill.bad { background: var(--bad); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 20px 0; }
   .tile { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
-  .tile b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .tile b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
   td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -36,8 +36,7 @@
     <span id="health" class="pill">…</span>
     <span id="version" class="muted"></span>
   </header>
-  <div class="tiles">
-    <div class="tile"><span class="muted">Disk used</span><b id="disk">–</b></div>
+  <div class="tiles" id="tiles">
     <div class="tile"><span class="muted">Last tick</span><b id="tick">–</b></div>
     <div class="tile"><span class="muted">Events</span><b id="count">0</b></div>
   </div>
@@ -60,6 +59,20 @@
     return tr;
   }
 
+  function tile(name) {
+    let b = $("check-" + name);
+    if (!b) {
+      const div = document.createElement("div");
+      div.className = "tile";
+      div.innerHTML = '<span class="muted"></span><b></b>';
+      div.firstChild.textContent = name;
+      b = div.lastChild;
+      b.id = "check-" + name;
+      $("tiles").appendChild(div);
+    }
+    return b;
+  }
+
   async function poll() {
     try {
       const h = await fetch("healthz").then((r) => r.json());
@@ -71,7 +84,7 @@
       const events = await fetch("api/events?since=" + last).then((r) => r.json());
       for (const e of events) {
         $("feed").prepend(row(e));
-        if (e.data && e.data.disk_used_pct !== undefined) $("disk").textContent = e.data.disk_used_pct.toFixed(1) + "%";
+        if (e.kind === "observe" && e.data?.check) tile(e.data.check).textContent = e.summary;
         last = e.id;
       }
       count += events.length;

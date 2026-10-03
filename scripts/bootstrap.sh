@@ -38,6 +38,7 @@ for entry in "${admins[@]}"; do
   user=${entry%%:*}
   id "$user" &>/dev/null || useradd -m -G wheel "$user"
   add_key "$user" "${entry#*:}"
+  sudo -u "$user" touch "/home/$user/.hushlogin"
 done
 
 # Service account the deploy workflow logs in as.

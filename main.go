@@ -4,12 +4,16 @@ import (
 	"context"
 	"flag"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/checks"
+	"github.com/shengyuan-lu/fieldmedic/events"
+	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
 var version = "dev" // set via -ldflags
@@ -18,24 +22,34 @@ const addr = ":8080"
 
 func main() {
 	once := flag.Bool("once", false, "run a single tick and exit")
-	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz and exit")
+	healthcheck := flag.Bool("healthcheck", false, "probe the local agent and exit")
 	flag.Parse()
 
 	if *healthcheck {
-		os.Exit(probe("http://localhost" + addr + "/healthz"))
+		if err := web.Probe("http://localhost" + addr); err != nil {
+			os.Exit(1)
+		}
+		return
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	a := newAgent(slog.New(slog.NewJSONHandler(os.Stdout, nil)), interval())
-	a.heartbeatURL = os.Getenv("FIELDMEDIC_HEARTBEAT_URL")
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	a := &agent.Agent{
+		Version:      version,
+		Every:        interval(),
+		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
+		Checks:       checks.All(),
+		Events:       events.NewLog(500),
+		Log:          log,
+	}
 	if *once {
-		a.tick(ctx)
+		a.Tick(ctx)
 		return
 	}
-	go a.serve(ctx, addr)
-	a.run(ctx)
+	go web.Serve(ctx, addr, web.Handler(a), log)
+	a.Run(ctx)
 }
 
 func interval() time.Duration {
@@ -43,17 +57,4 @@ func interval() time.Duration {
 		return time.Duration(s) * time.Second
 	}
 	return 30 * time.Second
-}
-
-func probe(url string) int {
-	c := http.Client{Timeout: 3 * time.Second}
-	resp, err := c.Get(url)
-	if err != nil {
-		return 1
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 1
-	}
-	return 0
 }
