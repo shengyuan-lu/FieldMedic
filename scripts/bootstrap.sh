@@ -61,9 +61,6 @@ restorecon -R /home
 # Sandbox: the only directory the agent may modify (container runs as uid 65532).
 install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/sandbox
 
-# No root SSH, no web console.
-echo 'PermitRootLogin no' > /etc/ssh/sshd_config.d/01-no-root.conf
-sshd -t && systemctl reload sshd
 systemctl disable --now cockpit.socket 2>/dev/null || true
 
 if sudo -iu fieldmedic git ls-remote "$repo" &>/dev/null; then
