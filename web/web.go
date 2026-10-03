@@ -3,10 +3,11 @@ package web
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -15,15 +16,13 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/agent"
 )
 
-//go:embed dashboard.html
-var dashboardHTML []byte
+//go:embed static
+var static embed.FS
 
 func Handler(a *agent.Agent) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(dashboardHTML)
-	})
+	files, _ := fs.Sub(static, "static")
+	mux.Handle("GET /", http.FileServerFS(files))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ok, last := a.Healthy()
 		status, code := "ok", http.StatusOK

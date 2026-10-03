@@ -8,7 +8,7 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → diagnos
 - `checks/`: one probe per file, implementing `checks.Check`; register in `checks.All`
 - `agent/`: tick loop; records every step as an event
 - `events/`: in-memory activity feed
-- `web/`: `/healthz`, `/api/events`, dashboard
+- `web/`: `/healthz`, `/api/events`; dashboard in `web/static/`
 - `scripts/deploy.sh` (runs on droplet), `scripts/bootstrap.sh` (provisions droplet)
 
 ## Commands
