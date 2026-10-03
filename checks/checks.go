@@ -1,8 +1,11 @@
 // Package checks holds the probes FieldMedic runs each tick.
-// To add one, implement Check and append it to All.
+// To add one, implement Check in its own file and list it in All.
 package checks
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type Check interface {
 	Name() string
@@ -15,5 +18,9 @@ type Result struct {
 }
 
 func All() []Check {
-	return []Check{Disk{Path: "/"}}
+	return []Check{
+		Disk{Path: "/"},
+		CPU{Sample: time.Second},
+		Memory{},
+	}
 }

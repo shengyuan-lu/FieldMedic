@@ -6,10 +6,21 @@ import (
 	"time"
 )
 
+type Kind string
+
+const (
+	Start   Kind = "start"
+	Observe Kind = "observe"
+	Alert   Kind = "alert"
+	Error   Kind = "error"
+	Inject  Kind = "inject"
+	Recover Kind = "recover"
+)
+
 type Event struct {
 	ID      int            `json:"id"`
 	Time    time.Time      `json:"time"`
-	Kind    string         `json:"kind"`
+	Kind    Kind           `json:"kind"`
 	Summary string         `json:"summary"`
 	Data    map[string]any `json:"data,omitempty"`
 }
@@ -25,7 +36,7 @@ func NewLog(max int) *Log {
 	return &Log{max: max}
 }
 
-func (l *Log) Add(kind, summary string, data map[string]any) {
+func (l *Log) Add(kind Kind, summary string, data map[string]any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.last++

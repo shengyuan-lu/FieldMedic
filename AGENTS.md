@@ -4,16 +4,22 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → diagnos
 
 ## Layout
 
-- `main.go`: flags and wiring
-- `checks/`: one probe per file, implementing `checks.Check`; register in `checks.All`. Alert limits live in `checks/thresholds.go`
-- `agent/`: tick loop; records every step as an event
-- `events/`: in-memory activity feed
-- `web/`: `/healthz`, `/api/events`; dashboard in `web/static/`
-- `scripts/deploy.sh` (runs on droplet), `scripts/bootstrap.sh` (provisions droplet)
+One binary, two processes on the droplet: `fieldmedic agent` (the doctor) and `fieldmedic injector` (makes the machine sick, for demos and tests).
+
+- `cli/`: subcommands (`agent`, `injector`, `status`, `events`, `faults`, `inject`, `recover`, `healthcheck`)
+- `checks/`: one probe per file; register in `checks.All`; alert limits in `checks/thresholds.go`
+- `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
+- `sysinfo/`: reads /proc and disk stats (parsers are unit-tested with fixtures)
+- `agent/`: tick loop; every step is recorded as an event
+- `events/`: in-memory activity feed and event kinds
+- `web/`: agent HTTP API, dashboard (`web/static/`), and API client
+- `scripts/`: `deploy.sh` (droplet), `bootstrap.sh` (provision droplet), `smoke.sh` (end-to-end, run in CI)
+
+Tests live next to the code they test (`foo_test.go`).
 
 ## Commands
 
-`make test`, `make run`, `make ship` (PR → merge → deploy), `make logs`, `make dashboard`, `make rollback SHA=…`, `make fill-disk GB=30` / `make clear-disk`.
+`make test`, `make run`, `make smoke`, `make ship` (PR → merge → deploy), `make dashboard`, `make status`, `make events`, `make inject F=cpu`, `make recover F=cpu`, `make logs`, `make rollback SHA=…`.
 
 ## Rules
 
