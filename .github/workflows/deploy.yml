@@ -6,6 +6,10 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit SHA to deploy (leave as origin/main for latest; use an older SHA to roll back)
+        default: origin/main
 
 concurrency:
   group: deploy
@@ -21,8 +25,10 @@ jobs:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           HOST: ${{ secrets.DEPLOY_HOST }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          REF: ${{ inputs.ref || github.event.workflow_run.head_sha }}
         run: |
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref: $REF"; exit 1; }
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh fieldmedic@"$HOST" 'cd ~/fieldmedic && git fetch --quiet origin main && git reset --hard origin/main && bash scripts/deploy.sh'
+          ssh fieldmedic@"$HOST" "cd ~/fieldmedic && git fetch -q origin && git reset -q --hard $REF && bash scripts/deploy.sh"
