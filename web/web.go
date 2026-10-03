@@ -34,14 +34,17 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 	mux.Handle("GET /", http.FileServerFS(files))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		ok, last := a.Healthy()
-		h := Health{Status: "ok", Version: a.Version, LastTick: last}
+		last, problems := a.Health()
+		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems}
 		code := http.StatusOK
-		if !ok {
-			h.Status, code = "stale", http.StatusServiceUnavailable
+		if len(problems) > 0 {
+			h.Status, code = "unhealthy", http.StatusServiceUnavailable
 		}
 		writeJSON(w, code, h)
 	})
+	if a.Metrics != nil {
+		mux.Handle("GET /metrics", a.Metrics.Handler())
+	}
 
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		since, _ := strconv.Atoi(r.URL.Query().Get("since"))

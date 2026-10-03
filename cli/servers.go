@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"flag"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/metrics"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -23,12 +25,23 @@ func runAgent(ctx context.Context, args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	var audit io.Writer // nil: no audit log (local development)
+	if path := os.Getenv("FIELDMEDIC_AUDIT_LOG"); path != "" {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		audit = f
+	}
 	a := &agent.Agent{
 		Version:      Version,
 		Every:        interval(),
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
+		Sandbox:      os.Getenv("FIELDMEDIC_SANDBOX"),
 		Checks:       checks.All(),
-		Events:       events.NewLog(500),
+		Events:       events.NewLog(500, audit),
+		Metrics:      metrics.New(),
 		Log:          log,
 	}
 	if *once {

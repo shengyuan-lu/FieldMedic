@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Starts the agent and fault injector for the current checkout and waits until both are healthy.
-# Runs on the droplet.
+# Starts FieldMedic (agent + fault injector) and its monitoring stack for the current
+# checkout, then waits until the agent and injector are healthy. Runs on the droplet.
 set -euo pipefail
 cd ~/fieldmedic
 
@@ -9,23 +9,46 @@ image="fieldmedic:$rev"
 docker image inspect "$image" &>/dev/null || docker build --build-arg VERSION="$rev" -t "$image" .
 docker network inspect fieldmedic &>/dev/null || docker network create fieldmedic >/dev/null
 
-for c in fieldmedic fieldmedic-injector; do
-  docker stop -t 10 "$c" &>/dev/null || true
-  docker rm "$c" &>/dev/null || true
-done
+# run NAME ARGS...: replace container NAME, attached to the fieldmedic network.
+run() {
+  local name=$1
+  shift
+  docker stop -t 10 "$name" &>/dev/null || true
+  docker rm "$name" &>/dev/null || true
+  docker run -d --name "$name" --restart unless-stopped --network fieldmedic "$@" >/dev/null
+}
 
+locked=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 100)
+sandbox=(-v /var/lib/fieldmedic/sandbox:/sandbox:z -e FIELDMEDIC_SANDBOX=/sandbox)
 env_args=()
 [[ -f .env ]] && env_args=(--env-file .env)
-common=(--restart unless-stopped --network fieldmedic --read-only --cap-drop ALL
-  --security-opt no-new-privileges --pids-limit 100 -v /var/lib/fieldmedic/sandbox:/sandbox:z)
 
 # The injector's job is to make the machine sick, so it gets far more room than the agent.
-docker run -d --name fieldmedic-injector "${common[@]}" --memory 1200m --cpus 0.95 \
-  -e FIELDMEDIC_ADDR=:8081 "$image" injector >/dev/null
+run fieldmedic-injector "${locked[@]}" "${sandbox[@]}" --memory 1200m --cpus 0.95 \
+  -e FIELDMEDIC_ADDR=:8081 "$image" injector
 
-docker run -d --name fieldmedic "${common[@]}" --memory 256m --cpus 0.5 \
+run fieldmedic "${locked[@]}" "${sandbox[@]}" --memory 256m --cpus 0.5 \
+  -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_AUDIT_LOG=/var/log/fieldmedic/events.jsonl \
   -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 "${env_args[@]}" \
-  -p 127.0.0.1:8080:8080 "$image" agent >/dev/null
+  -p 127.0.0.1:8080:8080 "$image" agent
+
+# Monitoring. Node Exporter reads the host's /proc and filesystems, read-only.
+run fieldmedic-node-exporter --memory 64m --pid host --security-opt label=disable \
+  -v /:/host:ro,rslave prom/node-exporter:v1.12.1 --path.rootfs=/host
+
+run fieldmedic-prometheus --memory 256m -p 127.0.0.1:9090:9090 \
+  -v "$PWD/deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z" \
+  -v fieldmedic-prometheus:/prometheus prom/prometheus:v3.15.0 \
+  --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=7d
+
+grafana=/etc/grafana/provisioning
+run fieldmedic-grafana --memory 256m -p 127.0.0.1:3000:3000 \
+  -e GF_AUTH_ANONYMOUS_ENABLED=true -e GF_AUTH_ANONYMOUS_ORG_ROLE=Admin -e GF_AUTH_DISABLE_LOGIN_FORM=true \
+  -e GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=$grafana/dashboards/fieldmedic.json \
+  -v "$PWD/deploy/grafana/datasources.yml:$grafana/datasources/datasources.yml:ro,z" \
+  -v "$PWD/deploy/grafana/dashboards.yml:$grafana/dashboards/dashboards.yml:ro,z" \
+  -v "$PWD/deploy/grafana/fieldmedic.json:$grafana/dashboards/fieldmedic.json:ro,z" \
+  -v fieldmedic-grafana:/var/lib/grafana grafana/grafana-oss:13.0.2
 
 wait_healthy() {
   local status

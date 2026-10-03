@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: fieldmedic
+    folder: FieldMedic
+    options:
+      path: /etc/grafana/provisioning/dashboards

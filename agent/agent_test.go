@@ -20,12 +20,12 @@ func (f fakeCheck) Run(context.Context) (checks.Result, error) {
 }
 
 func newTestAgent(cs ...checks.Check) *Agent {
-	return &Agent{Every: time.Minute, Checks: cs, Events: events.NewLog(10), Log: slog.New(slog.DiscardHandler)}
+	return &Agent{Every: time.Minute, Checks: cs, Events: events.NewLog(10, nil), Log: slog.New(slog.DiscardHandler)}
 }
 
 func TestTickRecordsEachCheck(t *testing.T) {
 	a := newTestAgent(fakeCheck{}, fakeCheck{err: errors.New("boom")})
-	if ok, _ := a.Healthy(); ok {
+	if _, problems := a.Health(); len(problems) == 0 {
 		t.Fatal("healthy before first tick")
 	}
 	a.Tick(context.Background())
@@ -33,8 +33,8 @@ func TestTickRecordsEachCheck(t *testing.T) {
 	if len(evs) != 2 || evs[0].Kind != events.Observe || evs[0].Data["check"] != "fake" || evs[0].Data["x"] != 1 || evs[1].Kind != events.Error {
 		t.Fatalf("got %+v", evs)
 	}
-	if ok, _ := a.Healthy(); !ok {
-		t.Fatal("unhealthy after tick")
+	if _, problems := a.Health(); len(problems) != 0 {
+		t.Fatalf("unhealthy after tick: %v", problems)
 	}
 }
 
@@ -58,5 +58,14 @@ func TestTickAlertsOnThreshold(t *testing.T) {
 	evs := a.Events.Since(0)
 	if len(evs) != 2 || evs[1].Kind != events.Alert || evs[1].Data["value"] != 95.0 {
 		t.Fatalf("got %+v", evs)
+	}
+}
+
+func TestHealthReportsMissingSandbox(t *testing.T) {
+	a := newTestAgent()
+	a.Sandbox = t.TempDir() + "/missing"
+	a.Tick(context.Background())
+	if _, problems := a.Health(); len(problems) != 1 {
+		t.Fatalf("got %v", problems)
 	}
 }

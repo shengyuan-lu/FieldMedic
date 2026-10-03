@@ -6,19 +6,23 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"sync/atomic"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
+	"github.com/shengyuan-lu/fieldmedic/metrics"
 )
 
 type Agent struct {
 	Version      string
 	Every        time.Duration
 	HeartbeatURL string // pinged each tick so an off-box monitor notices if we stop
+	Sandbox      string // directory the agent may act on; must stay readable
 	Checks       []checks.Check
 	Events       *events.Log
+	Metrics      *metrics.Metrics // optional
 	Log          *slog.Logger
 
 	lastTick atomic.Int64 // unix nanos
@@ -64,15 +68,28 @@ func (a *Agent) runCheck(ctx context.Context, c checks.Check) {
 	}
 }
 
-// Healthy reports whether the loop has ticked within the last three intervals.
-func (a *Agent) Healthy() (bool, time.Time) {
+// Health returns the last tick time and anything that makes the agent unhealthy.
+func (a *Agent) Health() (time.Time, []string) {
 	last := time.Unix(0, a.lastTick.Load()).UTC()
-	return time.Since(last) <= 3*a.Every, last
+	var problems []string
+	if time.Since(last) > 3*a.Every {
+		problems = append(problems, "no tick in the last three intervals")
+	}
+	if err := a.Events.Err(); err != nil {
+		problems = append(problems, "audit log: "+err.Error())
+	}
+	if a.Sandbox != "" {
+		if _, err := os.ReadDir(a.Sandbox); err != nil {
+			problems = append(problems, "sandbox: "+err.Error())
+		}
+	}
+	return last, problems
 }
 
 // Record adds an event to the dashboard feed and the structured log.
 func (a *Agent) Record(kind events.Kind, summary string, data map[string]any) {
 	a.Events.Add(kind, summary, data)
+	a.Metrics.Record(string(kind), data)
 	a.Log.Info(summary, "kind", kind, "data", data)
 }
 

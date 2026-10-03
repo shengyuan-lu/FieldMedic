@@ -1,0 +1,46 @@
+{
+  "uid": "fieldmedic",
+  "title": "FieldMedic",
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Check usage (%) — what the agent sees",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent", "min": 0, "max": 100,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 80 }] },
+          "custom": { "thresholdsStyle": { "mode": "line" } }
+        }
+      },
+      "targets": [{ "expr": "fieldmedic_check_value{metric=\"used_pct\"}", "legendFormat": "{{check}}" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Agent events per minute",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 9 },
+      "targets": [{ "expr": "sum by (kind) (rate(fieldmedic_events_total[2m])) * 60", "legendFormat": "{{kind}}" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Host CPU, memory, disk (%) — Node Exporter",
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 9 },
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
+      "targets": [
+        { "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[1m])))", "legendFormat": "cpu" },
+        { "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)", "legendFormat": "memory" },
+        { "expr": "100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"})", "legendFormat": "disk /" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Agent memory (its own footprint)",
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 9 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [{ "expr": "process_resident_memory_bytes{job=\"fieldmedic\"}", "legendFormat": "agent RSS" }]
+    }
+  ]
+}

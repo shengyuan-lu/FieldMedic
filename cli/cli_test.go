@@ -27,7 +27,7 @@ func (fakeFault) Stop() error         { return nil }
 func startStack(t *testing.T) *bytes.Buffer {
 	inj := httptest.NewServer(faults.Handler(faults.NewInjector(fakeFault{}), "test"))
 	t.Cleanup(inj.Close)
-	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10), Log: slog.New(slog.DiscardHandler)}
+	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Log: slog.New(slog.DiscardHandler)}
 	a.Tick(context.Background())
 	api := httptest.NewServer(web.Handler(a, faults.Client{BaseURL: inj.URL}))
 	t.Cleanup(api.Close)
