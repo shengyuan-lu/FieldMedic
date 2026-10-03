@@ -5,7 +5,7 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → diagnos
 ## Layout
 
 - `main.go`: flags and wiring
-- `checks/`: one probe per file, implementing `checks.Check`; register in `checks.All`
+- `checks/`: one probe per file, implementing `checks.Check`; register in `checks.All`. Alert limits live in `checks/thresholds.go`
 - `agent/`: tick loop; records every step as an event
 - `events/`: in-memory activity feed
 - `web/`: `/healthz`, `/api/events`; dashboard in `web/static/`

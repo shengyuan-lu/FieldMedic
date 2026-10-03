@@ -33,12 +33,12 @@ function tile(name) {
 function observe(e) {
   const t = tile(e.data.check), pct = e.data.used_pct;
   t.querySelector("b").textContent = e.summary;
+  t.classList.remove("hot");
   if (typeof pct !== "number") return;
   const h = (history[e.data.check] ??= []);
   h.push(pct);
   if (h.length > 60) h.shift();
   t.classList.add("pct");
-  t.classList.toggle("hot", pct >= 80);
   t.querySelector("i").style.width = pct + "%";
   t.querySelector("polyline").setAttribute("points", h.map((v, i) => `${i + 60 - h.length},${20 - v / 5}`).join(" "));
 }
@@ -55,6 +55,7 @@ async function poll() {
     for (const e of events) {
       $("feed").prepend(row(e));
       if (e.kind === "observe" && e.data?.check) observe(e);
+      if (e.kind === "alert") tile(e.data.check).classList.add("hot");
       last = e.id;
     }
     count += events.length;
