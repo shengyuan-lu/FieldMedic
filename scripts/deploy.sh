@@ -94,6 +94,6 @@ curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$version\""
 # Keep the five newest images around for rollback (fieldmedic:* are the ones built
 # here before CI did it).
 for r in "$repo" fieldmedic; do
-  docker images "$r" --format '{{.Tag}}' | grep -vx "$rev" | tail -n +5 | xargs -r -I{} docker rmi "$r:{}" >/dev/null
+  docker images "$r" --format '{{.Tag}}' | { grep -vx "$rev" || true; } | tail -n +5 | xargs -r -I{} docker rmi "$r:{}" >/dev/null
 done
 echo "deployed $version"
