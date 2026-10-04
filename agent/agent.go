@@ -61,10 +61,10 @@ func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bo
 	name := c.Name()
 	r, err := c.Run(ctx)
 	if err != nil {
-		a.Record(events.Error, string(name)+" check failed", map[string]any{"check": string(name), "err": err.Error()})
+		a.Record(events.Error, name+" check failed", map[string]any{"check": name, "err": err.Error()})
 		return r, false
 	}
-	data := map[string]any{"check": string(name)}
+	data := map[string]any{"check": name}
 	for k, v := range r.Data {
 		data[k] = v
 	}
@@ -74,15 +74,15 @@ func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bo
 	}
 	now := map[string]bool{}
 	for _, b := range checks.Breaches(name, r) {
-		key := string(name) + "/" + b.Metric
+		key := name + "/" + b.Metric
 		now[key] = true
 		if !a.breached[key] { // alert once when the limit is crossed, not every tick
 			a.Record(events.Alert, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, b.Max),
-				map[string]any{"check": string(name), "metric": b.Metric, "value": b.Value, "max": b.Max})
+				map[string]any{"check": name, "metric": b.Metric, "value": b.Value, "max": b.Max})
 		}
 	}
 	for _, t := range checks.Thresholds[name] {
-		key := string(name) + "/" + t.Metric
+		key := name + "/" + t.Metric
 		a.breached[key] = now[key]
 	}
 	return r, true

@@ -19,10 +19,10 @@ func Handler(in *Injector, version string) http.Handler {
 		writeJSON(w, http.StatusOK, in.List())
 	})
 	mux.HandleFunc("POST /faults/{name}/start", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, in.Start(Name(r.PathValue("name"))))
+		reply(w, in.Start(r.PathValue("name")))
 	})
 	mux.HandleFunc("POST /faults/{name}/stop", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, in.Stop(Name(r.PathValue("name"))))
+		reply(w, in.Stop(r.PathValue("name")))
 	})
 	return mux
 }
@@ -55,12 +55,12 @@ func (c Client) List(ctx context.Context) ([]Status, error) {
 	return out, c.do(ctx, http.MethodGet, "/faults", &out)
 }
 
-func (c Client) Start(ctx context.Context, name Name) error {
-	return c.do(ctx, http.MethodPost, "/faults/"+string(name)+"/start", nil)
+func (c Client) Start(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodPost, "/faults/"+name+"/start", nil)
 }
 
-func (c Client) Stop(ctx context.Context, name Name) error {
-	return c.do(ctx, http.MethodPost, "/faults/"+string(name)+"/stop", nil)
+func (c Client) Stop(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodPost, "/faults/"+name+"/stop", nil)
 }
 
 func (c Client) do(ctx context.Context, method, path string, out any) error {

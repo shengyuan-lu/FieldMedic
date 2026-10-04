@@ -14,16 +14,16 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/metrics"
 )
 
-type fakeFaults struct{ started []faults.Name }
+type fakeFaults struct{ started []string }
 
 func (f *fakeFaults) List(context.Context) ([]faults.Status, error) {
 	return []faults.Status{{Name: "cpu"}}, nil
 }
-func (f *fakeFaults) Start(_ context.Context, name faults.Name) error {
+func (f *fakeFaults) Start(_ context.Context, name string) error {
 	f.started = append(f.started, name)
 	return nil
 }
-func (f *fakeFaults) Stop(context.Context, faults.Name) error { return nil }
+func (f *fakeFaults) Stop(context.Context, string) error { return nil }
 
 func setup(t *testing.T) (*agent.Agent, *fakeFaults, Client) {
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: metrics.New(), Log: slog.New(slog.DiscardHandler)}
