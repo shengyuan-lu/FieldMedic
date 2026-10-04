@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -102,7 +103,7 @@ func TestChatGivesUpAfterAttempts(t *testing.T) {
 	c, n := server(t, status(500))
 	_, _, err := c.Chat(context.Background(), "m", nil, nil)
 	var apiErr *APIError
-	if !errors.As(err, &apiErr) || apiErr.Status != 500 || apiErr.Body != "nope" || n.Load() != 3 {
+	if !errors.As(err, &apiErr) || apiErr.Status != 500 || apiErr.Body != "nope" || n.Load() != 5 {
 		t.Fatalf("got %v after %d requests", err, n.Load())
 	}
 }
@@ -122,6 +123,29 @@ func TestChatHonorsRetryAfter(t *testing.T) {
 	}
 	if time.Since(start) < time.Second {
 		t.Fatal("didn't wait for Retry-After")
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	groq := `{"error":{"message":"Rate limit reached for model ... on tokens per minute (TPM): Limit 8000, Used 7674, Requested 1564. Please try again in %s. Need more tokens?","code":"rate_limit_exceeded"}}`
+	for _, tc := range []struct {
+		header, hint string
+		want         time.Duration
+	}{
+		{"", "9.285s", 9285 * time.Millisecond},
+		{"1", "90ms", 90 * time.Millisecond}, // the hint is more precise than the header
+		{"", "1m2.5s", 62500 * time.Millisecond},
+		{"3", "", 3 * time.Second},
+		{"0.5", "", 500 * time.Millisecond},
+		{"", "", 0},
+	} {
+		body := ""
+		if tc.hint != "" {
+			body = fmt.Sprintf(groq, tc.hint)
+		}
+		if got := retryAfter(tc.header, body); got != tc.want {
+			t.Errorf("header %q, hint %q: got %v, want %v", tc.header, tc.hint, got, tc.want)
+		}
 	}
 }
 
