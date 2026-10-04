@@ -8,10 +8,10 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → diagnos
 - `checks/`: one probe per file; register in `checks.All`; alert limits in `checks/thresholds.go`
 - `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
 - `sysinfo/`: /proc and disk stats parsers (fixture-tested)
-- `agent/`: tick loop; hands disk readings to `repair`
-- `repair/`: one incident at a time: evidence → model → safety check → run → verify, two attempts then escalate
+- `agent/`: tick loop; hands every reading to `repair`
+- `repair/`: one incident at a time, opened after 3 readings over a limit: evidence (alert, top processes, sandbox files) → model → safety check → run → verify, two attempts then escalate
 - `llm/`: asks Groq for one repair action as strict JSON, reports token usage
-- `safety/`: allowlist (`rm PATH`, `truncate -s 0 PATH`), sandbox path checks, runs allowed commands
+- `safety/`: allowlist (`rm PATH`, `truncate -s 0 PATH` in the sandbox; `kill PID` for FieldMedic's own user), runs allowed commands
 - `events/`: activity feed, event kinds, JSONL audit log of decisions (readings stay out) (`/var/log/fieldmedic/events.jsonl` on the droplet)
 - `metrics/`: Prometheus `/metrics`
 - `jsonhttp/`: JSON-over-HTTP helpers shared by the servers and clients
@@ -23,7 +23,7 @@ Tests sit next to the code (`foo_test.go`).
 
 ## Commands
 
-`make test`, `make run`, `make smoke`, `make e2e` (live repair on the droplet), `make ship` (rebase → PR → merge → deploy), `make dashboard`, `make install` (then `fieldmedic status|events|faults|inject cpu|recover cpu`), `make logs`, `make rollback SHA=…`.
+`make test`, `make run`, `make smoke`, `make e2e [FAULT=cpu]` (live repair on the droplet), `make ship` (rebase → PR → merge → deploy), `make dashboard`, `make install` (then `fieldmedic status|events|faults|inject cpu|recover cpu`), `make logs`, `make rollback SHA=…`.
 
 ## Rules
 
@@ -32,5 +32,5 @@ Tests sit next to the code (`foo_test.go`).
 - The goal is a codebase that's easy to understand and maintain: plain, idiomatic Go over clever patterns; named constants instead of repeating string literals. It is a school project, so pick the simplest thing that works.
 - Keep code and docs minimal: no speculative abstractions, no dead code, comments only where the why isn't obvious, no unrequested docs.
 - Everything the agent does becomes an event, so the dashboard shows it.
-- The agent may only modify files under `/var/lib/fieldmedic/sandbox`, and every proposed command must pass the safety check first.
+- The agent may only modify files under `/var/lib/fieldmedic/sandbox` and signal processes running as its own unprivileged user. Every proposed command must pass the safety check first.
 - Droplet: `ssh lus20@157.230.175.5` (sudo + docker via `developers`). Never commit secrets; runtime config is in `/home/fieldmedic/fieldmedic/.env`.

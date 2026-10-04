@@ -1,5 +1,5 @@
-// Package repair turns a disk alert into an incident: ask the model for a fix, check
-// it, run it, and verify on the next reading. After two failed attempts, escalate.
+// Package repair turns a sustained alert into an incident: ask the model for a fix,
+// check it, run it, and verify with the next reading. After two failed attempts, escalate.
 package repair
 
 import (
@@ -18,15 +18,18 @@ const maxAttempts = 2
 type Doctor struct {
 	Sandbox string
 	Model   string
+	Sustain int // readings over the limit before an incident opens, so a brief spike costs no model call
 	Propose func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error)
 	Record  func(kind events.Kind, summary string, data map[string]any)
 	Opened  int // incidents so far; set from history so numbering continues after a restart
 
-	cur *incident
+	cur    *incident
+	streak map[string]int // consecutive readings over the limit, by check
 }
 
 type incident struct {
 	id       int
+	check    string
 	start    time.Time
 	attempts int
 	ran      string // command waiting to be verified by the next reading
@@ -34,51 +37,64 @@ type incident struct {
 	gaveUp   bool
 }
 
-// Step handles one disk check result.
-func (d *Doctor) Step(ctx context.Context, r checks.Result) {
-	used, _ := r.Data[checks.UsedPct].(float64)
-	breaches := checks.Breaches("disk", r)
-	inc := d.cur
+// Step handles one check result. One incident runs at a time; other checks wait.
+func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
+	if d.cur != nil && d.cur.check != check {
+		return
+	}
+	breaches := checks.Breaches(check, r)
 	if len(breaches) == 0 {
-		switch {
-		case inc == nil:
-		case inc.ran != "":
-			secs := time.Since(inc.start).Round(100 * time.Millisecond).Seconds()
-			d.record(events.Verify, fmt.Sprintf("Disk back to %.1f%%, repaired in %.1fs", used, secs),
-				map[string]any{checks.UsedPct: used, "seconds": secs})
-		default:
-			d.record(events.Resolve, fmt.Sprintf("Disk back to %.1f%%, resolved without automated repair", used),
-				map[string]any{checks.UsedPct: used})
+		delete(d.streak, check)
+		if d.cur != nil {
+			d.close(r)
 		}
-		d.cur = nil
 		return
 	}
 	limit := breaches[0].Max
-	if inc == nil {
+	if d.cur == nil {
+		if d.streak == nil {
+			d.streak = map[string]int{}
+		}
+		if d.streak[check]++; d.streak[check] < d.Sustain {
+			return
+		}
 		d.Opened++
-		inc = &incident{id: d.Opened, start: time.Now()}
-		d.cur = inc
-		d.record(events.Detect, fmt.Sprintf("Disk %.1f%% used, over the %.0f%% limit", used, limit),
-			map[string]any{"check": "disk", checks.UsedPct: used, "max": limit})
+		d.cur = &incident{id: d.Opened, check: check, start: time.Now()}
+		d.record(events.Detect, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, limit),
+			map[string]any{"check": check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit})
 	}
+	inc := d.cur
 	if inc.gaveUp {
 		return
 	}
 	if inc.ran != "" {
-		inc.last = fmt.Sprintf("%q ran, but disk is still %.1f%% used", inc.ran, used)
+		inc.last = fmt.Sprintf("%q ran, but now: %s", inc.ran, r.Summary)
 		inc.ran = ""
 	}
 	if inc.attempts == maxAttempts {
-		d.escalate(fmt.Sprintf("Disk still %.1f%% used after %d attempts", used, maxAttempts))
+		d.escalate(fmt.Sprintf("Still over the limit after %d attempts: %s", maxAttempts, r.Summary))
 		return
 	}
 	inc.attempts++
-	d.attempt(ctx, used, limit)
+	d.attempt(ctx, r, limit)
 }
 
-func (d *Doctor) attempt(ctx context.Context, used, limit float64) {
+// close ends the incident once its check is back under the limit.
+func (d *Doctor) close(r checks.Result) {
+	data := map[string]any{checks.UsedPct: r.Data[checks.UsedPct]}
+	if d.cur.ran != "" {
+		secs := time.Since(d.cur.start).Round(100 * time.Millisecond).Seconds()
+		data["seconds"] = secs
+		d.record(events.Verify, fmt.Sprintf("%s, repaired in %.1fs", r.Summary, secs), data)
+	} else {
+		d.record(events.Resolve, r.Summary+", resolved without automated repair", data)
+	}
+	d.cur = nil
+}
+
+func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
 	inc := d.cur
-	ev, err := evidence(d.Sandbox, used, limit, inc.last)
+	ev, err := evidence(d.Sandbox, inc.check, r.Summary, limit, inc.last)
 	if err != nil {
 		d.escalate("Cannot read the sandbox: " + err.Error())
 		return

@@ -1,32 +1,33 @@
 #!/usr/bin/env bash
-# Live check on the droplet: fill the disk and expect FieldMedic to repair it.
-# Costs one or two model calls. Run before a demo: make e2e
+# Live check on the droplet: inject a fault and expect FieldMedic to repair it.
+# Costs one or two model calls. Run before a demo: make e2e [FAULT=cpu|memory|disk]
 set -euo pipefail
+fault=${1:-disk}
 fm="$(dirname "$0")/fieldmedic"
 
-# Prints the events after the most recent disk injection.
+# Prints the events after the most recent injection of this fault.
 since_inject() {
-  "$fm" events -n 30 | awk '/Injected disk fault/ { out = ""; next } { out = out $0 "\n" } END { printf "%s", out }'
+  "$fm" events -n 40 | awk -v m="Injected $fault fault" 'index($0, m) { out = ""; next } { out = out $0 "\n" } END { printf "%s", out }'
 }
 
-"$fm" recover disk >/dev/null
-"$fm" inject disk >/dev/null
-for _ in $(seq 30); do
+"$fm" recover "$fault" >/dev/null
+"$fm" inject "$fault" >/dev/null
+for _ in $(seq 60); do
   sleep 1
   out=$(since_inject)
-  if grep -q ' verify ' <<<"$out"; then
+  if grep -q ' Verify ' <<<"$out"; then
     echo "$out"
-    echo "e2e ok"
+    echo "e2e $fault ok"
     exit 0
   fi
-  if grep -q ' escalate ' <<<"$out"; then
+  if grep -q ' Escalate ' <<<"$out"; then
     echo "$out"
-    "$fm" recover disk >/dev/null
-    echo "e2e failed: FieldMedic escalated"
+    "$fm" recover "$fault" >/dev/null
+    echo "e2e $fault failed: FieldMedic escalated"
     exit 1
   fi
 done
 echo "$out"
-"$fm" recover disk >/dev/null
-echo "e2e failed: no repair within 30s"
+"$fm" recover "$fault" >/dev/null
+echo "e2e $fault failed: no repair within 60s"
 exit 1

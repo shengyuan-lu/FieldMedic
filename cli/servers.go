@@ -58,6 +58,7 @@ func runAgent(ctx context.Context, args []string) error {
 		a.Doctor = &repair.Doctor{
 			Sandbox: a.Sandbox,
 			Model:   model,
+			Sustain: 3,
 			Record:  a.Record,
 			Opened:  repair.LastIncident(history.Since(0)),
 			Propose: func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error) {

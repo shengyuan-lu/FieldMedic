@@ -81,6 +81,7 @@ button:disabled { opacity: .5; cursor: default; }
 .attempt { margin-top: 12px; padding: 12px 14px; background: var(--card); border-radius: 10px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { padding: 6px 8px; text-align: left; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
 td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 td.kind { white-space: nowrap; font-weight: 600; }

@@ -1,5 +1,5 @@
 // Package agent runs the FieldMedic loop: run every check, record what it saw, and
-// hand disk readings to the doctor.
+// hand each reading to the doctor.
 package agent
 
 import (
@@ -50,8 +50,8 @@ func (a *Agent) Tick(ctx context.Context) {
 	a.lastTick.Store(time.Now().UnixNano())
 	for _, c := range a.Checks {
 		r, ok := a.runCheck(ctx, c)
-		if ok && a.Doctor != nil && c.Name() == "disk" {
-			a.Doctor.Step(ctx, r)
+		if ok && a.Doctor != nil {
+			a.Doctor.Step(ctx, c.Name(), r)
 		}
 	}
 	a.heartbeat(ctx)

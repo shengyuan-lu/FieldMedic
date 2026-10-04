@@ -32,9 +32,12 @@ type Action struct {
 	Reason     string  `json:"reason"`
 }
 
-const prompt = `You are FieldMedic, a repair agent on a Linux host. You may only act on files under /sandbox.
-The only commands that will run are "rm PATH" and "truncate -s 0 PATH" with an absolute PATH under /sandbox.
-Return one action. If no safe repair exists with those commands, or the cause is unclear, set escalate=true and command="".`
+const prompt = `You are FieldMedic, a repair agent on a Linux host. You may act only on files under /sandbox
+and on processes marked "yours".
+The only commands that will run are "rm PATH" and "truncate -s 0 PATH" with an absolute PATH under /sandbox,
+and "kill PID" (SIGTERM) for a process marked "yours".
+Return one action that fixes the alert. If no safe repair exists with those commands, or the cause is unclear,
+set escalate=true and command="".`
 
 var schema = json.RawMessage(`{
   "type": "object",

@@ -12,9 +12,9 @@ run:
 smoke:
 	docker build -t fieldmedic:dev . && scripts/smoke.sh fieldmedic:dev
 
-# Live repair on the droplet: fill the disk, expect a verified fix within 30s.
+# Live repair on the droplet: inject a fault (default disk), expect a verified fix.
 e2e:
-	scripts/e2e.sh
+	scripts/e2e.sh $(FAULT)
 
 # Rebase onto main, push the current branch, open a PR into main, merge once CI passes (which deploys).
 ship:

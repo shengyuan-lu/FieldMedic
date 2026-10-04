@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"slices"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
@@ -42,7 +43,8 @@ func runEvents(ctx context.Context, args []string) error {
 	evs = evs[max(0, len(evs)-*n):]
 	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	for _, e := range evs {
-		fmt.Fprintf(w, "%s\t%s\t%s\n", e.Time.Local().Format("15:04:05"), e.Kind, e.Summary)
+		kind := string(e.Kind)
+		fmt.Fprintf(w, "%s\t%s\t%s\n", e.Time.Local().Format("15:04:05"), strings.ToUpper(kind[:1])+kind[1:], e.Summary)
 	}
 	return w.Flush()
 }

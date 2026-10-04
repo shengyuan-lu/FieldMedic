@@ -20,7 +20,7 @@ function addEvent(state, e) {
   if (id === undefined) return;
   let inc = state.list[state.list.length - 1];
   if (e.kind === Kind.DETECT || !inc || inc.id !== id) {
-    inc = { id, start: e.time, attempts: [], status: Status.OPEN, seconds: null, reason: "", detail: e.summary, tokens: 0 };
+    inc = { id, check: e.data.check, start: e.time, attempts: [], status: Status.OPEN, seconds: null, reason: "", detail: e.summary, tokens: 0 };
     state.list.push(inc);
   }
   const d = e.data;
