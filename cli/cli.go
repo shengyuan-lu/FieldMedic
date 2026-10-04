@@ -21,7 +21,7 @@ type command struct {
 }
 
 var commands = []command{
-	{"agent", "[-once]", "run the doctor: checks, dashboard and API", runAgent},
+	{"agent", "[-once]", "run the agent: checks, repairs, dashboard and API", runAgent},
 	{"injector", "", "run the fault injector", runInjector},
 	{"healthcheck", "", "exit 0 if the local server is healthy", runHealthcheck},
 	{"status", "", "show agent health and faults", runStatus},
