@@ -22,8 +22,8 @@
 
   <nav id="nav">
     <a href="#overview">Overview</a>
-    <a href="#incidents">Incidents <span id="open-count" class="count" hidden></span></a>
-    <a href="#activity">Activity</a>
+    <a href="#incidents">Incidents<span id="open-count" class="count" hidden></span></a>
+    <a href="#log">Event Log</a>
     <a href="#history">History</a>
   </nav>
 
@@ -32,62 +32,68 @@
     <span id="banner-detail"></span>
   </section>
 
-  <div data-page="overview">
-    <section>
-      <h2>Vitals</h2>
-      <div class="vitals" id="vitals"></div>
-    </section>
-    <section>
-      <div class="row"><h2>Latest incident</h2><a href="#incidents">All incidents →</a></div>
-      <div id="latest"></div>
-    </section>
-    <section>
-      <h2>Fault injection</h2>
-      <div id="faults" class="faults"><span class="muted">Injector unreachable</span></div>
-    </section>
-    <section>
-      <h2>Last hour</h2>
-      <div class="score" id="score"></div>
-    </section>
+  <div data-page="overview" class="overview">
+    <section id="latest"></section>
+    <aside class="side">
+      <section class="card">
+        <h2>System Health</h2>
+        <div id="vitals"></div>
+      </section>
+      <section class="card">
+        <h2>Agent Performance</h2>
+        <p class="hint">Last hour. All-time numbers are under History.</p>
+        <div class="score" id="score"></div>
+      </section>
+      <section class="card">
+        <h2>Simulate a Failure</h2>
+        <p class="hint">Make this server sick on purpose and watch FieldMedic respond.</p>
+        <div id="faults" class="faults"><span class="muted small">Fault injector unreachable</span></div>
+      </section>
+    </aside>
   </div>
 
   <div data-page="incidents" hidden>
-    <section>
+    <section class="card">
       <h2>Incidents</h2>
+      <p class="hint">An incident opens when a check stays over its limit. Select one to see how the agent handled it.</p>
       <div class="table-wrap">
-      <table class="list">
-        <thead><tr><th>#</th><th>Started</th><th>Check</th><th>Status</th><th>Diagnosis</th><th>Attempts</th><th>Repair</th><th>Tokens</th></tr></thead>
-        <tbody id="incident-rows"></tbody>
-      </table>
+        <table>
+          <thead><tr><th>Incident</th><th>Started</th><th>Check</th><th>Outcome</th><th>Diagnosis</th><th class="num">Attempts</th><th class="num">Time to Repair</th><th class="num">Tokens</th></tr></thead>
+          <tbody id="incident-rows"></tbody>
+        </table>
       </div>
       <p><button id="more" hidden>Load earlier incidents</button></p>
     </section>
   </div>
 
   <div data-page="incident" hidden>
-    <section id="incident"></section>
+    <section id="incident" class="card"></section>
   </div>
 
-  <div data-page="activity" hidden>
-    <section>
+  <div data-page="log" hidden>
+    <section class="card">
       <div class="row">
-        <h2>Activity</h2>
-        <div class="segmented" role="group" aria-label="Activity filter">
-          <button id="show-key" class="on">Alerts &amp; Actions</button>
-          <button id="show-all">All</button>
+        <h2>Event Log</h2>
+        <div class="segmented" role="group" aria-label="Filter">
+          <button id="show-key" class="on">Decisions</button>
+          <button id="show-all">Everything</button>
         </div>
       </div>
-      <table>
-        <thead><tr><th>Time</th><th>Action</th><th>Message</th></tr></thead>
-        <tbody id="feed"></tbody>
-      </table>
+      <p class="hint">Every alert, tool call, decision and command, newest first. "Everything" adds the raw readings taken each second.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Type</th><th>Details</th></tr></thead>
+          <tbody id="feed"></tbody>
+        </table>
+      </div>
     </section>
   </div>
 
   <div data-page="history" hidden>
-    <section>
-      <h2>All time</h2>
-      <div class="score" id="all-time"></div>
+    <section class="card">
+      <h2>All Time</h2>
+      <p class="hint">Every incident since FieldMedic started keeping history (90 days).</p>
+      <div class="score wide" id="all-time"></div>
     </section>
   </div>
 </main>

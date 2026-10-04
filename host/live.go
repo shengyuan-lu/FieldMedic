@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,8 +22,9 @@ import (
 
 const (
 	cpuSample   = 500 * time.Millisecond
-	maxWalk     = 200_000  // entries LargestFiles visits before giving up
-	tailBytes   = 64 << 10 // Tail reads at most this much from the end of a file
+	sampleTTL   = 2 * time.Second // investigations often list processes, then look at one
+	maxWalk     = 200_000         // entries LargestFiles visits before giving up
+	tailBytes   = 64 << 10        // Tail reads at most this much from the end of a file
 	maxLineSize = 300
 )
 
@@ -32,9 +34,28 @@ const (
 type Live struct {
 	Root    string
 	Sandbox string
+
+	mu      sync.Mutex
+	sampled time.Time
+	procs   []Process
 }
 
-func (l Live) Processes(ctx context.Context) ([]Process, error) {
+// Processes samples every process's CPU use over half a second. A sample is
+// reused for a couple of seconds, since tools ask for it back to back.
+func (l *Live) Processes(ctx context.Context) ([]Process, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Since(l.sampled) > sampleTTL {
+		procs, err := l.sample(ctx)
+		if err != nil {
+			return nil, err
+		}
+		l.procs, l.sampled = procs, time.Now()
+	}
+	return slices.Clone(l.procs), nil // callers sort it
+}
+
+func (l *Live) sample(ctx context.Context) ([]Process, error) {
 	before, err := sysinfo.Processes()
 	if err != nil {
 		return nil, err
@@ -71,7 +92,7 @@ func (l Live) Processes(ctx context.Context) ([]Process, error) {
 	return out, nil
 }
 
-func (l Live) Filesystems() ([]Filesystem, error) {
+func (l *Live) Filesystems() ([]Filesystem, error) {
 	list, err := sysinfo.Filesystems()
 	if err != nil || len(list) == 0 {
 		list = []sysinfo.Filesystem{{Path: "/"}} // no host table (not on Linux, or no host PID namespace)
@@ -91,11 +112,11 @@ func (l Live) Filesystems() ([]Filesystem, error) {
 	return out, nil
 }
 
-func (Live) Memory() (sysinfo.Memory, error) { return sysinfo.ReadMemory() }
-func (Live) Load() (sysinfo.Load, error)     { return sysinfo.ReadLoad() }
-func (Live) OOMKills() (uint64, error)       { return sysinfo.OOMKills() }
+func (*Live) Memory() (sysinfo.Memory, error) { return sysinfo.ReadMemory() }
+func (*Live) Load() (sysinfo.Load, error)     { return sysinfo.ReadLoad() }
+func (*Live) OOMKills() (uint64, error)       { return sysinfo.OOMKills() }
 
-func (l Live) LargestFiles(dir string, n int) ([]File, bool, error) {
+func (l *Live) LargestFiles(dir string, n int) ([]File, bool, error) {
 	root, rel, err := l.open(dir)
 	if err != nil {
 		return nil, false, err
@@ -133,7 +154,7 @@ func (l Live) LargestFiles(dir string, n int) ([]File, bool, error) {
 	return files[:min(n, len(files))], partial, err
 }
 
-func (l Live) Tail(name string, n int) ([]string, error) {
+func (l *Live) Tail(name string, n int) ([]string, error) {
 	root, rel, err := l.open(name)
 	if err != nil {
 		return nil, err
@@ -174,7 +195,7 @@ func (l Live) Tail(name string, n int) ([]string, error) {
 
 // users maps UIDs to names from the host's /etc/passwd. It is best effort: a
 // missing or unreadable file leaves processes with just their UID.
-func (l Live) users() map[int]string {
+func (l *Live) users() map[int]string {
 	b, err := os.ReadFile(filepath.Join(cmp.Or(l.Root, "/"), "etc/passwd"))
 	if err != nil {
 		return nil
@@ -198,7 +219,7 @@ func parsePasswd(s string) map[int]string {
 
 // open maps a host path to a root that can't be escaped through symlinks or "..",
 // and the path relative to it.
-func (l Live) open(p string) (*os.Root, string, error) {
+func (l *Live) open(p string) (*os.Root, string, error) {
 	if !path.IsAbs(p) {
 		return nil, "", errors.New(p + ": path must be absolute")
 	}

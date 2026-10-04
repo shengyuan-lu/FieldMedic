@@ -23,7 +23,11 @@ func engine(t *testing.T) (Client, *[]string) {
 		if r.URL.Query().Get("all") != "1" {
 			t.Error("list without all=1")
 		}
-		w.Write([]byte(`[{"Id":"a1"},{"Id":"b2"},{"Id":"gone"},{"Id":"c3"}]`))
+		w.Write([]byte(`[
+			{"Id":"a1","Names":["/web"],"Image":"nginx:1","State":"running","Status":"Up 2 hours (unhealthy)"},
+			{"Id":"b2","Names":["/worker"],"Image":"app:2","State":"restarting","Status":"Restarting (1) 5 seconds ago"},
+			{"Id":"gone","Names":["/gone"],"Image":"x","State":"exited","Status":"Exited (137) 1 minute ago"},
+			{"Id":"c3","Names":["/backup"],"Image":"restic","State":"exited","Status":"Exited (0) 2 hours ago"}]`))
 	})
 	mux.HandleFunc("GET /containers/a1/json", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"Name":"/web","RestartCount":0,"Config":{"Image":"nginx:1"},"State":{"Status":"running","ExitCode":0,"StartedAt":"2026-10-03T12:00:00Z","Health":{"Status":"unhealthy"}}}`))
@@ -52,9 +56,40 @@ func engine(t *testing.T) (Client, *[]string) {
 	return Client{URL: srv.URL}, &restarted
 }
 
-func TestList(t *testing.T) {
+func TestListUsesOneCall(t *testing.T) {
 	c, _ := engine(t)
 	list, err := c.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 4 {
+		t.Fatalf("got %+v", list)
+	}
+	want := []string{"web unhealthy", "worker restarting", "gone exited with code 137", "backup "}
+	for i, ct := range list {
+		if got := ct.Name + " " + ct.Problem(); got != want[i] {
+			t.Errorf("%d: %q, want %q", i, got, want[i])
+		}
+	}
+	if list[0].Health != "unhealthy" || list[0].Image != "nginx:1" || list[3].ExitCode != 0 {
+		t.Errorf("parsed %+v", list)
+	}
+}
+
+func TestHealthOf(t *testing.T) {
+	for status, want := range map[string]string{
+		"Up 2 hours (healthy)": "healthy", "Up 1 second (health: starting)": "starting",
+		"Up 3 days (unhealthy)": "unhealthy", "Up 3 days": "", "Exited (0) 1 hour ago": "",
+	} {
+		if got := healthOf(status); got != want {
+			t.Errorf("%q: %q, want %q", status, got, want)
+		}
+	}
+}
+
+func TestDetails(t *testing.T) {
+	c, _ := engine(t)
+	list, err := c.Details(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

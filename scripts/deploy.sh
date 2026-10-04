@@ -91,9 +91,8 @@ wait_healthy fieldmedic-injector
 wait_healthy fieldmedic
 curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$version\""
 
-# Keep the five newest images around for rollback (fieldmedic:* are the ones built
-# here before CI did it).
-for r in "$repo" fieldmedic; do
-  docker images "$r" --format '{{.Tag}}' | grep -vx "$rev" | tail -n +5 | xargs -r -I{} docker rmi "$r:{}" >/dev/null
-done
+# Keep only the running image: a rollback pulls its image from the registry again.
+# fieldmedic:* are the images built here before CI built them.
+docker images "$repo" --format '{{.Tag}}' | { grep -vx "$rev" || true; } | xargs -r -I{} docker rmi "$repo:{}" >/dev/null
+docker images fieldmedic --format '{{.Tag}}' | xargs -r -I{} docker rmi "fieldmedic:{}" >/dev/null
 echo "deployed $version"

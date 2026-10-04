@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLiveFiles(t *testing.T) {
@@ -16,7 +17,7 @@ func TestLiveFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "var/log/.hidden"), make([]byte, 500), 0o644)
 	os.WriteFile(filepath.Join(sandbox, "big.log"), make([]byte, 1000), 0o644)
 	os.Symlink("/etc/passwd", filepath.Join(root, "var/log/escape"))
-	l := Live{Root: root, Sandbox: sandbox}
+	l := &Live{Root: root, Sandbox: sandbox}
 
 	files, partial, err := l.LargestFiles("/var/log", 10)
 	if err != nil || partial {
@@ -69,5 +70,25 @@ func TestSnapshot(t *testing.T) {
 	}
 	if _, err := s.Tail("/nope", 2); err == nil {
 		t.Fatal("want error")
+	}
+}
+
+func TestProcessSampleIsShared(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("needs /proc")
+	}
+	l := &Live{}
+	start := time.Now()
+	a, err := l.Processes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a[0].PID = -1 // a caller sorting or editing its copy must not touch the cache
+	b, _ := l.Processes(context.Background())
+	if time.Since(start) > 900*time.Millisecond {
+		t.Fatal("second call sampled again instead of reusing")
+	}
+	if b[0].PID == -1 {
+		t.Fatal("callers share the cached slice")
 	}
 }

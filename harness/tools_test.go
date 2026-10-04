@@ -59,24 +59,24 @@ func lines(s string) []string { return strings.Split(strings.TrimRight(s, "\n"),
 
 func TestListProcesses(t *testing.T) {
 	got := lines(run(t, "list_processes", `{"sort_by":"cpu","limit":3}`))
-	if len(got) != 3 || !strings.Contains(got[0], "PID 900") || !strings.Contains(got[1], "PID 800") {
+	if len(got) != 3 || !strings.Contains(got[0], "pid=900 ") || !strings.Contains(got[1], "pid=800 ") {
 		t.Fatalf("cpu order:\n%s", strings.Join(got, "\n"))
 	}
-	if !strings.Contains(got[0], "may stop") || !strings.Contains(got[0], "dnf makecache") || !strings.Contains(got[0], "age    40s") {
+	if !strings.Contains(got[0], "may-stop") || !strings.Contains(got[0], "dnf makecache") || !strings.Contains(got[0], "age=40s") {
 		t.Errorf("dnf row: %s", got[0])
 	}
 	if !strings.Contains(got[1], "protected") {
 		t.Errorf("sshd not marked protected: %s", got[1])
 	}
 	mem := lines(run(t, "list_processes", `{"sort_by":"memory"}`))
-	if len(mem) != 5 || !strings.Contains(mem[0], "PID 901") || !strings.Contains(mem[0], "uid 1000") {
+	if len(mem) != 5 || !strings.Contains(mem[0], "pid=901 ") || !strings.Contains(mem[0], "user=uid1000") {
 		t.Fatalf("memory order:\n%s", strings.Join(mem, "\n"))
 	}
 	for _, l := range mem {
-		if strings.HasPrefix(l, "  PID 950") && !strings.Contains(l, "FieldMedic itself") {
+		if strings.HasPrefix(l, "pid=950 ") && !strings.Contains(l, "fieldmedic-itself") {
 			t.Errorf("self not marked: %s", l)
 		}
-		if strings.HasPrefix(l, "  PID 1 ") && !strings.Contains(l, "protected") {
+		if strings.HasPrefix(l, "pid=1 ") && !strings.Contains(l, "protected") {
 			t.Errorf("init not protected: %s", l)
 		}
 	}
@@ -85,10 +85,10 @@ func TestListProcesses(t *testing.T) {
 func TestProcessDetails(t *testing.T) {
 	out := run(t, "process_details", `{"pid":900}`)
 	parents := out[strings.Index(out, "Parents"):strings.Index(out, "Children")]
-	if !strings.Contains(parents, "  PID 1 ") || strings.Contains(parents, "  PID 900") {
+	if !strings.Contains(parents, "pid=1 ") || strings.Contains(parents, "pid=900 ") {
 		t.Errorf("parents:\n%s", parents)
 	}
-	if !strings.Contains(out, "Children (1)") || !strings.Contains(out, "PID 901") {
+	if !strings.Contains(out, "Children (1)") || !strings.Contains(out, "pid=901 ") {
 		t.Errorf("children:\n%s", out)
 	}
 	if got := run(t, "process_details", `{"pid":12345}`); got != "error: no process 12345" {
@@ -103,7 +103,7 @@ func TestMachineSummaries(t *testing.T) {
 	for _, tc := range []struct{ tool, want string }{
 		{"filesystems", "90.0% used, 10 B free, inodes 25.0% used (/dev/vda1)"},
 		{"memory", "RAM 2.0 GiB total, 1.0 GiB available (50.0% used)\nSwap 1.0 GiB total, 50.0% used\nOOM kills since boot: 4"},
-		{"load", "load 3.00 2.00 1.00 on 2 cores (150% of capacity over 1 min)"},
+		{"load", "load 3.00 2.00 1.00 (1/5/15 min) on 2 CPU(s); 150% of capacity over 1 min"},
 	} {
 		if got := run(t, tc.tool, `{}`); !strings.Contains(got, tc.want) {
 			t.Errorf("%s: got %q, want it to contain %q", tc.tool, got, tc.want)
@@ -150,7 +150,7 @@ func TestHumanUnits(t *testing.T) {
 
 type fakeContainers struct{ list []containers.Container }
 
-func (f fakeContainers) List(context.Context) ([]containers.Container, error) { return f.list, nil }
+func (f fakeContainers) Details(context.Context) ([]containers.Container, error) { return f.list, nil }
 
 func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, error) {
 	if name != "web" {

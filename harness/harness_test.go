@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
@@ -270,5 +271,42 @@ func TestPromptIsGeneral(t *testing.T) {
 		if strings.Contains(prompt(true), s) {
 			t.Errorf("system prompt mentions %q", s)
 		}
+	}
+}
+
+func TestFirstCallRunsBeforeTheModel(t *testing.T) {
+	s, evs, cfg := setup(calls(call("1", proposeTool, kill)))
+	cfg.First = &Call{"echo", `{"text":"top processes"}`}
+	d, err := Run(context.Background(), cfg, "CPU 99%")
+	if err != nil || d.Steps != 1 {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	brief := s.seen[0][1].Content
+	if !strings.HasPrefix(brief, "CPU 99%") || !strings.Contains(brief, "Already collected, echo") || !strings.Contains(brief, "echo: top processes") {
+		t.Fatalf("briefing: %q", brief)
+	}
+	if len(*evs) != 1 || (*evs)[0].kind != events.Tool || (*evs)[0].data["prefetched"] != true {
+		t.Fatalf("events: %+v", *evs)
+	}
+	cfg.First = &Call{"no_such_tool", `{}`}
+	s.replies = []llm.Message{calls(call("2", proposeTool, kill))}
+	if _, err := Run(context.Background(), cfg, "x"); err != nil {
+		t.Fatal("an unknown first tool should be skipped, not fail the run")
+	}
+}
+
+func TestFirstCallMapping(t *testing.T) {
+	tools := map[string]bool{}
+	for _, tl := range append(Tools(&host.Snapshot{}, 0), ContainerTools(nil)...) {
+		tools[tl.Name] = true
+	}
+	for _, check := range []string{"cpu", "load", "memory", "swap", "oom", "disk", "inodes", "containers"} {
+		c := FirstCall(check)
+		if c == nil || !tools[c.Tool] || !json.Valid([]byte(c.Args)) {
+			t.Errorf("%s: %+v", check, c)
+		}
+	}
+	if FirstCall("unknown") != nil {
+		t.Error("unknown check should have no first call")
 	}
 }
