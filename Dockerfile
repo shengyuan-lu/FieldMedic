@@ -1,10 +1,15 @@
 FROM golang:1.27 AS build
 WORKDIR /src
+ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
-RUN go mod download
+# Compile the heavy dependencies in their own layer, keyed on go.sum, so a code
+# change reuses them: the SQLite driver alone takes minutes. Same flags as below,
+# or the build cache misses.
+RUN go mod download && go build -trimpath modernc.org/sqlite \
+  github.com/prometheus/client_golang/prometheus/promhttp github.com/prometheus/client_golang/prometheus/collectors
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/shengyuan-lu/fieldmedic/cli.Version=${VERSION}" -o /fieldmedic .
+RUN go build -trimpath -ldflags "-s -w -X github.com/shengyuan-lu/fieldmedic/cli.Version=${VERSION}" -o /fieldmedic .
 # The agent stops runaway processes of any user, which takes CAP_KILL. It goes on a
 # separate copy so the injector, run from /fieldmedic, never holds it.
 RUN apt-get update -qq && apt-get install -y -qq libcap2-bin >/dev/null && \

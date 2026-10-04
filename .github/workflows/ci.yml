@@ -21,12 +21,31 @@ jobs:
       - run: go test -race ./...
       - name: dashboard tests
         run: node --test web/*.test.js
-      - run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
-      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.1 ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
+  # Builds the image, smoke-tests it, and on main pushes it for the droplet to pull:
+  # the droplet is too small to build it. Layers are cached in the registry, so the
+  # dependencies compile only when go.sum changes.
   docker:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/shengyuan-lu/fieldmedic
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t fieldmedic:ci .
+      - name: Build
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx create --use >/dev/null
+          docker buildx build --load -t fieldmedic:ci --build-arg VERSION="${GITHUB_SHA::7}" \
+            --cache-from type=registry,ref=$IMAGE:buildcache \
+            --cache-to type=registry,ref=$IMAGE:buildcache,mode=max .
       - run: scripts/smoke.sh fieldmedic:ci
+      - name: Push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker tag fieldmedic:ci "$IMAGE:$GITHUB_SHA"
+          docker push -q "$IMAGE:$GITHUB_SHA"

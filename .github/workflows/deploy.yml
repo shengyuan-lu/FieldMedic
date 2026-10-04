@@ -19,6 +19,8 @@ jobs:
   deploy:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      packages: read
     steps:
       - name: Deploy to droplet
         env:
@@ -32,4 +34,7 @@ jobs:
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh fieldmedic@"$HOST" "cd ~/fieldmedic && git fetch -q origin && git reset -q --hard $REF && bash scripts/deploy.sh"
+          # The droplet pulls the image CI built, logged in with this job's token, which
+          # expires when the job ends; it never stores a credential of its own.
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh fieldmedic@"$HOST" "docker login ghcr.io -u ${{ github.actor }} --password-stdin >/dev/null &&
+            cd ~/fieldmedic && git fetch -q origin && git reset -q --hard $REF && bash scripts/deploy.sh; s=\$?; docker logout ghcr.io >/dev/null; exit \$s"
