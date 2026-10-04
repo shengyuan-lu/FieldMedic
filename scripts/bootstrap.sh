@@ -19,6 +19,18 @@ fi
 dnf install -y git dnf-automatic
 systemctl enable --now docker
 
+# 2 GB of swap: without it, one memory spike (a build, a leak) starves sshd and the
+# droplet stops answering. Low swappiness keeps it for emergencies.
+if [[ ! -f /swapfile ]]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap -q /swapfile
+fi
+swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+echo 'vm.swappiness = 10' > /etc/sysctl.d/90-fieldmedic-swap.conf
+sysctl -q -p /etc/sysctl.d/90-fieldmedic-swap.conf
+
 # Daily automatic security updates.
 sed -i 's/^upgrade_type = .*/upgrade_type = security/; s/^apply_updates = .*/apply_updates = yes/' /etc/dnf/automatic.conf
 systemctl enable --now dnf-automatic.timer
