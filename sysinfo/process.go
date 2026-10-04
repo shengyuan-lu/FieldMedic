@@ -1,0 +1,85 @@
+package sysinfo
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+type Process struct {
+	PID     int
+	UID     int
+	Command string
+	RSS     uint64 // resident memory, bytes
+	Ticks   uint64 // user + system CPU time, in clock ticks (1/100 s)
+}
+
+// Processes lists every process this agent can see. Processes that exit while
+// being read are skipped.
+func Processes() ([]Process, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, err
+	}
+	var out []Process
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		if p, err := readProcess(pid); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func readProcess(pid int) (Process, error) {
+	dir := fmt.Sprintf("/proc/%d", pid)
+	info, err := os.Stat(dir)
+	if err != nil {
+		return Process{}, err
+	}
+	stat, err := os.ReadFile(dir + "/stat")
+	if err != nil {
+		return Process{}, err
+	}
+	p, err := parseStat(string(stat))
+	if err != nil {
+		return Process{}, err
+	}
+	p.PID = pid
+	p.UID = int(info.Sys().(*syscall.Stat_t).Uid)
+	if cmd, err := os.ReadFile(dir + "/cmdline"); err == nil && len(cmd) > 0 {
+		p.Command = strings.TrimSpace(strings.ReplaceAll(string(cmd), "\x00", " "))
+	}
+	return p, nil
+}
+
+// parseStat reads /proc/PID/stat: "pid (comm) state ppid ... utime stime ... rss ...".
+// comm may contain spaces and parentheses, so fields are counted after the last ")".
+func parseStat(s string) (Process, error) {
+	open, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+	if open < 0 || end < open {
+		return Process{}, fmt.Errorf("stat: no command in %q", s)
+	}
+	f := strings.Fields(s[end+1:]) // f[0] is field 3 (state)
+	if len(f) < 22 {
+		return Process{}, fmt.Errorf("stat: %d fields", len(f)+2)
+	}
+	var n [3]uint64
+	for i, field := range []int{14, 15, 24} { // utime, stime, rss (pages)
+		v, err := strconv.ParseUint(f[field-3], 10, 64)
+		if err != nil {
+			return Process{}, err
+		}
+		n[i] = v
+	}
+	return Process{
+		Command: "[" + s[open+1:end] + "]", // replaced by the full command line when there is one
+		Ticks:   n[0] + n[1],
+		RSS:     n[2] * uint64(os.Getpagesize()),
+	}, nil
+}

@@ -3,12 +3,7 @@ const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false }); //
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk" }; // also the display order
 const label = (name) => NAMES[name] || name;
 const FEED_ROWS = 100;
-const KIND_LABELS = {
-  [Kind.START]: "Started", [Kind.OBSERVE]: "Reading", [Kind.ALERT]: "Alert", [Kind.ERROR]: "Error",
-  [Kind.INJECT]: "Fault injected", [Kind.RECOVER]: "Fault cleared", [Kind.DETECT]: "Detected",
-  [Kind.PROPOSE]: "Proposed", [Kind.ALLOW]: "Allowed", [Kind.REJECT]: "Blocked", [Kind.EXECUTE]: "Executed",
-  [Kind.VERIFY]: "Verified", [Kind.ESCALATE]: "Escalated", [Kind.RESOLVE]: "Resolved",
-};
+const kindLabel = (k) => k.charAt(0).toUpperCase() + k.slice(1); // "verify" -> "Verify"
 let showAll = false;
 
 let last = 0, limits = {};
@@ -64,14 +59,14 @@ function renderBanner() {
     cls = "busy";
     title = "Repairing…";
     detail = STEPS[progress(inc).step] + ": " + (inc.attempts.at(-1)?.diagnosis || inc.detail);
-  } else if (inc?.status === Status.ESCALATED && isHot("disk")) {
+  } else if (inc?.status === Status.ESCALATED && isHot(inc.check)) {
     cls = "bad";
     title = "Escalated to operator";
     detail = inc.reason;
   } else if (hot.length) {
     cls = "bad";
     title = "Alert: " + hot.map((n) => `${label(n)} ${readings[n].pct.toFixed(0)}%`).join(", ");
-    detail = "Automated repair covers disk in this release. CPU and memory alerts are monitored only.";
+    detail = "FieldMedic opens an incident if this persists for a few seconds.";
   } else if (inc?.status === Status.REPAIRED && ago < 120) {
     title = `Recovered in ${inc.seconds.toFixed(1)}s`;
     detail = inc.detail;
@@ -152,7 +147,7 @@ function renderFeed() {
   }
   $("feed").replaceChildren(...shown.map((e) => {
     const tr = el("tr");
-    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, KIND_LABELS[e.kind] || e.kind), el("td", "", e.summary));
+    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, kindLabel(e.kind)), el("td", "", e.summary));
     return tr;
   }));
 }

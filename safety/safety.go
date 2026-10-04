@@ -1,4 +1,6 @@
 // Package safety checks commands proposed by the model and runs the allowed ones.
+// The model may touch files in the sandbox and processes running as FieldMedic's own
+// unprivileged user, nothing else.
 package safety
 
 import (
@@ -8,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 // No quotes, globs, redirects or separators, so nothing can smuggle in a second command.
@@ -18,11 +21,13 @@ type Command string
 const (
 	Remove   Command = "rm"
 	Truncate Command = "truncate"
+	Kill     Command = "kill"
 )
 
 type Action struct {
 	Cmd  Command
-	Path string // relative to the sandbox
+	Path string // rm and truncate: relative to the sandbox
+	PID  int    // kill
 }
 
 func Check(command, sandbox string) (Action, error) {
@@ -31,16 +36,20 @@ func Check(command, sandbox string) (Action, error) {
 	}
 	f := strings.Fields(command)
 	switch {
-	case len(f) == 2 && Command(f[0]) == Remove:
-	case len(f) == 4 && Command(f[0]) == Truncate && f[1] == "-s" && f[2] == "0":
-	default:
-		return Action{}, errors.New(`only "rm PATH" and "truncate -s 0 PATH" are allowed`)
+	case len(f) == 2 && Command(f[0]) == Remove, len(f) == 4 && Command(f[0]) == Truncate && f[1] == "-s" && f[2] == "0":
+		path, err := inSandbox(f[len(f)-1], sandbox)
+		if err != nil {
+			return Action{}, err
+		}
+		return Action{Cmd: Command(f[0]), Path: path}, nil
+	case len(f) == 2 && Command(f[0]) == Kill:
+		pid, err := ownProcess(f[1])
+		if err != nil {
+			return Action{}, err
+		}
+		return Action{Cmd: Kill, PID: pid}, nil
 	}
-	path, err := inSandbox(f[len(f)-1], sandbox)
-	if err != nil {
-		return Action{}, err
-	}
-	return Action{Cmd: Command(f[0]), Path: path}, nil
+	return Action{}, errors.New(`only "rm PATH", "truncate -s 0 PATH" and "kill PID" are allowed`)
 }
 
 // inSandbox resolves symlinks so a link inside the sandbox can't point outside it.
@@ -66,8 +75,12 @@ func inSandbox(path, sandbox string) (string, error) {
 	return rel, nil
 }
 
-// Run opens the sandbox as a root, so a symlink swapped in after Check still can't escape.
+// Run performs a checked action. File commands go through the sandbox opened as a
+// root, so a symlink swapped in after Check still can't escape.
 func Run(a Action, sandbox string) error {
+	if a.Cmd == Kill {
+		return syscall.Kill(a.PID, syscall.SIGTERM)
+	}
 	root, err := os.OpenRoot(sandbox)
 	if err != nil {
 		return err

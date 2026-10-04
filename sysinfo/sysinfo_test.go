@@ -1,6 +1,7 @@
 package sysinfo
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -38,5 +39,20 @@ func TestReadDisk(t *testing.T) {
 	}
 	if p := d.UsedPct(); p <= 0 || p > 100 {
 		t.Fatalf("used = %.1f%%", p)
+	}
+}
+
+func TestParseStat(t *testing.T) {
+	// Field 2 holds spaces and a ")"; utime=7, stime=3, rss=5 pages.
+	line := "42 (my (odd) app) S 1 42 42 0 -1 4194560 100 0 0 0 7 3 0 0 20 0 1 0 100 4096 5 18446744073709551615"
+	p, err := parseStat(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Command != "[my (odd) app]" || p.Ticks != 10 || p.RSS != 5*uint64(os.Getpagesize()) {
+		t.Fatalf("got %+v", p)
+	}
+	if _, err := parseStat("42 broken"); err == nil {
+		t.Fatal("want error without a command")
 	}
 }

@@ -14,15 +14,17 @@ type file struct {
 	size int64
 }
 
-// evidence is what the model sees. File names are quoted so a crafted name can't
-// break out of its line and pose as instructions.
-func evidence(sandbox string, used, limit float64, last string) (string, error) {
+// evidence is what the model sees: the alert, the busiest processes, and the
+// biggest sandbox files. Names are quoted so a crafted one can't pose as instructions.
+func evidence(sandbox, check, alert string, limit float64, last string) (string, error) {
 	files, err := largest(sandbox, 10)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Disk is %.1f%% used; the alert limit is %.0f%%.\nLargest files under %s:\n", used, limit, sandbox)
+	fmt.Fprintf(&b, "Alert: %s (limit %.0f%%).\n", alert, limit)
+	writeProcesses(&b, check)
+	fmt.Fprintf(&b, "Largest files under %s:\n", sandbox)
 	if len(files) == 0 {
 		b.WriteString("  (none)\n")
 	}
