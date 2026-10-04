@@ -12,9 +12,12 @@ run:
 smoke:
 	docker build -t fieldmedic:dev . && scripts/smoke.sh fieldmedic:dev
 
-# Push the current branch, open a PR into main, merge once CI passes (which deploys).
-ship: test
-	git push -u origin HEAD
+# Rebase onto main, push the current branch, open a PR into main, merge once CI passes (which deploys).
+ship:
+	git fetch origin
+	git rebase origin/main
+	$(MAKE) test
+	git push --force-with-lease -u origin HEAD
 	[ -n "$$(gh pr list --head $$(git branch --show-current) --json number --jq '.[]')" ] || gh pr create --base main --fill
 	sleep 10; gh pr checks --watch --interval 10
 	gh pr merge --merge
