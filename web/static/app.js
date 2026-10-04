@@ -98,7 +98,7 @@ function renderIncident(inc) {
   const card = el("article", "incident " + inc.status);
   const head = el("div", "row");
   head.append(el("h3", "", `Incident ${inc.id} · ${fmtTime(inc.start)}`),
-    el("span", "chip " + inc.status, { [Status.OPEN]: "in progress", [Status.REPAIRED]: "repaired", [Status.ESCALATED]: "escalated", [Status.RESOLVED]: "resolved externally" }[inc.status]));
+    el("span", "chip " + inc.status, { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Resolved externally" }[inc.status]));
   card.append(head);
 
   const { step, failed } = progress(inc);
@@ -117,8 +117,8 @@ function renderIncident(inc) {
     if (a.command) box.append(el("code", "", a.command));
     const chips = el("div", "chips");
     for (const t of [
-      a.confidence !== undefined && `confidence ${Math.round(a.confidence * 100)}%`,
-      a.risk && `${a.risk} risk`,
+      a.confidence !== undefined && `Confidence ${Math.round(a.confidence * 100)}%`,
+      a.risk && `${kindLabel(a.risk)} risk`,
       a.model,
       `${(a.input_tokens || 0) + (a.output_tokens || 0)} tokens`,
       a.latency_ms !== undefined && `${a.latency_ms} ms`,
