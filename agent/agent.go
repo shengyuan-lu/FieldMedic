@@ -50,7 +50,7 @@ func (a *Agent) Tick(ctx context.Context) {
 	a.lastTick.Store(time.Now().UnixNano())
 	for _, c := range a.Checks {
 		r, ok := a.runCheck(ctx, c)
-		if ok && a.Doctor != nil && c.Name() == checks.NameDisk {
+		if ok && a.Doctor != nil && c.Name() == "disk" {
 			a.Doctor.Step(ctx, r)
 		}
 	}

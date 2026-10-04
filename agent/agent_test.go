@@ -46,7 +46,7 @@ func TestRunStopsOnCancel(t *testing.T) {
 
 type pctCheck float64
 
-func (pctCheck) Name() string { return checks.NameDisk }
+func (pctCheck) Name() string { return "disk" }
 
 func (p pctCheck) Run(context.Context) (checks.Result, error) {
 	return checks.Result{Data: map[string]any{"used_pct": float64(p)}}, nil

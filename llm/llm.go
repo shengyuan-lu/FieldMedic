@@ -6,10 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
 
 const GroqURL = "https://api.groq.com/openai/v1"
@@ -86,22 +86,13 @@ func (c Client) Propose(ctx context.Context, model, evidence string) (Action, Us
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return Action{}, Usage{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return Action{}, Usage{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
-	}
 	var out struct {
 		Choices []struct {
 			Message struct{ Content string } `json:"message"`
 		} `json:"choices"`
 		Usage Usage `json:"usage"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := jsonhttp.Do(req, &out); err != nil {
 		return Action{}, Usage{}, err
 	}
 	if len(out.Choices) == 0 {
