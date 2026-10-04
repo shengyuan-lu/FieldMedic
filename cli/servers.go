@@ -27,14 +27,20 @@ func runAgent(ctx context.Context, args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	var audit io.Writer // nil: no audit log (local development)
+	var audit io.ReadWriter // nil: no audit log (local development)
 	if path := os.Getenv("FIELDMEDIC_AUDIT_LOG"); path != "" {
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o644)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
 		audit = f
+	}
+	history := events.NewLog(1000, audit)
+	if audit != nil {
+		if err := history.Load(audit); err != nil {
+			log.Warn("audit log replay stopped early", "err", err)
+		}
 	}
 	a := &agent.Agent{
 		Version:      Version,
@@ -42,7 +48,7 @@ func runAgent(ctx context.Context, args []string) error {
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
 		Sandbox:      os.Getenv("FIELDMEDIC_SANDBOX"),
 		Checks:       checks.All(),
-		Events:       events.NewLog(1000, audit),
+		Events:       history,
 		Metrics:      metrics.New(),
 		Log:          log,
 	}
@@ -53,6 +59,7 @@ func runAgent(ctx context.Context, args []string) error {
 			Sandbox: a.Sandbox,
 			Model:   model,
 			Record:  a.Record,
+			Opened:  repair.LastIncident(history.Since(0)),
 			Propose: func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error) {
 				return groq.Propose(ctx, model, evidence)
 			},

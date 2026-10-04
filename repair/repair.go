@@ -20,9 +20,9 @@ type Doctor struct {
 	Model   string
 	Propose func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error)
 	Record  func(kind events.Kind, summary string, data map[string]any)
+	Opened  int // incidents so far; set from history so numbering continues after a restart
 
-	opened int
-	cur    *incident
+	cur *incident
 }
 
 type incident struct {
@@ -55,8 +55,8 @@ func (d *Doctor) Step(ctx context.Context, r checks.Result) {
 	}
 	limit := breaches[0].Max
 	if inc == nil {
-		d.opened++
-		inc = &incident{id: d.opened, start: time.Now()}
+		d.Opened++
+		inc = &incident{id: d.Opened, start: time.Now()}
 		d.cur = inc
 		d.record(events.Detect, fmt.Sprintf("Disk %.1f%% used, over the %.0f%% limit", used, limit),
 			map[string]any{"check": "disk", checks.UsedPct: used, "max": limit})
@@ -113,6 +113,21 @@ func (d *Doctor) attempt(ctx context.Context, used, limit float64) {
 	}
 	d.record(events.Execute, "ran "+a.Command, map[string]any{"command": a.Command})
 	inc.ran = a.Command
+}
+
+// LastIncident returns the highest incident number in evs, so a restarted agent
+// continues the numbering.
+func LastIncident(evs []events.Event) int {
+	n := 0
+	for _, e := range evs {
+		switch id := e.Data["incident"].(type) {
+		case int:
+			n = max(n, id)
+		case float64: // replayed from JSON
+			n = max(n, int(id))
+		}
+	}
+	return n
 }
 
 func (d *Doctor) escalate(reason string) {

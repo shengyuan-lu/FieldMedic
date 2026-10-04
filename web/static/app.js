@@ -3,6 +3,13 @@ const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false }); //
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk" }; // also the display order
 const label = (name) => NAMES[name] || name;
 const FEED_ROWS = 100;
+const KIND_LABELS = {
+  [Kind.START]: "Started", [Kind.OBSERVE]: "Reading", [Kind.ALERT]: "Alert", [Kind.ERROR]: "Error",
+  [Kind.INJECT]: "Fault injected", [Kind.RECOVER]: "Fault cleared", [Kind.DETECT]: "Detected",
+  [Kind.PROPOSE]: "Proposed", [Kind.ALLOW]: "Allowed", [Kind.REJECT]: "Blocked", [Kind.EXECUTE]: "Executed",
+  [Kind.VERIFY]: "Verified", [Kind.ESCALATE]: "Escalated", [Kind.RESOLVE]: "Resolved",
+};
+let showAll = false;
 
 let last = 0, limits = {};
 const readings = {}; // check name -> {pct, history}
@@ -139,14 +146,13 @@ function renderIncidents() {
 }
 
 function renderFeed() {
-  const all = $("all").checked;
   const shown = [];
   for (let i = events.length - 1; i >= 0 && shown.length < FEED_ROWS; i--) {
-    if (all || events[i].kind !== Kind.OBSERVE) shown.push(events[i]);
+    if (showAll || events[i].kind !== Kind.OBSERVE) shown.push(events[i]);
   }
   $("feed").replaceChildren(...shown.map((e) => {
     const tr = el("tr");
-    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, e.kind), el("td", "", e.summary));
+    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, KIND_LABELS[e.kind] || e.kind), el("td", "", e.summary));
     return tr;
   }));
 }
@@ -186,9 +192,9 @@ async function loadFaults() {
 async function poll() {
   try {
     const h = await fetch("healthz").then((r) => r.json());
-    $("health").textContent = "agent " + h.status;
-    $("health").className = "pill " + (h.status === "ok" ? "ok" : "bad");
-    $("doctor").textContent = h.model ? "Model: " + h.model : "Automated repair off (no GROQ_API_KEY)";
+    $("health").textContent = h.status === "ok" ? "Healthy" : "Unhealthy";
+    $("health").className = h.status === "ok" ? "good" : "bad";
+    $("model").textContent = h.model || "Off (no GROQ_API_KEY)";
     $("version").textContent = h.version;
 
     if (!Object.keys(limits).length) limits = await fetch("api/thresholds").then((r) => r.json());
@@ -196,8 +202,8 @@ async function poll() {
     batch.forEach(ingest);
     if (batch.length) last = batch[batch.length - 1].id;
   } catch {
-    $("health").textContent = "unreachable";
-    $("health").className = "pill bad";
+    $("health").textContent = "Unreachable";
+    $("health").className = "bad";
   }
   renderVitals();
   renderBanner();
@@ -206,7 +212,14 @@ async function poll() {
   renderFeed();
 }
 
-$("all").onchange = renderFeed;
+for (const [id, all] of [["show-key", false], ["show-all", true]]) {
+  $(id).onclick = () => {
+    showAll = all;
+    $("show-key").classList.toggle("on", !all);
+    $("show-all").classList.toggle("on", all);
+    renderFeed();
+  };
+}
 poll();
 loadFaults();
 setInterval(poll, 1000);

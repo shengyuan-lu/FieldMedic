@@ -14,9 +14,9 @@
       <p class="muted">On-box LLM agent for Linux diagnosis and repair</p>
     </div>
     <div class="meta">
-      <span id="health" class="pill">…</span>
-      <span id="doctor" class="muted"></span>
-      <span id="version" class="muted"></span>
+      <span class="tag"><span class="label">Agent</span> <b id="health">…</b></span>
+      <span class="tag"><span class="label">Model</span> <b id="model">…</b></span>
+      <span class="tag" title="Git commit running on the server"><span class="label">Version</span> <b id="version">…</b></span>
     </div>
   </header>
 
@@ -42,13 +42,16 @@
 
   <section>
     <h2>Incidents</h2>
-    <div id="incidents"><p class="muted">No incidents yet. Inject a disk fault to start one.</p></div>
+    <div id="incidents"><p class="muted">No incidents. All systems operating normally.</p></div>
   </section>
 
   <section>
     <div class="row">
       <h2>Activity</h2>
-      <label class="muted"><input type="checkbox" id="all"> show every reading</label>
+      <div class="segmented" role="group" aria-label="Activity filter">
+        <button id="show-key" class="on">Alerts &amp; actions</button>
+        <button id="show-all">Every reading</button>
+      </div>
     </div>
     <table><tbody id="feed"></tbody></table>
   </section>

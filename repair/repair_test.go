@@ -103,6 +103,13 @@ func TestModelAsksForHuman(t *testing.T) {
 	}
 }
 
+func TestLastIncident(t *testing.T) {
+	evs := []events.Event{{Data: map[string]any{"incident": 2.0}}, {}, {Data: map[string]any{"incident": 5}}}
+	if got := LastIncident(evs); got != 5 {
+		t.Fatalf("got %d", got)
+	}
+}
+
 func TestHuman(t *testing.T) {
 	for n, want := range map[int64]string{512: "512 B", 2048: "2.0 KiB", 3 << 30: "3.0 GiB"} {
 		if got := human(n); got != want {

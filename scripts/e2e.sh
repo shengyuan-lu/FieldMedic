@@ -6,7 +6,7 @@ fm="$(dirname "$0")/fieldmedic"
 
 # Prints the events after the most recent disk injection.
 since_inject() {
-  "$fm" events -n 30 | awk '/injected disk failure/ { out = ""; next } { out = out $0 "\n" } END { printf "%s", out }'
+  "$fm" events -n 30 | awk '/Injected disk fault/ { out = ""; next } { out = out $0 "\n" } END { printf "%s", out }'
 }
 
 "$fm" recover disk >/dev/null

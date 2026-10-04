@@ -83,6 +83,28 @@ func push(buf []Event, e Event, max int) []Event {
 	return buf
 }
 
+// Load replays an earlier run's audit log so history survives restarts. Events get
+// new IDs after any already in l, and only the newest max are kept.
+func (l *Log) Load(r io.Reader) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	dec := json.NewDecoder(r)
+	for {
+		var e Event
+		if err := dec.Decode(&e); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if e.Kind == Observe { // older logs still have readings
+			continue
+		}
+		l.last++
+		e.ID = l.last
+		l.events = push(l.events, e, l.max)
+	}
+}
+
 // Err returns the error from the most recent audit write, if it failed.
 func (l *Log) Err() error {
 	l.mu.Lock()
