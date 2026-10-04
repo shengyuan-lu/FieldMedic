@@ -1,6 +1,6 @@
 HOST := $(or $(FIELDMEDIC_HOST),lus20@157.230.175.5)
 
-.PHONY: test run smoke ship deploy rollback install logs dashboard ssh status events faults inject recover
+.PHONY: test run smoke e2e ship deploy rollback install logs dashboard ssh status events faults inject recover
 
 test:
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
@@ -11,6 +11,10 @@ run:
 
 smoke:
 	docker build -t fieldmedic:dev . && scripts/smoke.sh fieldmedic:dev
+
+# Live repair on the droplet: fill the disk, expect a verified fix within 30s.
+e2e:
+	scripts/e2e.sh
 
 # Rebase onto main, push the current branch, open a PR into main, merge once CI passes (which deploys).
 ship:

@@ -9,7 +9,7 @@ import (
 
 type Disk struct{ Path string }
 
-func (Disk) Name() string { return "disk" }
+func (Disk) Name() Name { return NameDisk }
 
 func (d Disk) Run(context.Context) (Result, error) {
 	info, err := sysinfo.ReadDisk(d.Path)
@@ -19,6 +19,6 @@ func (d Disk) Run(context.Context) (Result, error) {
 	p := round1(info.UsedPct())
 	return Result{
 		Summary: fmt.Sprintf("Disk %s %.1f%% used", d.Path, p),
-		Data:    map[string]any{"path": d.Path, "used_pct": p},
+		Data:    map[string]any{"path": d.Path, UsedPct: p},
 	}, nil
 }

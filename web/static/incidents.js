@@ -1,6 +1,15 @@
 // Folds repair events (those carrying data.incident) into incidents. No DOM here.
 const STEPS = ["Detected", "Diagnosed", "Safety check", "Executed", "Verified"];
 
+// Mirrors the event kinds in events/events.go.
+const Kind = Object.freeze({
+  OBSERVE: "observe", ALERT: "alert", ERROR: "error", INJECT: "inject", RECOVER: "recover",
+  DETECT: "detect", PROPOSE: "propose", ALLOW: "allow", REJECT: "reject",
+  EXECUTE: "execute", VERIFY: "verify", ESCALATE: "escalate", RESOLVE: "resolve",
+});
+
+const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved" });
+
 function newIncidents() {
   return { list: [], rejected: 0 };
 }
@@ -10,28 +19,28 @@ function addEvent(state, e) {
   const id = e.data?.incident;
   if (id === undefined) return;
   let inc = state.list[state.list.length - 1];
-  if (e.kind === "detect" || !inc || inc.id !== id) {
-    inc = { id, start: e.time, attempts: [], status: "open", seconds: null, reason: "", detail: e.summary, tokens: 0 };
+  if (e.kind === Kind.DETECT || !inc || inc.id !== id) {
+    inc = { id, start: e.time, attempts: [], status: Status.OPEN, seconds: null, reason: "", detail: e.summary, tokens: 0 };
     state.list.push(inc);
   }
   const d = e.data;
   const attempt = inc.attempts[inc.attempts.length - 1];
   switch (e.kind) {
-    case "propose":
+    case Kind.PROPOSE:
       inc.attempts.push({ diagnosis: e.summary, ...d, safety: null, ran: false });
       inc.tokens += (d.input_tokens || 0) + (d.output_tokens || 0);
       break;
-    case "allow":
+    case Kind.ALLOW:
       if (attempt) attempt.safety = { ok: true };
       break;
-    case "reject":
+    case Kind.REJECT:
       if (attempt) attempt.safety = { ok: false, reason: d.reason };
       state.rejected++;
       break;
-    case "execute":
+    case Kind.EXECUTE:
       if (attempt) attempt.ran = true;
       break;
-    case "error":
+    case Kind.ERROR:
       if (d.model) {
         // The model call itself failed: that's an attempt with no proposal.
         inc.attempts.push({ diagnosis: "No proposal", ...d, safety: null, ran: false, error: e.summary });
@@ -40,17 +49,17 @@ function addEvent(state, e) {
         attempt.error = e.summary;
       }
       break;
-    case "verify":
-      inc.status = "repaired";
+    case Kind.VERIFY:
+      inc.status = Status.REPAIRED;
       inc.seconds = d.seconds;
       inc.detail = e.summary;
       break;
-    case "escalate":
-      inc.status = "escalated";
+    case Kind.ESCALATE:
+      inc.status = Status.ESCALATED;
       inc.reason = e.summary;
       break;
-    case "resolve":
-      if (inc.status === "open") inc.status = "resolved";
+    case Kind.RESOLVE:
+      if (inc.status === Status.OPEN) inc.status = Status.RESOLVED;
       inc.resolved = e.summary;
       break;
   }
@@ -59,22 +68,22 @@ function addEvent(state, e) {
 // How far an incident got: index into STEPS of the last step reached, and whether it failed there.
 function progress(inc) {
   const a = inc.attempts[inc.attempts.length - 1];
-  if (inc.status === "repaired") return { step: 4, failed: false };
+  if (inc.status === Status.REPAIRED) return { step: 4, failed: false };
   let step = 0;
   if (a) step = 1;
   if (a?.safety) step = 2;
   if (a?.ran) step = 3;
-  const failed = inc.status === "escalated" || a?.safety?.ok === false || !!a?.error;
+  const failed = inc.status === Status.ESCALATED || a?.safety?.ok === false || !!a?.error;
   return { step, failed };
 }
 
 function stats(state) {
   const all = state.list;
-  const times = all.filter((i) => i.status === "repaired").map((i) => i.seconds).sort((a, b) => a - b);
+  const times = all.filter((i) => i.status === Status.REPAIRED).map((i) => i.seconds).sort((a, b) => a - b);
   return {
     incidents: all.length,
     repaired: times.length,
-    escalated: all.filter((i) => i.status === "escalated").length,
+    escalated: all.filter((i) => i.status === Status.ESCALATED).length,
     rejected: state.rejected,
     median: times.length ? times[Math.floor(times.length / 2)] : null,
     calls: all.reduce((n, i) => n + i.attempts.length, 0),

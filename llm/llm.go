@@ -14,12 +14,20 @@ import (
 
 const GroqURL = "https://api.groq.com/openai/v1"
 
+type Risk string
+
+const (
+	RiskLow    Risk = "low"
+	RiskMedium Risk = "medium"
+	RiskHigh   Risk = "high"
+)
+
 type Action struct {
 	Diagnosis  string  `json:"diagnosis"`
 	CausePath  string  `json:"cause_path"`
 	Command    string  `json:"command"`
 	Confidence float64 `json:"confidence"`
-	Risk       string  `json:"risk"`
+	Risk       Risk    `json:"risk"`
 	Escalate   bool    `json:"escalate"`
 	Reason     string  `json:"reason"`
 }

@@ -36,8 +36,8 @@ type incident struct {
 
 // Step handles one disk check result.
 func (d *Doctor) Step(ctx context.Context, r checks.Result) {
-	used, _ := r.Data["used_pct"].(float64)
-	breaches := checks.Breaches("disk", r)
+	used, _ := r.Data[checks.UsedPct].(float64)
+	breaches := checks.Breaches(checks.NameDisk, r)
 	inc := d.cur
 	if len(breaches) == 0 {
 		switch {
@@ -45,10 +45,10 @@ func (d *Doctor) Step(ctx context.Context, r checks.Result) {
 		case inc.ran != "":
 			secs := time.Since(inc.start).Round(100 * time.Millisecond).Seconds()
 			d.record(events.Verify, fmt.Sprintf("Disk back to %.1f%%, repaired in %.1fs", used, secs),
-				map[string]any{"used_pct": used, "seconds": secs})
+				map[string]any{checks.UsedPct: used, "seconds": secs})
 		default:
 			d.record(events.Resolve, fmt.Sprintf("Disk back to %.1f%% without FieldMedic's fix", used),
-				map[string]any{"used_pct": used})
+				map[string]any{checks.UsedPct: used})
 		}
 		d.cur = nil
 		return
@@ -59,7 +59,7 @@ func (d *Doctor) Step(ctx context.Context, r checks.Result) {
 		inc = &incident{id: d.opened, start: time.Now()}
 		d.cur = inc
 		d.record(events.Detect, fmt.Sprintf("Disk %.1f%% used, over the %.0f%% limit", used, limit),
-			map[string]any{"check": "disk", "used_pct": used, "max": limit})
+			map[string]any{"check": string(checks.NameDisk), checks.UsedPct: used, "max": limit})
 	}
 	if inc.gaveUp {
 		return

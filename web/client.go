@@ -41,12 +41,12 @@ func (c Client) Faults(ctx context.Context) ([]faults.Status, error) {
 	return list, c.do(ctx, http.MethodGet, "/api/faults", &list)
 }
 
-func (c Client) Inject(ctx context.Context, name string) error {
-	return c.do(ctx, http.MethodPost, "/api/faults/"+name+"/start", nil)
+func (c Client) Inject(ctx context.Context, name faults.Name) error {
+	return c.do(ctx, http.MethodPost, "/api/faults/"+string(name)+"/start", nil)
 }
 
-func (c Client) Recover(ctx context.Context, name string) error {
-	return c.do(ctx, http.MethodPost, "/api/faults/"+name+"/stop", nil)
+func (c Client) Recover(ctx context.Context, name faults.Name) error {
+	return c.do(ctx, http.MethodPost, "/api/faults/"+string(name)+"/stop", nil)
 }
 
 func (c Client) do(ctx context.Context, method, path string, out any) error {

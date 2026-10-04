@@ -16,13 +16,13 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → diagnos
 - `metrics/`: Prometheus `/metrics`
 - `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders; light theme for projectors), API client
 - `deploy/`: Prometheus and Grafana config
-- `scripts/`: deploy, bootstrap, uninstall (keeps audit log), smoke (CI end-to-end), `fieldmedic` (laptop CLI over SSH)
+- `scripts/`: deploy, bootstrap, uninstall (keeps audit log), smoke (CI end-to-end), e2e (live repair check), `fieldmedic` (laptop CLI over SSH)
 
 Tests sit next to the code (`foo_test.go`).
 
 ## Commands
 
-`make test`, `make run`, `make smoke`, `make ship` (rebase → PR → merge → deploy), `make dashboard`, `make install` (then `fieldmedic status|events|faults|inject cpu|recover cpu`), `make logs`, `make rollback SHA=…`.
+`make test`, `make run`, `make smoke`, `make e2e` (live repair on the droplet), `make ship` (rebase → PR → merge → deploy), `make dashboard`, `make install` (then `fieldmedic status|events|faults|inject cpu|recover cpu`), `make logs`, `make rollback SHA=…`.
 
 ## Rules
 

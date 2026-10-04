@@ -21,8 +21,8 @@ var static embed.FS
 // Faults controls failure injection; faults.Client implements it.
 type Faults interface {
 	List(ctx context.Context) ([]faults.Status, error)
-	Start(ctx context.Context, name string) error
-	Stop(ctx context.Context, name string) error
+	Start(ctx context.Context, name faults.Name) error
+	Stop(ctx context.Context, name faults.Name) error
 }
 
 // csrfHeader must be set on POSTs. Browsers can't add it cross-origin without a
@@ -73,16 +73,16 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 			http.Error(w, "missing "+csrfHeader+" header", http.StatusForbidden)
 			return
 		}
-		name := r.PathValue("name")
+		name := faults.Name(r.PathValue("name"))
 		var err error
 		switch r.PathValue("action") {
 		case "start":
 			if err = fc.Start(r.Context(), name); err == nil {
-				a.Record(events.Inject, "injected "+name+" failure", map[string]any{"fault": name})
+				a.Record(events.Inject, "injected "+string(name)+" failure", map[string]any{"fault": name})
 			}
 		case "stop":
 			if err = fc.Stop(r.Context(), name); err == nil {
-				a.Record(events.Recover, "stopped "+name+" failure", map[string]any{"fault": name})
+				a.Record(events.Recover, "stopped "+string(name)+" failure", map[string]any{"fault": name})
 			}
 		default:
 			http.NotFound(w, r)
