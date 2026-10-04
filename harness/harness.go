@@ -137,7 +137,7 @@ func handle(ctx context.Context, cfg Config, tools map[string]Tool, call llm.Too
 		data["error"] = err.Error()
 	}
 	data["output"] = trim(out, maxEventOut)
-	cfg.Record(events.Tool, name+" "+string(args), data)
+	cfg.Record(events.Tool, "Called "+name+" "+string(args), data)
 	return out, false, d
 }
 

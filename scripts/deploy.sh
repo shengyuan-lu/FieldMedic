@@ -4,19 +4,34 @@
 set -euo pipefail
 cd ~/fieldmedic
 
-rev=$(git rev-parse --short HEAD)
-image="fieldmedic:$rev"
-docker image inspect "$image" &>/dev/null || docker build --build-arg VERSION="$rev" -t "$image" .
+# CI builds the image for every commit on main; the droplet only pulls it.
+rev=$(git rev-parse HEAD)
+version=${rev:0:7}
+repo=ghcr.io/shengyuan-lu/fieldmedic
+image="$repo:$rev"
+docker image inspect "$image" &>/dev/null || docker pull -q "$image" >/dev/null
 docker network inspect fieldmedic &>/dev/null || docker network create fieldmedic >/dev/null
 
-# run NAME ARGS...: replace container NAME, attached to the fieldmedic network, logs capped at 30 MB.
+# Files the containers read; a change to any of them counts as a config change.
+files_hash=$(cat deploy/prometheus.yml deploy/grafana/* .env 2>/dev/null | sha256sum | cut -c1-16)
+
+# run NAME ARGS...: (re)create container NAME, attached to the fieldmedic network, logs
+# capped at 30 MB. A running container with the same image and settings is left
+# alone, so a deploy restarts only what changed.
 run() {
   local name=$1
   shift
+  local hash
+  hash=$(printf '%s\n' "$files_hash" "$@" | sha256sum | cut -c1-16)
+  if [[ $(docker inspect -f '{{index .Config.Labels "fieldmedic.config"}} {{.State.Running}}' "$name" 2>/dev/null) == "$hash true" ]]; then
+    echo "$name unchanged"
+    return
+  fi
   docker stop -t 10 "$name" &>/dev/null || true
   docker rm "$name" &>/dev/null || true
-  docker run -d --name "$name" --restart unless-stopped --network fieldmedic \
+  docker run -d --name "$name" --restart unless-stopped --network fieldmedic --label fieldmedic.config="$hash" \
     --log-opt max-size=10m --log-opt max-file=3 "$@" >/dev/null
+  echo "$name started"
 }
 
 locked=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 100)
@@ -74,11 +89,11 @@ wait_healthy() {
 }
 wait_healthy fieldmedic-injector
 wait_healthy fieldmedic
-curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$rev\""
+curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$version\""
 
-# Keep the five newest images around for rollback; drop build cache, which otherwise
-# grows by hundreds of MB per deploy and bloats dockerd's memory.
-docker images fieldmedic --format '{{.Tag}}' | grep -vx "$rev" | tail -n +5 |
-  xargs -r -I{} docker rmi fieldmedic:{} >/dev/null
-docker builder prune -af --max-used-space 512mb >/dev/null
-echo "deployed $rev"
+# Keep the five newest images around for rollback (fieldmedic:* are the ones built
+# here before CI did it).
+for r in "$repo" fieldmedic; do
+  docker images "$r" --format '{{.Tag}}' | grep -vx "$rev" | tail -n +5 | xargs -r -I{} docker rmi "$r:{}" >/dev/null
+done
+echo "deployed $version"
