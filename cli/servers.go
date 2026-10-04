@@ -3,10 +3,10 @@ package cli
 import (
 	"context"
 	"flag"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -21,6 +21,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/notify"
 	"github.com/shengyuan-lu/fieldmedic/repair"
 	"github.com/shengyuan-lu/fieldmedic/safety"
+	"github.com/shengyuan-lu/fieldmedic/store"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -31,20 +32,19 @@ func runAgent(ctx context.Context, args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	var audit io.ReadWriter // nil: no audit log (local development)
-	if path := os.Getenv("FIELDMEDIC_AUDIT_LOG"); path != "" {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o644)
+	db, err := openStore(log)
+	if err != nil {
+		return err
+	}
+	history := events.NewLog(1000, nil) // no history without a store (local development)
+	if db != nil {
+		defer db.Close()
+		recent, err := db.Recent(1000)
 		if err != nil {
 			return err
 		}
-		defer f.Close()
-		audit = f
-	}
-	history := events.NewLog(1000, audit)
-	if audit != nil {
-		if err := history.Load(audit); err != nil {
-			log.Warn("audit log replay stopped early", "err", err)
-		}
+		history = events.NewLog(1000, db)
+		history.Seed(recent)
 	}
 	a := &agent.Agent{
 		Version:      Version,
@@ -65,7 +65,11 @@ func runAgent(ctx context.Context, args []string) error {
 	}
 	go a.Run(ctx)
 	injector := faults.Client{BaseURL: env("FIELDMEDIC_INJECTOR_URL", "http://localhost:8081")}
-	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector), log)
+	var hist web.History
+	if db != nil {
+		hist = db
+	}
+	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector, hist), log)
 }
 
 // Investigation limits: enough steps to look at processes, files and logs, and a
@@ -112,6 +116,34 @@ func newDoctor(a *agent.Agent, key string, history *events.Log) *repair.Doctor {
 		}
 	}
 	return d
+}
+
+// retention is how long decisions stay in the store.
+const retention = 90 * 24 * time.Hour
+
+// openStore opens the database named by FIELDMEDIC_DB, if any. On first use it
+// imports events.jsonl from the same directory, the audit log before the store.
+func openStore(log *slog.Logger) (*store.Store, error) {
+	path := os.Getenv("FIELDMEDIC_DB")
+	if path == "" {
+		return nil, nil
+	}
+	db, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if f, err := os.Open(filepath.Join(filepath.Dir(path), "events.jsonl")); err == nil {
+		if n, err := db.Import(f); err == nil {
+			log.Info("imported the old audit log", "events", n)
+		}
+		f.Close()
+	}
+	if n, err := db.Prune(time.Now().Add(-retention)); err != nil {
+		log.Warn("pruning the store failed", "err", err)
+	} else if n > 0 {
+		log.Info("pruned old events", "events", n)
+	}
+	return db, nil
 }
 
 func runInjector(ctx context.Context, _ []string) error {

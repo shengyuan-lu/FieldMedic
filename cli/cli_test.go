@@ -29,7 +29,7 @@ func startStack(t *testing.T) *bytes.Buffer {
 	t.Cleanup(inj.Close)
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Log: slog.New(slog.DiscardHandler)}
 	a.Tick(context.Background())
-	api := httptest.NewServer(web.Handler(a, faults.Client{BaseURL: inj.URL}))
+	api := httptest.NewServer(web.Handler(a, faults.Client{BaseURL: inj.URL}, nil))
 	t.Cleanup(api.Close)
 	t.Setenv("FIELDMEDIC_URL", api.URL)
 

@@ -33,7 +33,7 @@ run fieldmedic-injector "${locked[@]}" "${sandbox[@]}" --memory 1200m --cpus 0.9
 run fieldmedic "${locked[@]}" "${sandbox[@]}" --memory 256m --cpus 0.5 --pid host \
   --cap-add KILL --entrypoint /fieldmedic-agent \
   -v /:/host:ro,rslave -e FIELDMEDIC_HOST_ROOT=/host \
-  -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_AUDIT_LOG=/var/log/fieldmedic/events.jsonl \
+  -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_DB=/var/log/fieldmedic/fieldmedic.db \
   -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 "${env_args[@]}" \
   -p 127.0.0.1:8080:8080 "$image" agent
 

@@ -15,6 +15,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
+	"github.com/shengyuan-lu/fieldmedic/store"
 )
 
 //go:embed static
@@ -35,11 +36,20 @@ type Faults interface {
 	Stop(ctx context.Context, name string) error
 }
 
+// History answers questions about past incidents; store.Store implements it.
+type History interface {
+	Incidents(limit, offset int) ([]store.Incident, error)
+	Incident(id int) ([]events.Event, error)
+	Stats() (store.Stats, error)
+}
+
 // csrfHeader must be set on POSTs. Browsers can't add it cross-origin without a
 // CORS preflight we never approve, so other sites can't trigger failures.
 const csrfHeader = "X-FieldMedic"
 
-func Handler(a *agent.Agent, fc Faults) http.Handler {
+// Handler serves the API and dashboard. hist may be nil, which turns off the
+// history endpoints.
+func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
@@ -77,6 +87,24 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 		}
 		jsonhttp.Write(w, http.StatusOK, list)
 	})
+
+	if hist != nil {
+		mux.HandleFunc("GET /api/incidents", func(w http.ResponseWriter, r *http.Request) {
+			limit, offset := queryInt(r, "limit", 20), queryInt(r, "offset", 0)
+			reply(w, func() (any, error) { return hist.Incidents(min(max(limit, 1), 100), max(offset, 0)) })
+		})
+		mux.HandleFunc("GET /api/incidents/{id}", func(w http.ResponseWriter, r *http.Request) {
+			id, err := strconv.Atoi(r.PathValue("id"))
+			if err != nil {
+				http.Error(w, "bad incident id", http.StatusBadRequest)
+				return
+			}
+			reply(w, func() (any, error) { return hist.Incident(id) })
+		})
+		mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
+			reply(w, func() (any, error) { return hist.Stats() })
+		})
+	}
 
 	mux.HandleFunc("POST /api/incidents/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if !csrfOK(w, r) {
@@ -144,4 +172,21 @@ func csrfOK(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+func queryInt(r *http.Request, key string, def int) int {
+	if n, err := strconv.Atoi(r.URL.Query().Get(key)); err == nil {
+		return n
+	}
+	return def
+}
+
+// reply writes what get returns as JSON, or a 500 with the error.
+func reply(w http.ResponseWriter, get func() (any, error)) {
+	v, err := get()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	jsonhttp.Write(w, http.StatusOK, v)
 }

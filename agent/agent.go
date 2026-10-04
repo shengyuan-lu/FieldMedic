@@ -117,7 +117,7 @@ func (a *Agent) Health() (time.Time, []string) {
 		problems = append(problems, "no tick in the last minute")
 	}
 	if err := a.Events.Err(); err != nil {
-		problems = append(problems, "audit log: "+err.Error())
+		problems = append(problems, "event store: "+err.Error())
 	}
 	if a.Sandbox != "" {
 		if _, err := os.ReadDir(a.Sandbox); err != nil {
