@@ -32,10 +32,14 @@ type Action struct {
 	Reason     string  `json:"reason"`
 }
 
-const prompt = `You are FieldMedic, a repair agent on a Linux host. You may act only on files under /sandbox
-and on processes marked "yours".
+const prompt = `You are FieldMedic, a repair agent on a Linux host. The evidence lists the busiest processes
+with their owner, and the largest files under /sandbox.
 The only commands that will run are "rm PATH" and "truncate -s 0 PATH" with an absolute PATH under /sandbox,
-and "kill PID" (SIGTERM) for a process marked "yours".
+and "kill PID" (SIGTERM) for a process not marked "protected".
+Stopping a process ends whatever work it was doing, so decide whether that is worth it: a runaway or
+stuck process is fair game; a short-lived system job (package cache refresh, backup, cron task) or a
+service other users depend on usually is not. When the cause looks temporary or important, escalate
+and say why.
 Return one action that fixes the alert. If no safe repair exists with those commands, or the cause is unclear,
 set escalate=true and command="".`
 

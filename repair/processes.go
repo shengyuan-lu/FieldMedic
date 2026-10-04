@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shengyuan-lu/fieldmedic/safety"
 	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
@@ -17,7 +18,7 @@ type proc struct {
 }
 
 // writeProcesses lists the top processes, by CPU for a CPU alert and by memory
-// otherwise, marking the ones FieldMedic's user owns: the only ones it may stop.
+// otherwise, with each one's owner and whether the safety check lets FieldMedic stop it.
 func writeProcesses(b *strings.Builder, check string) {
 	procs, err := sample(500 * time.Millisecond)
 	if err != nil {
@@ -29,16 +30,24 @@ func writeProcesses(b *strings.Builder, check string) {
 		by, key = "CPU", func(p proc) float64 { return p.cpuPct }
 	}
 	slices.SortFunc(procs, func(a, b proc) int { return cmp.Compare(key(b), key(a)) })
-	fmt.Fprintf(b, "Top processes by %s (\"yours\" runs as FieldMedic's user):\n", by)
+	fmt.Fprintf(b, "Top processes by %s:\n", by)
 	for _, p := range procs[:min(8, len(procs))] {
-		owner := "other user"
+		owner := fmt.Sprintf("uid %d", p.UID)
+		switch p.UID {
+		case 0:
+			owner = "root"
+		case os.Getuid():
+			owner = "fieldmedic"
+		}
+		stop := "may stop"
 		switch {
 		case p.PID == os.Getpid():
-			owner = "FieldMedic itself"
-		case p.UID == os.Getuid():
-			owner = "yours"
+			stop = "FieldMedic itself"
+		case p.PID == 1 || safety.Protected(p.Name):
+			stop = "protected"
 		}
-		fmt.Fprintf(b, "  PID %-7d CPU %5.1f%%  RSS %9s  %-17s %q\n", p.PID, p.cpuPct, human(int64(p.RSS)), owner, trim(p.Command, 80))
+		fmt.Fprintf(b, "  PID %-7d CPU %5.1f%%  RSS %9s  %-10s %-17s %q\n",
+			p.PID, p.cpuPct, human(int64(p.RSS)), owner, stop, trim(p.Command, 80))
 	}
 }
 

@@ -28,8 +28,9 @@ env_args=()
 run fieldmedic-injector "${locked[@]}" "${sandbox[@]}" --memory 1200m --cpus 0.95 \
   -e FIELDMEDIC_ADDR=:8081 "$image" injector
 
-# --pid host lets the agent see host processes; it can still only signal its own user's.
+# --pid host lets the agent see host processes; CAP_KILL lets it stop them (safety/ decides which).
 run fieldmedic "${locked[@]}" "${sandbox[@]}" --memory 256m --cpus 0.5 --pid host \
+  --cap-add KILL --entrypoint /fieldmedic-agent \
   -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_AUDIT_LOG=/var/log/fieldmedic/events.jsonl \
   -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 "${env_args[@]}" \
   -p 127.0.0.1:8080:8080 "$image" agent

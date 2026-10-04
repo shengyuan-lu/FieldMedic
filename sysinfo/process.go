@@ -11,6 +11,7 @@ import (
 type Process struct {
 	PID     int
 	UID     int
+	Name    string // the kernel's short name (comm), at most 15 characters
 	Command string
 	RSS     uint64 // resident memory, bytes
 	Ticks   uint64 // user + system CPU time, in clock ticks (1/100 s)
@@ -78,6 +79,7 @@ func parseStat(s string) (Process, error) {
 		n[i] = v
 	}
 	return Process{
+		Name:    s[open+1 : end],
 		Command: "[" + s[open+1:end] + "]", // replaced by the full command line when there is one
 		Ticks:   n[0] + n[1],
 		RSS:     n[2] * uint64(os.Getpagesize()),

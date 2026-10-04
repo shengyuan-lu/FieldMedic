@@ -49,7 +49,7 @@ func TestParseStat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Command != "[my (odd) app]" || p.Ticks != 10 || p.RSS != 5*uint64(os.Getpagesize()) {
+	if p.Name != "my (odd) app" || p.Command != "[my (odd) app]" || p.Ticks != 10 || p.RSS != 5*uint64(os.Getpagesize()) {
 		t.Fatalf("got %+v", p)
 	}
 	if _, err := parseStat("42 broken"); err == nil {

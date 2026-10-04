@@ -1,6 +1,6 @@
 // Package safety checks commands proposed by the model and runs the allowed ones.
-// The model may touch files in the sandbox and processes running as FieldMedic's own
-// unprivileged user, nothing else.
+// The model may touch files in the sandbox and stop processes that aren't protected,
+// nothing else.
 package safety
 
 import (
@@ -43,7 +43,7 @@ func Check(command, sandbox string) (Action, error) {
 		}
 		return Action{Cmd: Command(f[0]), Path: path}, nil
 	case len(f) == 2 && Command(f[0]) == Kill:
-		pid, err := ownProcess(f[1])
+		pid, err := killable(f[1])
 		if err != nil {
 			return Action{}, err
 		}
@@ -79,7 +79,7 @@ func inSandbox(path, sandbox string) (string, error) {
 // root, so a symlink swapped in after Check still can't escape.
 func Run(a Action, sandbox string) error {
 	if a.Cmd == Kill {
-		return syscall.Kill(a.PID, syscall.SIGTERM)
+		return syscall.Kill(a.PID, syscall.SIGTERM) // other users' processes need CAP_KILL, granted in the Dockerfile
 	}
 	root, err := os.OpenRoot(sandbox)
 	if err != nil {

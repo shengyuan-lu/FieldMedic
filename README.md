@@ -6,7 +6,7 @@ On-box LLM agent that diagnoses and repairs Linux machines. CS 329M, Shengyuan L
 make test               # vet + unit tests
 make ship               # rebase on main, PR, merge when CI passes, auto-deploy
 make e2e FAULT=cpu      # live check: inject a fault (disk by default), expect a repair
-make dashboard          # open the dashboard (inject faults from there) and Grafana
+make dashboard          # open the dashboard (inject faults from there)
 make install            # add the `fieldmedic` command to this machine
 fieldmedic status       # agent health and faults
 fieldmedic inject disk  # or cpu, memory; `fieldmedic recover disk` to undo

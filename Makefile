@@ -40,10 +40,10 @@ logs:
 install:
 	mkdir -p ~/.local/bin && ln -sf "$(CURDIR)/scripts/fieldmedic" ~/.local/bin/fieldmedic
 
-# Tunnel to the droplet: FieldMedic dashboard on :8080, Grafana on :3000, Prometheus on :9090.
+# Tunnel to the droplet: FieldMedic dashboard on :8080, Prometheus on :9090.
 dashboard:
-	(sleep 1; open http://localhost:8080 http://localhost:3000) & \
-	  ssh -N -L 8080:localhost:8080 -L 3000:localhost:3000 -L 9090:localhost:9090 $(HOST)
+	(sleep 1; open http://localhost:8080) & \
+	  ssh -N -L 8080:localhost:8080 -L 9090:localhost:9090 $(HOST)
 
 ssh:
 	ssh $(HOST)
