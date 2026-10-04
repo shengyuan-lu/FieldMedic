@@ -102,7 +102,7 @@ function renderIncident(inc) {
   const { step, failed } = progress(inc);
   const steps = el("ol", "steps");
   STEPS.forEach((name, i) => {
-    let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === Status.REPAIRED ? "done" : "now") : "";
+    let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === Status.OPEN ? "now" : "done") : "";
     if ((inc.status === Status.ESCALATED || inc.status === Status.RESOLVED) && i > step) s = "skip";
     steps.append(el("li", s, name));
   });
@@ -191,6 +191,7 @@ async function poll() {
     $("doctor").textContent = h.model ? "Model: " + h.model : "Automated repair off (no GROQ_API_KEY)";
     $("version").textContent = h.version;
 
+    if (!Object.keys(limits).length) limits = await fetch("api/thresholds").then((r) => r.json());
     const batch = await fetch("api/events?since=" + last).then((r) => r.json());
     batch.forEach(ingest);
     if (batch.length) last = batch[batch.length - 1].id;
@@ -206,7 +207,6 @@ async function poll() {
 }
 
 $("all").onchange = renderFeed;
-fetch("api/thresholds").then((r) => r.json()).then((t) => (limits = t)).catch(() => {});
 poll();
 loadFaults();
 setInterval(poll, 1000);

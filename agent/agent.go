@@ -107,11 +107,14 @@ func (a *Agent) Health() (time.Time, []string) {
 	return last, problems
 }
 
-// Record adds an event to the dashboard feed and the structured log.
+// Record adds an event to the dashboard feed and, except for readings (Prometheus
+// keeps those), to the structured log.
 func (a *Agent) Record(kind events.Kind, summary string, data map[string]any) {
 	a.Events.Add(kind, summary, data)
 	a.Metrics.Record(string(kind), data)
-	a.Log.Info(summary, "kind", kind, "data", data)
+	if kind != events.Observe {
+		a.Log.Info(summary, "kind", kind, "data", data)
+	}
 }
 
 func (a *Agent) heartbeat(ctx context.Context) {

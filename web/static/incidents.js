@@ -69,6 +69,7 @@ function addEvent(state, e) {
 function progress(inc) {
   const a = inc.attempts[inc.attempts.length - 1];
   if (inc.status === Status.REPAIRED) return { step: 4, failed: false };
+  if (inc.status === Status.ESCALATED && a?.ran) return { step: 4, failed: true }; // ran, but didn't help
   let step = 0;
   if (a) step = 1;
   if (a?.safety) step = 2;

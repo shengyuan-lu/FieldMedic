@@ -9,13 +9,14 @@ image="fieldmedic:$rev"
 docker image inspect "$image" &>/dev/null || docker build --build-arg VERSION="$rev" -t "$image" .
 docker network inspect fieldmedic &>/dev/null || docker network create fieldmedic >/dev/null
 
-# run NAME ARGS...: replace container NAME, attached to the fieldmedic network.
+# run NAME ARGS...: replace container NAME, attached to the fieldmedic network, logs capped at 30 MB.
 run() {
   local name=$1
   shift
   docker stop -t 10 "$name" &>/dev/null || true
   docker rm "$name" &>/dev/null || true
-  docker run -d --name "$name" --restart unless-stopped --network fieldmedic "$@" >/dev/null
+  docker run -d --name "$name" --restart unless-stopped --network fieldmedic \
+    --log-opt max-size=10m --log-opt max-file=3 "$@" >/dev/null
 }
 
 locked=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 100)
@@ -39,7 +40,7 @@ run fieldmedic-node-exporter --memory 64m --pid host --security-opt label=disabl
 run fieldmedic-prometheus --memory 256m -p 127.0.0.1:9090:9090 \
   -v "$PWD/deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z" \
   -v fieldmedic-prometheus:/prometheus prom/prometheus:v3.15.0 \
-  --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=7d
+  --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=1GB
 
 grafana=/etc/grafana/provisioning
 run fieldmedic-grafana --memory 384m -p 127.0.0.1:3000:3000 \
