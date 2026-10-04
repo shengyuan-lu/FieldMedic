@@ -1,8 +1,6 @@
 package events
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -40,50 +38,52 @@ func TestReadingsDontEvictDecisions(t *testing.T) {
 	}
 }
 
-func TestAuditLog(t *testing.T) {
-	var buf bytes.Buffer
-	l := NewLog(1, &buf)
-	l.Add(Alert, "disk full", map[string]any{"check": "disk"})
-	l.Add(Observe, "ok", nil)
+type memSink struct {
+	evs []Event
+	err error
+}
 
-	dec := json.NewDecoder(&buf)
-	var first Event
-	if err := dec.Decode(&first); err != nil || first.Kind != Alert || first.Data["check"] != "disk" {
-		t.Fatalf("first=%+v err=%v", first, err)
-	}
-	if dec.More() {
-		t.Fatal("readings shouldn't reach the audit log")
+func (m *memSink) Append(e Event) error {
+	m.evs = append(m.evs, e)
+	return m.err
+}
+
+func TestSinkGetsDecisionsOnly(t *testing.T) {
+	sink := &memSink{}
+	l := NewLog(1, sink)
+	l.Add(Alert, "disk full", map[string]any{KeyCheck: "disk"})
+	l.Add(Observe, "ok", nil)
+	if len(sink.evs) != 1 || sink.evs[0].Kind != Alert || sink.evs[0].ID != 1 || sink.evs[0].Data[KeyCheck] != "disk" {
+		t.Fatalf("sink got %+v", sink.evs)
 	}
 	if l.Err() != nil {
 		t.Fatal(l.Err())
 	}
 }
 
-func TestLoadReplaysDecisions(t *testing.T) {
-	var buf bytes.Buffer
-	old := NewLog(10, &buf)
-	old.Add(Detect, "disk full", map[string]any{"incident": 1})
-	old.Add(Verify, "repaired", map[string]any{"incident": 1})
-
-	l := NewLog(10, nil)
-	if err := l.Load(&buf); err != nil {
-		t.Fatal(err)
+func TestSinkErrorIsReportedUntilAWriteSucceeds(t *testing.T) {
+	sink := &memSink{err: errors.New("disk full")}
+	l := NewLog(1, sink)
+	l.Add(Alert, "", nil)
+	if l.Err() == nil {
+		t.Fatal("want sink error")
 	}
-	l.Add(Alert, "new", nil)
-	evs := l.Since(0)
-	if len(evs) != 3 || evs[0].Kind != Detect || evs[0].Data["incident"] != 1.0 || evs[2].ID != 3 {
-		t.Fatalf("got %+v", evs)
+	sink.err = nil
+	l.Add(Alert, "", nil)
+	if l.Err() != nil {
+		t.Fatal("error should clear after a good write")
 	}
 }
 
-type failWriter struct{}
-
-func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
-
-func TestAuditErrorIsReported(t *testing.T) {
-	l := NewLog(1, failWriter{})
-	l.Add(Alert, "", nil)
-	if l.Err() == nil {
-		t.Fatal("want audit error")
+func TestSeedKeepsIDs(t *testing.T) {
+	l := NewLog(2, nil)
+	if l.LastID() != 0 {
+		t.Fatal("empty log has a last ID")
+	}
+	l.Seed([]Event{{ID: 4, Kind: Detect}, {ID: 9, Kind: Verify}, {ID: 7, Kind: Alert}, {ID: 12, Kind: Escalate}})
+	l.Add(Alert, "new", nil)
+	evs := l.Since(0)
+	if len(evs) != 2 || evs[0].ID != 12 || evs[1].ID != 13 || l.LastID() != 13 {
+		t.Fatalf("got %+v", evs)
 	}
 }

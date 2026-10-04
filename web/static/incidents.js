@@ -1,62 +1,107 @@
-// Folds repair events (those carrying data.incident) into incidents. No DOM here.
-const STEPS = ["Detected", "Diagnosed", "Safety check", "Executed", "Verified"];
+// Folds repair events (those carrying data.incident) into incidents. No DOM here,
+// so it runs under node for tests.
+const STEPS = ["Detected", "Investigated", "Safety check", "Executed", "Verified"];
 
 // Mirrors the event kinds in events/events.go.
 const Kind = Object.freeze({
   START: "start", OBSERVE: "observe", ALERT: "alert", ERROR: "error", INJECT: "inject", RECOVER: "recover",
-  DETECT: "detect", PROPOSE: "propose", ALLOW: "allow", REJECT: "reject",
+  DETECT: "detect", TOOL: "tool", PROPOSE: "propose", ALLOW: "allow", REJECT: "reject",
   EXECUTE: "execute", VERIFY: "verify", ESCALATE: "escalate", RESOLVE: "resolve",
+  NOTIFY: "notify", OPERATOR: "operator",
 });
 
 const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved" });
 
+// Outcome of an attempt that ran a command.
+const Outcome = Object.freeze({ FIXED: "fixed", PERSISTED: "persisted" });
+
+// rev counts the events folded in, so views can tell when something changed.
 function newIncidents() {
-  return { list: [], rejected: 0 };
+  return { list: [], byId: new Map(), rev: 0 };
 }
 
-// The agent handles one incident at a time, so every event belongs to the latest one.
+function newIncident(id, e) {
+  return {
+    id, check: e.data.check || "", start: e.time, end: e.time, detail: e.summary, alert: e.summary,
+    status: Status.OPEN, attempts: [], pending: newAttempt(), seconds: null, rev: 0,
+    escalation: null, notified: null, operator: [], resolved: "",
+  };
+}
+
+// An attempt is one investigation: tool steps and turned-back proposals, then a
+// decision (or an error), then maybe a command run and its outcome.
+function newAttempt() {
+  return { steps: [], rejected: [], decision: null, error: "", ran: false, runError: "", outcome: null, verify: "" };
+}
+
+const tokensOf = (d) => (d.input_tokens || 0) + (d.output_tokens || 0);
+
 function addEvent(state, e) {
-  const id = e.data?.incident;
+  const d = e.data || {};
+  const id = d.incident;
   if (id === undefined) return;
-  let inc = state.list[state.list.length - 1];
-  if (e.kind === Kind.DETECT || !inc || inc.id !== id) {
-    inc = { id, check: e.data.check, start: e.time, attempts: [], status: Status.OPEN, seconds: null, reason: "", detail: e.summary, tokens: 0 };
+  let inc = state.byId.get(id);
+  if (!inc) {
+    inc = newIncident(id, e);
+    state.byId.set(id, inc);
     state.list.push(inc);
+    state.list.sort((a, b) => a.id - b.id);
   }
-  const d = e.data;
-  const attempt = inc.attempts[inc.attempts.length - 1];
+  inc.end = e.time;
+  inc.rev++;
+  state.rev++;
+  const last = inc.attempts.at(-1);
   switch (e.kind) {
-    case Kind.PROPOSE:
-      inc.attempts.push({ diagnosis: e.summary, ...d, safety: null, ran: false });
-      inc.tokens += (d.input_tokens || 0) + (d.output_tokens || 0);
+    case Kind.DETECT:
+      inc.check = d.check || inc.check;
+      inc.detail = inc.alert = e.summary;
       break;
-    case Kind.ALLOW:
-      if (attempt) attempt.safety = { ok: true };
+    case Kind.TOOL:
+      settle(inc);
+      inc.pending.steps.push({ time: e.time, tool: d.tool, args: d.args, output: d.output, error: d.error, thinking: d.thinking, ms: d.latency_ms });
       break;
     case Kind.REJECT:
-      if (attempt) attempt.safety = { ok: false, reason: d.reason };
-      state.rejected++;
+      settle(inc);
+      inc.pending.rejected.push({ time: e.time, command: d.command, reason: d.reason, diagnosis: d.diagnosis, thinking: d.thinking });
       break;
-    case Kind.EXECUTE:
-      if (attempt) attempt.ran = true;
+    case Kind.PROPOSE:
+      settle(inc);
+      inc.pending.decision = { summary: e.summary, ...d, tokens: tokensOf(d) };
+      inc.attempts.push(inc.pending);
+      inc.pending = newAttempt();
       break;
     case Kind.ERROR:
-      if (d.model) {
-        // The model call itself failed: that's an attempt with no proposal.
-        inc.attempts.push({ diagnosis: "No proposal", ...d, safety: null, ran: false, error: e.summary });
-        inc.tokens += (d.input_tokens || 0) + (d.output_tokens || 0);
-      } else if (attempt) {
-        attempt.error = e.summary;
+      if (d.model) { // the investigation itself failed
+        settle(inc);
+        inc.pending.error = e.summary;
+        inc.pending.decision = { summary: "No decision", ...d, tokens: tokensOf(d) };
+        inc.attempts.push(inc.pending);
+        inc.pending = newAttempt();
+      } else if (last) {
+        last.runError = e.summary;
       }
+      break;
+    case Kind.EXECUTE:
+      if (last) last.ran = true;
       break;
     case Kind.VERIFY:
       inc.status = Status.REPAIRED;
       inc.seconds = d.seconds;
       inc.detail = e.summary;
+      if (last) { last.outcome = Outcome.FIXED; last.verify = e.summary; }
       break;
     case Kind.ESCALATE:
+      settle(inc);
+      if (last?.ran && !last.outcome) last.outcome = Outcome.PERSISTED;
       inc.status = Status.ESCALATED;
-      inc.reason = e.summary;
+      inc.escalation = { time: e.time, reason: e.summary, diagnosis: d.diagnosis || "", nextSteps: d.next_steps || [] };
+      break;
+    case Kind.NOTIFY:
+      inc.notified = { time: e.time, ok: true };
+      break;
+    case Kind.OPERATOR:
+      inc.operator.push({ time: e.time, action: d.action, summary: e.summary });
+      if (d.action === "retry") inc.status = Status.OPEN;
       break;
     case Kind.RESOLVE:
       if (inc.status === Status.OPEN) inc.status = Status.RESOLVED;
@@ -65,29 +110,63 @@ function addEvent(state, e) {
   }
 }
 
+// settle marks the previous attempt's command as not having fixed the problem once
+// FieldMedic starts investigating again.
+function settle(inc) {
+  const last = inc.attempts.at(-1);
+  if (last?.ran && !last.outcome && inc.pending.steps.length === 0 && inc.pending.rejected.length === 0) {
+    last.outcome = Outcome.PERSISTED;
+  }
+}
+
 // How far an incident got: index into STEPS of the last step reached, and whether it failed there.
 function progress(inc) {
-  const a = inc.attempts[inc.attempts.length - 1];
+  const a = inc.attempts.at(-1);
+  const investigating = inc.pending.steps.length > 0 || inc.pending.rejected.length > 0;
   if (inc.status === Status.REPAIRED) return { step: 4, failed: false };
+  if (inc.status === Status.OPEN && investigating) return { step: 1, failed: false };
   if (inc.status === Status.ESCALATED && a?.ran) return { step: 4, failed: true }; // ran, but didn't help
   let step = 0;
   if (a) step = 1;
-  if (a?.safety) step = 2;
+  if (a?.decision?.command) step = 2;
   if (a?.ran) step = 3;
-  const failed = inc.status === Status.ESCALATED || a?.safety?.ok === false || !!a?.error;
+  const failed = inc.status === Status.ESCALATED || !!a?.error || !!a?.runError;
   return { step, failed };
+}
+
+// Whether the incident still needs FieldMedic or a person: open, or escalated and
+// not yet cleared.
+const active = (inc) => inc.status === Status.OPEN || (inc.status === Status.ESCALATED && !inc.resolved);
+
+// Drops finished incidents that ended before cutoff (a Date). Open ones stay.
+function pruneIncidents(state, cutoff) {
+  state.list = state.list.filter((i) => i.status === Status.OPEN || new Date(i.end) >= cutoff);
+  state.byId = new Map(state.list.map((i) => [i.id, i]));
+  state.rev++;
 }
 
 function stats(state) {
   const all = state.list;
-  const times = all.filter((i) => i.status === Status.REPAIRED).map((i) => i.seconds).sort((a, b) => a - b);
+  const times = all.filter((i) => i.status === Status.REPAIRED && i.seconds != null).map((i) => i.seconds).sort((a, b) => a - b);
+  const attempts = all.flatMap((i) => i.attempts);
   return {
     incidents: all.length,
-    repaired: times.length,
+    repaired: all.filter((i) => i.status === Status.REPAIRED).length,
     escalated: all.filter((i) => i.status === Status.ESCALATED).length,
-    rejected: state.rejected,
+    rejected: attempts.reduce((n, a) => n + a.rejected.length, 0) + all.reduce((n, i) => n + i.pending.rejected.length, 0),
     median: times.length ? times[Math.floor(times.length / 2)] : null,
-    calls: all.reduce((n, i) => n + i.attempts.length, 0),
-    tokens: all.reduce((n, i) => n + i.tokens, 0),
+    calls: attempts.reduce((n, a) => n + (a.decision?.steps || 1), 0),
+    tokens: attempts.reduce((n, a) => n + (a.decision?.tokens || 0), 0),
   };
+}
+
+// Folds a whole incident's events, e.g. one loaded from history.
+function foldIncident(evs) {
+  const state = newIncidents();
+  evs.forEach((e) => addEvent(state, e));
+  return state.list[0] || null;
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { STEPS, Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident };
 }

@@ -29,7 +29,7 @@ func startStack(t *testing.T) *bytes.Buffer {
 	t.Cleanup(inj.Close)
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Log: slog.New(slog.DiscardHandler)}
 	a.Tick(context.Background())
-	api := httptest.NewServer(web.Handler(a, faults.Client{BaseURL: inj.URL}))
+	api := httptest.NewServer(web.Handler(a, faults.Client{BaseURL: inj.URL}, nil))
 	t.Cleanup(api.Close)
 	t.Setenv("FIELDMEDIC_URL", api.URL)
 
@@ -56,6 +56,17 @@ func TestInjectThenStatus(t *testing.T) {
 	}
 }
 
+func TestAck(t *testing.T) {
+	out := startStack(t)
+	if code := Run([]string{"ack", "4"}); code != 0 {
+		t.Fatalf("ack exit %d", code)
+	}
+	Run([]string{"events"})
+	if got := out.String(); !strings.Contains(got, "acknowledged incident 4") || !strings.Contains(got, "Operator acknowledged incident 4") {
+		t.Fatalf("output:\n%s", got)
+	}
+}
+
 func TestBadUsage(t *testing.T) {
 	startStack(t)
 	for _, args := range [][]string{{}, {"nope"}} {
@@ -63,7 +74,9 @@ func TestBadUsage(t *testing.T) {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
 	}
-	if code := Run([]string{"inject"}); code != 1 {
-		t.Errorf("inject without name: exit %d, want 1", code)
+	for _, args := range [][]string{{"inject"}, {"ack"}, {"ack", "x"}, {"retry", "1", "2"}, {"retry", "1"}} {
+		if code := Run(args); code != 1 {
+			t.Errorf("%v: exit %d, want 1", args, code)
+		}
 	}
 }

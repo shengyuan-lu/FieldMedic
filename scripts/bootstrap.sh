@@ -19,6 +19,18 @@ fi
 dnf install -y git dnf-automatic
 systemctl enable --now docker
 
+# 2 GB of swap: without it, one memory spike (a build, a leak) starves sshd and the
+# droplet stops answering. Low swappiness keeps it for emergencies.
+if [[ ! -f /swapfile ]]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap -q /swapfile
+fi
+swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+echo 'vm.swappiness = 10' > /etc/sysctl.d/90-fieldmedic-swap.conf
+sysctl -q -p /etc/sysctl.d/90-fieldmedic-swap.conf
+
 # Daily automatic security updates.
 sed -i 's/^upgrade_type = .*/upgrade_type = security/; s/^apply_updates = .*/apply_updates = yes/' /etc/dnf/automatic.conf
 systemctl enable --now dnf-automatic.timer
@@ -58,7 +70,7 @@ chown -R fieldmedic:fieldmedic $ssh_dir
 chmod 600 $ssh_dir/config $ssh_dir/known_hosts
 restorecon -R /home
 
-# Sandbox (the only directory the agent may modify) and audit log; containers run as uid 65532.
+# Sandbox (the only directory the agent may modify) and history database; containers run as uid 65532.
 install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/sandbox /var/log/fieldmedic
 cat > /etc/logrotate.d/fieldmedic <<'ROTATE'
 /var/log/fieldmedic/*.jsonl {

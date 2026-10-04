@@ -2,16 +2,23 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/metrics"
+	"github.com/shengyuan-lu/fieldmedic/repair"
+	"github.com/shengyuan-lu/fieldmedic/safety"
+	"github.com/shengyuan-lu/fieldmedic/store"
 )
 
 type fakeFaults struct{ started []string }
@@ -28,7 +35,7 @@ func (f *fakeFaults) Stop(context.Context, string) error { return nil }
 func setup(t *testing.T) (*agent.Agent, *fakeFaults, Client) {
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: metrics.New(), Log: slog.New(slog.DiscardHandler)}
 	fc := &fakeFaults{}
-	srv := httptest.NewServer(Handler(a, fc))
+	srv := httptest.NewServer(Handler(a, fc, nil))
 	t.Cleanup(srv.Close)
 	return a, fc, Client{BaseURL: srv.URL}
 }
@@ -80,5 +87,123 @@ func TestServesDashboard(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: %s", path, resp.Status)
 		}
+	}
+}
+
+func post(t *testing.T, c Client, path string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, c.BaseURL+path, nil)
+	req.Header.Set(csrfHeader, "1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestOperatorActions(t *testing.T) {
+	a, _, c := setup(t)
+	ctx := context.Background()
+	if err := c.Ack(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	evs := a.Events.Since(0)
+	if len(evs) != 1 || evs[0].Kind != events.Operator || evs[0].Data[events.KeyIncident] != 3 || evs[0].Data["action"] != "ack" {
+		t.Fatalf("events %+v", evs)
+	}
+	for path, want := range map[string]int{
+		"/api/incidents/x/ack":   http.StatusBadRequest,
+		"/api/incidents/3/nope":  http.StatusNotFound,
+		"/api/incidents/3/retry": http.StatusConflict, // repairs are off
+	} {
+		if got := post(t, c, path); got != want {
+			t.Errorf("%s: %d, want %d", path, got, want)
+		}
+	}
+	resp, _ := http.Post(c.BaseURL+"/api/incidents/3/ack", "", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("ack without header: %d", resp.StatusCode)
+	}
+}
+
+func TestOperatorRetry(t *testing.T) {
+	a, _, c := setup(t)
+	a.Doctor = &repair.Doctor{
+		Policy: safety.Policy{Sandbox: t.TempDir()},
+		Record: a.Record,
+		Investigate: func(context.Context, string, harness.RecordFunc) (harness.Decision, error) {
+			return harness.Decision{Escalate: true, Reason: "unclear"}, nil
+		},
+	}
+	ctx := context.Background()
+	if err := c.Retry(ctx, 1); err == nil {
+		t.Fatal("retry before any incident")
+	}
+	a.Doctor.Step(ctx, "disk", checks.Result{Summary: "Disk 99%", Data: map[string]any{checks.UsedPct: 99.0}})
+	a.Doctor.Wait()
+	if err := c.Retry(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	evs := a.Events.Since(0)
+	if last := evs[len(evs)-1]; last.Kind != events.Operator || last.Data["action"] != "retry" {
+		t.Fatalf("last event %+v", last)
+	}
+}
+
+func getJSON(t *testing.T, url string, out any) int {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil && resp.StatusCode == http.StatusOK {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func TestHistoryEndpoints(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "fm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, db), Log: slog.New(slog.DiscardHandler)}
+	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db))
+	defer srv.Close()
+	for i := 1; i <= 3; i++ {
+		a.Record(events.Detect, "disk full", map[string]any{events.KeyIncident: i, events.KeyCheck: "disk"})
+	}
+	a.Record(events.Verify, "repaired", map[string]any{events.KeyIncident: 2, "seconds": 4.5})
+
+	var list []store.Incident
+	if code := getJSON(t, srv.URL+"/api/incidents?limit=2&offset=1", &list); code != 200 || len(list) != 2 || list[0].ID != 2 || list[0].Status != store.StatusRepaired {
+		t.Fatalf("%d %+v", code, list)
+	}
+	var evs []events.Event
+	if code := getJSON(t, srv.URL+"/api/incidents/2", &evs); code != 200 || len(evs) != 2 || evs[1].Kind != events.Verify {
+		t.Fatalf("%d %+v", code, evs)
+	}
+	var st store.Stats
+	if code := getJSON(t, srv.URL+"/api/stats", &st); code != 200 || st.Incidents != 3 || st.Repaired != 1 || *st.MedianSeconds != 4.5 {
+		t.Fatalf("%d %+v", code, st)
+	}
+	if code := getJSON(t, srv.URL+"/api/incidents/x", nil); code != http.StatusBadRequest {
+		t.Fatalf("bad id: %d", code)
+	}
+	if code := getJSON(t, srv.URL+"/api/incidents?limit=-5", &list); code != 200 || len(list) != 1 {
+		t.Fatalf("limit is clamped to at least 1: %d %+v", code, list)
+	}
+}
+
+func TestHistoryOffWithoutStore(t *testing.T) {
+	_, _, c := setup(t)
+	if code := getJSON(t, c.BaseURL+"/api/stats", nil); code == http.StatusOK {
+		t.Fatal("stats served without a store")
 	}
 }

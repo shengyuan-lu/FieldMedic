@@ -29,6 +29,9 @@ var commands = []command{
 	{"faults", "", "list faults", runFaults},
 	{"inject", "<fault>", "start a fault", runInject},
 	{"recover", "<fault>", "stop a fault", runRecover},
+	{"ack", "<incident>", "acknowledge an escalated incident", runAck},
+	{"retry", "<incident>", "give an escalated incident another try", runRetry},
+	{"eval", "[-runs 3] [-scenario s]", "score the model on recorded incidents (needs GROQ_API_KEY)", runEval},
 }
 
 func Run(args []string) int {
@@ -54,7 +57,7 @@ func Run(args []string) int {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: fieldmedic <command> [args]")
 	for _, c := range commands {
-		fmt.Fprintf(w, "  %-12s %-15s %s\n", c.name, c.args, c.summary)
+		fmt.Fprintf(w, "  %-12s %-26s %s\n", c.name, c.args, c.summary)
 	}
 }
 

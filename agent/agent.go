@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -30,8 +31,9 @@ type Agent struct {
 	Doctor       *repair.Doctor   // optional; nil means observe only
 	Log          *slog.Logger
 
-	lastTick atomic.Int64    // unix nanos
-	breached map[string]bool // check/metric pairs over their limit; only Tick touches it
+	lastTick atomic.Int64      // unix nanos
+	breached map[string]bool   // check/metric pairs over their limit; only Tick touches it
+	failing  map[string]string // check -> its current error; only Tick touches it
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -48,25 +50,53 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 }
 
+// Tick runs every check at once (the CPU check alone samples for a second), then
+// records the results in order.
 func (a *Agent) Tick(ctx context.Context) {
 	a.lastTick.Store(time.Now().UnixNano())
-	for _, c := range a.Checks {
-		r, ok := a.runCheck(ctx, c)
-		if ok && a.Doctor != nil {
-			a.Doctor.Step(ctx, c.Name(), r)
+	results := make([]checks.Result, len(a.Checks))
+	errs := make([]error, len(a.Checks))
+	var wg sync.WaitGroup
+	for i, c := range a.Checks {
+		wg.Go(func() { results[i], errs[i] = run(ctx, c) })
+	}
+	wg.Wait()
+	for i, c := range a.Checks {
+		if a.record(c.Name(), results[i], errs[i]) && a.Doctor != nil {
+			a.Doctor.Step(ctx, c.Name(), results[i])
 		}
 	}
 	a.heartbeat(ctx)
 }
 
-func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bool) {
-	name := c.Name()
-	r, err := c.Run(ctx)
-	if err != nil {
-		a.Record(events.Error, "Check "+name+" failed", map[string]any{"check": name, "err": err.Error()})
-		return r, false
+// run turns a panicking check into an error so one bad probe can't stop the loop.
+func run(ctx context.Context, c checks.Check) (r checks.Result, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("panic: %v", p)
+		}
+	}()
+	return c.Run(ctx)
+}
+
+// record logs one check's outcome and alerts when it crosses a limit. It reports
+// whether there was a reading.
+func (a *Agent) record(name string, r checks.Result, err error) bool {
+	if a.failing == nil {
+		a.failing = map[string]string{}
 	}
-	data := map[string]any{"check": name}
+	if err != nil {
+		if a.failing[name] != err.Error() { // once per new error, not every tick
+			a.Record(events.Error, "Check "+name+" failed: "+err.Error(), map[string]any{events.KeyCheck: name, "err": err.Error()})
+			a.failing[name] = err.Error()
+		}
+		return false
+	}
+	if _, ok := a.failing[name]; ok {
+		delete(a.failing, name)
+		a.Record(events.Recover, "Check "+name+" works again", map[string]any{events.KeyCheck: name})
+	}
+	data := map[string]any{events.KeyCheck: name}
 	for k, v := range r.Data {
 		data[k] = v
 	}
@@ -79,27 +109,26 @@ func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bo
 		key := name + "/" + b.Metric
 		now[key] = true
 		if !a.breached[key] { // alert once when the limit is crossed, not every tick
-			a.Record(events.Alert, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, b.Max),
-				map[string]any{"check": name, "metric": b.Metric, "value": b.Value, "max": b.Max})
+			a.Record(events.Alert, fmt.Sprintf("%s, over the %s limit", r.Summary, b.Threshold),
+				map[string]any{events.KeyCheck: name, "metric": b.Metric, "value": b.Value, "max": b.Max})
 		}
 	}
 	for _, t := range checks.Thresholds[name] {
 		key := name + "/" + t.Metric
 		a.breached[key] = now[key]
 	}
-	return r, true
+	return true
 }
 
 // Health returns the last tick time and anything that makes the agent unhealthy.
 func (a *Agent) Health() (time.Time, []string) {
 	last := time.Unix(0, a.lastTick.Load()).UTC()
 	var problems []string
-	// A tick can wait up to 30s on the model, so allow at least a minute.
 	if time.Since(last) > max(3*a.Every, time.Minute) {
 		problems = append(problems, "no tick in the last minute")
 	}
 	if err := a.Events.Err(); err != nil {
-		problems = append(problems, "audit log: "+err.Error())
+		problems = append(problems, "event store: "+err.Error())
 	}
 	if a.Sandbox != "" {
 		if _, err := os.ReadDir(a.Sandbox); err != nil {
@@ -116,7 +145,7 @@ func (a *Agent) Record(kind events.Kind, summary string, data map[string]any) {
 		summary = string(unicode.ToUpper(r)) + summary[n:] // the model's diagnosis may start lowercase
 	}
 	a.Events.Add(kind, summary, data)
-	a.Metrics.Record(string(kind), data)
+	a.Metrics.Record(kind, data)
 	if kind != events.Observe {
 		a.Log.Info(summary, "kind", kind, "data", data)
 	}

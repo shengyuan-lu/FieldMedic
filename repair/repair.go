@@ -1,28 +1,41 @@
-// Package repair turns a sustained alert into an incident: ask the model for a fix,
-// check it, run it, and verify with the next reading. After two failed attempts, escalate.
+// Package repair turns a sustained alert into an incident: investigate with the
+// model, run the command it proposes, and verify with the next reading. After two
+// failed attempts, escalate.
 package repair
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
-	"github.com/shengyuan-lu/fieldmedic/llm"
+	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
-const maxAttempts = 2
+const (
+	maxAttempts        = 2
+	investigateTimeout = 2 * time.Minute
+)
+
+// InvestigateFunc runs one investigation. record tags events with the incident.
+type InvestigateFunc func(ctx context.Context, briefing string, record harness.RecordFunc) (harness.Decision, error)
 
 type Doctor struct {
-	Sandbox string
-	Model   string
-	Sustain int // readings over the limit before an incident opens, so a brief spike costs no model call
-	Propose func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error)
-	Record  func(kind events.Kind, summary string, data map[string]any)
-	Opened  int // incidents so far; set from history so numbering continues after a restart
+	Policy      safety.Policy
+	Model       string
+	Sustain     int // readings over the limit before an incident opens, so a brief spike costs no model call
+	Investigate InvestigateFunc
+	Record      harness.RecordFunc
+	Notify      func(Escalation) // optional; runs in the background
+	Opened      int              // incidents so far; set from history so numbering continues after a restart
 
+	mu     sync.Mutex
+	wg     sync.WaitGroup
 	cur    *incident
 	streak map[string]int // consecutive readings over the limit, by check
 }
@@ -32,13 +45,18 @@ type incident struct {
 	check    string
 	start    time.Time
 	attempts int
-	ran      string // command waiting to be verified by the next reading
-	last     string // how the previous attempt went, for the next prompt
+	history  []string // how each attempt went, for the next briefing
+	ran      string   // command waiting to be verified by the next reading
+	busy     bool     // an investigation is running
+	cancel   context.CancelFunc
 	gaveUp   bool
 }
 
-// Step handles one check result. One incident runs at a time; other checks wait.
+// Step handles one check result without blocking: investigations run in the
+// background while readings keep coming. One incident runs at a time.
 func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.cur != nil && d.cur.check != check {
 		return
 	}
@@ -50,7 +68,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		}
 		return
 	}
-	limit := breaches[0].Max
+	limit := breaches[0].Threshold
 	if d.cur == nil {
 		if d.streak == nil {
 			d.streak = map[string]int{}
@@ -60,75 +78,130 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		}
 		d.Opened++
 		d.cur = &incident{id: d.Opened, check: check, start: time.Now()}
-		d.record(events.Detect, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, limit),
-			map[string]any{"check": check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit})
+		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %s limit", r.Summary, limit),
+			map[string]any{events.KeyCheck: check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit.Max})
 	}
 	inc := d.cur
-	if inc.gaveUp {
+	if inc.busy || inc.gaveUp {
 		return
 	}
 	if inc.ran != "" {
-		inc.last = fmt.Sprintf("%q ran, but now: %s", inc.ran, r.Summary)
+		inc.history = append(inc.history, fmt.Sprintf("attempt %d ran %q, but the alert persists: %s", inc.attempts, inc.ran, r.Summary))
 		inc.ran = ""
 	}
 	if inc.attempts == maxAttempts {
-		d.escalate(fmt.Sprintf("Still over the limit after %d attempts: %s", maxAttempts, r.Summary))
+		d.escalate(inc, fmt.Sprintf("Still over the limit after %d attempts: %s", maxAttempts, r.Summary), nil)
 		return
 	}
 	inc.attempts++
-	d.attempt(ctx, r, limit)
+	inc.busy = true
+	ctx, cancel := context.WithTimeout(ctx, investigateTimeout)
+	inc.cancel = cancel
+	d.wg.Add(1)
+	go d.attempt(ctx, cancel, inc, briefing(check, r, limit, inc.history))
 }
 
-// close ends the incident once its check is back under the limit.
+// Wait blocks until running investigations finish.
+func (d *Doctor) Wait() { d.wg.Wait() }
+
+var ErrNotEscalated = errors.New("incident is not open and escalated")
+
+// Retry gives an escalated incident a fresh set of attempts, starting with the
+// next reading. The earlier attempts stay in the briefing.
+func (d *Doctor) Retry(id int) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cur == nil || d.cur.id != id || !d.cur.gaveUp {
+		return fmt.Errorf("%w: %d", ErrNotEscalated, id)
+	}
+	d.cur.gaveUp, d.cur.attempts = false, 0
+	d.cur.history = append(d.cur.history, "the incident was escalated and an operator asked for another try")
+	return nil
+}
+
+// close ends the incident once its check is back under the limit, abandoning any
+// investigation still running: there is nothing left to fix.
 func (d *Doctor) close(r checks.Result) {
+	inc := d.cur
+	if inc.cancel != nil {
+		inc.cancel()
+	}
 	data := map[string]any{checks.UsedPct: r.Data[checks.UsedPct]}
-	if d.cur.ran != "" {
-		secs := time.Since(d.cur.start).Round(100 * time.Millisecond).Seconds()
+	if inc.ran != "" {
+		secs := time.Since(inc.start).Round(100 * time.Millisecond).Seconds()
 		data["seconds"] = secs
-		d.record(events.Verify, fmt.Sprintf("%s, repaired in %.1fs", r.Summary, secs), data)
+		d.record(inc, events.Verify, fmt.Sprintf("%s, repaired in %.1fs", r.Summary, secs), data)
 	} else {
-		d.record(events.Resolve, r.Summary+", resolved without automated repair", data)
+		d.record(inc, events.Resolve, r.Summary+", resolved without automated repair", data)
 	}
 	d.cur = nil
 }
 
-func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
-	inc := d.cur
-	ev, err := evidence(d.Sandbox, inc.check, r.Summary, limit, inc.last)
-	if err != nil {
-		d.escalate("Cannot read the sandbox: " + err.Error())
-		return
-	}
+func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *incident, brief string) {
+	defer d.wg.Done()
+	defer cancel()
 	start := time.Now()
-	a, usage, err := d.Propose(ctx, ev)
-	data := map[string]any{"model": d.Model, "attempt": inc.attempts, "latency_ms": time.Since(start).Milliseconds(),
-		"input_tokens": usage.Input, "output_tokens": usage.Output}
+	dec, err := d.Investigate(ctx, brief, func(kind events.Kind, summary string, data map[string]any) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.cur == inc {
+			d.record(inc, kind, summary, data)
+		}
+	})
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	inc.busy = false
+	if d.cur != inc {
+		return // closed while we were investigating
+	}
+	data := map[string]any{
+		events.KeyModel:        d.Model,
+		events.KeyInputTokens:  dec.Usage.Input,
+		events.KeyOutputTokens: dec.Usage.Output,
+		events.KeyCommand:      dec.Command,
+		"attempt":              inc.attempts,
+		"steps":                dec.Steps,
+		"latency_ms":           time.Since(start).Milliseconds(),
+		"cause":                dec.Cause,
+		"confidence":           dec.Confidence,
+		"risk":                 dec.Risk,
+		"reason":               dec.Reason,
+		"thinking":             dec.Thinking,
+		"next_steps":           dec.NextSteps,
+	}
 	if err != nil {
-		d.record(events.Error, "Model call failed: "+err.Error(), data)
-		d.escalate("The model could not propose a repair")
+		data["err"] = err.Error()
+		d.record(inc, events.Error, "Investigation failed: "+err.Error(), data)
+		d.escalate(inc, "The investigation could not reach a decision: "+err.Error(), nil)
 		return
 	}
-	data["command"], data["cause_path"], data["confidence"], data["risk"], data["reason"] =
-		a.Command, a.CausePath, a.Confidence, a.Risk, a.Reason
-	d.record(events.Propose, a.Diagnosis, data)
-	if a.Escalate || a.Command == "" {
-		d.escalate("The model requested operator review: " + a.Reason)
+	d.record(inc, events.Propose, dec.Diagnosis, data)
+	if dec.Escalate {
+		d.escalate(inc, "The model requested operator review: "+dec.Reason, &dec)
 		return
 	}
-	act, err := safety.Check(a.Command, d.Sandbox)
+	act, err := d.Policy.Check(dec.Command) // checked in the loop too; this is the last word
+	if err == nil {
+		err = d.Policy.Run(ctx, act)
+	}
 	if err != nil {
-		d.record(events.Reject, "Blocked: "+err.Error(), map[string]any{"command": a.Command, "reason": err.Error()})
-		inc.last = fmt.Sprintf("%q was rejected by the safety check: %v", a.Command, err)
+		d.record(inc, events.Error, "Command failed: "+err.Error(), map[string]any{events.KeyCommand: dec.Command})
+		inc.history = append(inc.history, fmt.Sprintf("attempt %d: %q failed: %v", inc.attempts, dec.Command, err))
 		return
 	}
-	d.record(events.Allow, "Safety check passed", map[string]any{"command": a.Command})
-	if err := safety.Run(act, d.Sandbox); err != nil {
-		d.record(events.Error, "Command failed: "+err.Error(), map[string]any{"command": a.Command})
-		inc.last = fmt.Sprintf("%q failed: %v", a.Command, err)
-		return
+	d.record(inc, events.Execute, "Ran "+dec.Command, map[string]any{events.KeyCommand: dec.Command})
+	inc.ran = dec.Command
+}
+
+func briefing(check string, r checks.Result, limit checks.Threshold, history []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Alert from the %s check at %s: %s (limit %s). It has stayed over the limit for several readings.\n",
+		check, time.Now().UTC().Format(time.RFC3339), r.Summary, limit)
+	for _, h := range history {
+		b.WriteString("Earlier, " + h + ".\n")
 	}
-	d.record(events.Execute, "Ran "+a.Command, map[string]any{"command": a.Command})
-	inc.ran = a.Command
+	return b.String()
 }
 
 // LastIncident returns the highest incident number in evs, so a restarted agent
@@ -136,7 +209,7 @@ func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
 func LastIncident(evs []events.Event) int {
 	n := 0
 	for _, e := range evs {
-		switch id := e.Data["incident"].(type) {
+		switch id := e.Data[events.KeyIncident].(type) {
 		case int:
 			n = max(n, id)
 		case float64: // replayed from JSON
@@ -146,13 +219,36 @@ func LastIncident(evs []events.Event) int {
 	return n
 }
 
-func (d *Doctor) escalate(reason string) {
-	d.record(events.Escalate, reason, map[string]any{"reason": reason})
-	d.cur.gaveUp = true
+// escalate hands the incident to the operator. dec, when the model chose to
+// escalate, carries its diagnosis and suggested next steps.
+func (d *Doctor) escalate(inc *incident, reason string, dec *harness.Decision) {
+	e := Escalation{Incident: inc.id, Check: inc.check, Reason: reason, History: inc.history}
+	if dec != nil {
+		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps
+	}
+	d.record(inc, events.Escalate, reason, map[string]any{"reason": reason, "diagnosis": e.Diagnosis, "next_steps": e.NextSteps})
+	inc.gaveUp = true
+	if d.Notify != nil {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.Notify(e)
+		}()
+	}
+}
+
+// Escalation is what the operator is told when FieldMedic gives up.
+type Escalation struct {
+	Incident  int      `json:"incident"`
+	Check     string   `json:"check"`
+	Reason    string   `json:"reason"`
+	Diagnosis string   `json:"diagnosis,omitempty"`
+	NextSteps []string `json:"next_steps,omitempty"`
+	History   []string `json:"history,omitempty"`
 }
 
 // record tags every event with its incident so the dashboard can group them.
-func (d *Doctor) record(kind events.Kind, summary string, data map[string]any) {
-	data["incident"] = d.cur.id
+func (d *Doctor) record(inc *incident, kind events.Kind, summary string, data map[string]any) {
+	data[events.KeyIncident] = inc.id
 	d.Record(kind, summary, data)
 }

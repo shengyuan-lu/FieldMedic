@@ -1,10 +1,9 @@
 package safety
 
 import (
+	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -32,12 +31,12 @@ func TestCheck(t *testing.T) {
 	}
 	fill := strings.NewReplacer("SB", sb, "OUT", outside).Replace
 	for _, c := range allowed {
-		if _, err := Check(fill(c), sb); err != nil {
+		if _, err := (Policy{Sandbox: sb}).Check(fill(c)); err != nil {
 			t.Errorf("%q rejected: %v", c, err)
 		}
 	}
 	for _, c := range rejected {
-		if a, err := Check(fill(c), sb); err == nil {
+		if a, err := (Policy{Sandbox: sb}).Check(fill(c)); err == nil {
 			t.Errorf("%q allowed: %+v", c, a)
 		}
 	}
@@ -45,20 +44,21 @@ func TestCheck(t *testing.T) {
 
 func TestRun(t *testing.T) {
 	sb, outside := setup(t)
-	if err := Run(Action{Cmd: Truncate, Path: "a.log"}, sb); err != nil {
+	p := Policy{Sandbox: sb}
+	if err := p.Run(context.Background(), Action{Cmd: Truncate, Path: "a.log"}); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Stat(filepath.Join(sb, "a.log")); fi.Size() != 0 {
 		t.Error("a.log not truncated")
 	}
-	if err := Run(Action{Cmd: Remove, Path: "a.log"}, sb); err != nil {
+	if err := p.Run(context.Background(), Action{Cmd: Remove, Path: "a.log"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(sb, "a.log")); !os.IsNotExist(err) {
 		t.Error("a.log not removed")
 	}
 	// As if escape had been swapped in after Check.
-	if Run(Action{Cmd: Truncate, Path: "escape"}, sb) == nil {
+	if p.Run(context.Background(), Action{Cmd: Truncate, Path: "escape"}) == nil {
 		t.Error("Run followed a symlink out of the sandbox")
 	}
 	if b, _ := os.ReadFile(outside); string(b) != "data" {
@@ -66,25 +66,45 @@ func TestRun(t *testing.T) {
 	}
 }
 
-func TestKill(t *testing.T) {
-	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
+func TestProtected(t *testing.T) {
+	for _, name := range []string{"systemd", "systemd-journal", "sshd", "sshd-session", "dockerd", "containerd-shim", "docker-proxy"} {
+		if !Protected(name) {
+			t.Errorf("%s not protected", name)
+		}
 	}
-	pid := child.Process.Pid
-	for _, c := range []string{"kill 1", "kill 0", "kill -9 " + strconv.Itoa(pid), "kill " + strconv.Itoa(os.Getpid()), "kill 99999999", "kill abc"} {
-		if a, err := Check(c, "/"); err == nil {
+	for _, name := range []string{"dnf", "fieldmedic", "python3", "stress-ng"} {
+		if Protected(name) {
+			t.Errorf("%s protected", name)
+		}
+	}
+}
+
+type fakeRestarter struct{ restarted []string }
+
+func (f *fakeRestarter) Restart(_ context.Context, name string) error {
+	f.restarted = append(f.restarted, name)
+	return nil
+}
+
+func TestDockerRestart(t *testing.T) {
+	r := &fakeRestarter{}
+	p := Policy{Sandbox: t.TempDir(), Containers: r}
+	a, err := p.Check("docker restart web-1")
+	if err != nil || a.Cmd != Restart || a.Container != "web-1" {
+		t.Fatalf("got %+v, %v", a, err)
+	}
+	if err := p.Run(context.Background(), a); err != nil || len(r.restarted) != 1 || r.restarted[0] != "web-1" {
+		t.Fatalf("restarted %v, %v", r.restarted, err)
+	}
+	for _, c := range []string{
+		"docker restart fieldmedic", "docker restart fieldmedic-injector", "docker restart",
+		"docker restart a b", "docker restart -t0 web", "docker stop web", "docker restart .web", "docker rm web",
+	} {
+		if a, err := p.Check(c); err == nil {
 			t.Errorf("%q allowed: %+v", c, a)
 		}
 	}
-	a, err := Check("kill "+strconv.Itoa(pid), "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Run(a, t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-	if err := child.Wait(); err == nil {
-		t.Fatal("child exited normally; want killed")
+	if _, err := (Policy{Sandbox: p.Sandbox}).Check("docker restart web"); err == nil || strings.Contains(err.Error(), "docker restart") {
+		t.Fatalf("without containers, restart must be refused and not offered: %v", err)
 	}
 }

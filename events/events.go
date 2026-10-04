@@ -1,11 +1,9 @@
 // Package events records the agent's activity: recent events in memory for the
-// dashboard, and every decision appended to an audit log.
+// dashboard, and every decision handed to a durable sink.
 package events
 
 import (
 	"cmp"
-	"encoding/json"
-	"io"
 	"slices"
 	"sync"
 	"time"
@@ -31,6 +29,26 @@ const (
 	Execute  Kind = "execute"
 	Verify   Kind = "verify"
 	Escalate Kind = "escalate"
+
+	// Tool is one investigation step: a read-only probe the model ran.
+	Tool Kind = "tool"
+
+	// Notify is an operator being told about an escalation.
+	Notify Kind = "notify"
+
+	// Operator is a human acting on an incident: acknowledging it or asking for a retry.
+	Operator Kind = "operator"
+)
+
+// Data keys read outside the code that records them: by metrics, incident
+// numbering, and the dashboard (web/static), which uses the same strings.
+const (
+	KeyCheck        = "check"
+	KeyIncident     = "incident"
+	KeyCommand      = "command"
+	KeyModel        = "model"
+	KeyInputTokens  = "input_tokens"
+	KeyOutputTokens = "output_tokens"
 )
 
 type Event struct {
@@ -41,23 +59,28 @@ type Event struct {
 	Data    map[string]any `json:"data,omitempty"`
 }
 
+// Sink stores decisions durably; store.Store is one.
+type Sink interface {
+	Append(Event) error
+}
+
 // Log keeps readings (Observe events, several per second) apart from everything
-// else, so they can't push decisions out of memory. Readings also skip the audit
-// log: Prometheus already keeps their history.
+// else, so they can't push decisions out of memory. Readings also skip the sink:
+// Prometheus already keeps their history.
 type Log struct {
 	mu       sync.Mutex
 	max      int
 	last     int
 	events   []Event
 	readings []Event
-	audit    io.Writer
+	sink     Sink
 	err      error
 }
 
-// NewLog keeps the newest max readings and max other events in memory, and writes
-// each non-reading to audit as a JSON line. audit may be nil.
-func NewLog(max int, audit io.Writer) *Log {
-	return &Log{max: max, audit: audit}
+// NewLog keeps the newest max readings and max other events in memory, and
+// appends each non-reading to sink, which may be nil.
+func NewLog(max int, sink Sink) *Log {
+	return &Log{max: max, sink: sink}
 }
 
 func (l *Log) Add(kind Kind, summary string, data map[string]any) {
@@ -70,8 +93,8 @@ func (l *Log) Add(kind Kind, summary string, data map[string]any) {
 		return
 	}
 	l.events = push(l.events, e, l.max)
-	if l.audit != nil {
-		l.err = json.NewEncoder(l.audit).Encode(e)
+	if l.sink != nil {
+		l.err = l.sink.Append(e)
 	}
 }
 
@@ -83,33 +106,31 @@ func push(buf []Event, e Event, max int) []Event {
 	return buf
 }
 
-// Load replays an earlier run's audit log so history survives restarts. Events get
-// new IDs after any already in l, and only the newest max are kept.
-func (l *Log) Load(r io.Reader) error {
+// Seed loads earlier decisions, oldest first, so history survives restarts. They
+// keep their IDs and new events number after them.
+func (l *Log) Seed(evs []Event) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	dec := json.NewDecoder(r)
-	for {
-		var e Event
-		if err := dec.Decode(&e); err == io.EOF {
-			return nil
-		} else if err != nil {
-			return err
+	for _, e := range evs {
+		if e.ID > l.last {
+			l.last = e.ID
+			l.events = push(l.events, e, l.max)
 		}
-		if e.Kind == Observe { // older logs still have readings
-			continue
-		}
-		l.last++
-		e.ID = l.last
-		l.events = push(l.events, e, l.max)
 	}
 }
 
-// Err returns the error from the most recent audit write, if it failed.
+// Err returns the error from the most recent sink write, if it failed.
 func (l *Log) Err() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.err
+}
+
+// LastID returns the newest event's ID, or 0 if there are none.
+func (l *Log) LastID() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.last
 }
 
 // Since returns events and readings with ID > id, oldest first.

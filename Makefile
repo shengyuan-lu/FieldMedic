@@ -1,9 +1,10 @@
 HOST := $(or $(FIELDMEDIC_HOST),lus20@157.230.175.5)
 
-.PHONY: test run smoke e2e ship deploy rollback install logs dashboard ssh status events faults inject recover
+.PHONY: test run smoke e2e eval ship deploy rollback install logs dashboard ssh status events faults inject recover
 
 test:
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
+	node --test web/*.test.js
 
 # Local agent + injector; dashboard at http://localhost:8080.
 run:
@@ -15,6 +16,10 @@ smoke:
 # Live repair on the droplet: inject a fault (default disk), expect a verified fix.
 e2e:
 	scripts/e2e.sh $(FAULT)
+
+# Score the model on recorded incidents (needs GROQ_API_KEY): make eval [RUNS=3]
+eval:
+	go run . eval -runs $(or $(RUNS),3)
 
 # Rebase onto main, push the current branch, open a PR into main, merge once CI passes (which deploys).
 ship:
@@ -40,10 +45,10 @@ logs:
 install:
 	mkdir -p ~/.local/bin && ln -sf "$(CURDIR)/scripts/fieldmedic" ~/.local/bin/fieldmedic
 
-# Tunnel to the droplet: FieldMedic dashboard on :8080, Grafana on :3000, Prometheus on :9090.
+# Tunnel to the droplet: FieldMedic dashboard on :8080, Prometheus on :9090.
 dashboard:
-	(sleep 1; open http://localhost:8080 http://localhost:3000) & \
-	  ssh -N -L 8080:localhost:8080 -L 3000:localhost:3000 -L 9090:localhost:9090 $(HOST)
+	(sleep 1; open http://localhost:8080) & \
+	  ssh -N -L 8080:localhost:8080 -L 9090:localhost:9090 $(HOST)
 
 ssh:
 	ssh $(HOST)

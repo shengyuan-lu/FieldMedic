@@ -16,9 +16,12 @@ import (
 
 type Disk struct {
 	UsedBytes, AvailBytes uint64
+	Inodes, InodesFree    uint64
 }
 
 func (d Disk) UsedPct() float64 { return pct(d.UsedBytes, d.UsedBytes+d.AvailBytes) }
+
+func (d Disk) InodesUsedPct() float64 { return pct(d.Inodes-d.InodesFree, d.Inodes) }
 
 func ReadDisk(path string) (Disk, error) {
 	var st syscall.Statfs_t
@@ -26,14 +29,18 @@ func ReadDisk(path string) (Disk, error) {
 		return Disk{}, err
 	}
 	bs := uint64(st.Bsize)
-	return Disk{UsedBytes: (st.Blocks - st.Bfree) * bs, AvailBytes: st.Bavail * bs}, nil
+	return Disk{UsedBytes: (st.Blocks - st.Bfree) * bs, AvailBytes: st.Bavail * bs,
+		Inodes: uint64(st.Files), InodesFree: uint64(st.Ffree)}, nil
 }
 
 type Memory struct {
-	TotalBytes, AvailableBytes uint64
+	TotalBytes, AvailableBytes    uint64
+	SwapTotalBytes, SwapFreeBytes uint64
 }
 
 func (m Memory) UsedPct() float64 { return pct(m.TotalBytes-m.AvailableBytes, m.TotalBytes) }
+
+func (m Memory) SwapUsedPct() float64 { return pct(m.SwapTotalBytes-m.SwapFreeBytes, m.SwapTotalBytes) }
 
 func ReadMemory() (Memory, error) {
 	f, err := os.Open("/proc/meminfo")
@@ -61,6 +68,10 @@ func parseMeminfo(r io.Reader) (Memory, error) {
 			m.TotalBytes = kb * 1024
 		case "MemAvailable:":
 			m.AvailableBytes = kb * 1024
+		case "SwapTotal:":
+			m.SwapTotalBytes = kb * 1024
+		case "SwapFree:":
+			m.SwapFreeBytes = kb * 1024
 		}
 	}
 	if m.TotalBytes == 0 {

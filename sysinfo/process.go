@@ -10,10 +10,15 @@ import (
 
 type Process struct {
 	PID     int
+	PPID    int
 	UID     int
+	Name    string // the kernel's short name (comm), at most 15 characters
 	Command string
+	State   string // R running, S sleeping, D uninterruptible, Z zombie, ...
+	Threads int
 	RSS     uint64 // resident memory, bytes
 	Ticks   uint64 // user + system CPU time, in clock ticks (1/100 s)
+	Start   uint64 // clock ticks after boot when the process started
 }
 
 // Processes lists every process this agent can see. Processes that exit while
@@ -69,8 +74,8 @@ func parseStat(s string) (Process, error) {
 	if len(f) < 22 {
 		return Process{}, fmt.Errorf("stat: %d fields", len(f)+2)
 	}
-	var n [3]uint64
-	for i, field := range []int{14, 15, 24} { // utime, stime, rss (pages)
+	var n [6]uint64
+	for i, field := range []int{4, 14, 15, 20, 22, 24} { // ppid, utime, stime, threads, start, rss (pages)
 		v, err := strconv.ParseUint(f[field-3], 10, 64)
 		if err != nil {
 			return Process{}, err
@@ -78,8 +83,13 @@ func parseStat(s string) (Process, error) {
 		n[i] = v
 	}
 	return Process{
+		PPID:    int(n[0]),
+		Name:    s[open+1 : end],
 		Command: "[" + s[open+1:end] + "]", // replaced by the full command line when there is one
-		Ticks:   n[0] + n[1],
-		RSS:     n[2] * uint64(os.Getpagesize()),
+		State:   f[0],
+		Ticks:   n[1] + n[2],
+		Threads: int(n[3]),
+		Start:   n[4],
+		RSS:     n[5] * uint64(os.Getpagesize()),
 	}, nil
 }

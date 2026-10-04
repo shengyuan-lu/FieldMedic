@@ -29,5 +29,9 @@ func All() []Check {
 		CPU{Sample: time.Second},
 		Memory{},
 		Disk{Path: "/"},
+		Load{},
+		Swap{},
+		Inodes{Path: "/"},
+		&OOM{Window: 10 * time.Minute},
 	}
 }

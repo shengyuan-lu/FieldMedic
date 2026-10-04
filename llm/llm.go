@@ -1,58 +1,63 @@
-// Package llm asks a model for one repair action given evidence about the machine.
+// Package llm is a client for OpenAI-compatible chat completions with tool calling
+// (Groq by default). It retries rate limits and server errors with backoff.
 package llm
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
-
-	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
 
 const GroqURL = "https://api.groq.com/openai/v1"
 
-type Risk string
+type Role string
 
 const (
-	RiskLow    Risk = "low"
-	RiskMedium Risk = "medium"
-	RiskHigh   Risk = "high"
+	System    Role = "system"
+	User      Role = "user"
+	Assistant Role = "assistant"
+	ToolRole  Role = "tool"
 )
 
-type Action struct {
-	Diagnosis  string  `json:"diagnosis"`
-	CausePath  string  `json:"cause_path"`
-	Command    string  `json:"command"`
-	Confidence float64 `json:"confidence"`
-	Risk       Risk    `json:"risk"`
-	Escalate   bool    `json:"escalate"`
-	Reason     string  `json:"reason"`
+type Message struct {
+	Role       Role       `json:"role"`
+	Content    string     `json:"content"`
+	Reasoning  string     `json:"reasoning,omitempty"` // a reasoning model's thinking; replies only
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
-const prompt = `You are FieldMedic, a repair agent on a Linux host. You may act only on files under /sandbox
-and on processes marked "yours".
-The only commands that will run are "rm PATH" and "truncate -s 0 PATH" with an absolute PATH under /sandbox,
-and "kill PID" (SIGTERM) for a process marked "yours".
-Return one action that fixes the alert. If no safe repair exists with those commands, or the cause is unclear,
-set escalate=true and command="".`
+type ToolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"` // always "function"
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"` // JSON object, as the model wrote it
+	} `json:"function"`
+}
 
-var schema = json.RawMessage(`{
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["diagnosis", "cause_path", "command", "confidence", "risk", "escalate", "reason"],
-  "properties": {
-    "diagnosis":  {"type": "string"},
-    "cause_path": {"type": "string"},
-    "command":    {"type": "string"},
-    "confidence": {"type": "number"},
-    "risk":       {"type": "string", "enum": ["low", "medium", "high"]},
-    "escalate":   {"type": "boolean"},
-    "reason":     {"type": "string"}
-  }
-}`)
+// Tool describes a function the model may call. Parameters is a JSON Schema object.
+type Tool struct {
+	Name        string
+	Description string
+	Parameters  json.RawMessage
+}
+
+func (t Tool) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"type":     "function",
+		"function": map[string]any{"name": t.Name, "description": t.Description, "parameters": t.Parameters},
+	})
+}
 
 // Usage is the tokens one call consumed, as the provider reports them.
 type Usage struct {
@@ -60,50 +65,96 @@ type Usage struct {
 	Output int `json:"completion_tokens"`
 }
 
-type Client struct {
-	URL string
-	Key string
+func (u Usage) Add(v Usage) Usage { return Usage{u.Input + v.Input, u.Output + v.Output} }
+
+// APIError is a reply that wasn't 2xx.
+type APIError struct {
+	Status     int
+	Body       string
+	RetryAfter time.Duration // from the Retry-After header, if any
 }
 
-func (c Client) Propose(ctx context.Context, model, evidence string) (Action, Usage, error) {
-	body, err := json.Marshal(map[string]any{
-		"model":       model,
-		"temperature": 0,
-		"messages": []map[string]string{
-			{"role": "system", "content": prompt},
-			{"role": "user", "content": evidence},
-		},
-		"response_format": map[string]any{
-			"type":        "json_schema",
-			"json_schema": map[string]any{"name": "action", "strict": true, "schema": schema},
-		},
-	})
-	if err != nil {
-		return Action{}, Usage{}, err
+func (e *APIError) Error() string { return fmt.Sprintf("model API: %d: %s", e.Status, e.Body) }
+
+func (e *APIError) retryable() bool {
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500
+}
+
+type Client struct {
+	URL      string
+	Key      string
+	Timeout  time.Duration // per request; 0 means 30s
+	Attempts int           // tries per call, counting the first; 0 means 3
+	Backoff  time.Duration // wait before the first retry, doubling after; 0 means 1s
+}
+
+// Chat sends the conversation and returns the model's reply. With tools, the
+// model must call at least one of them.
+func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []Tool) (Message, Usage, error) {
+	req := map[string]any{"model": model, "temperature": 0, "messages": msgs}
+	if len(tools) > 0 {
+		req["tools"], req["tool_choice"] = tools, "required"
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	body, err := json.Marshal(req)
+	if err != nil {
+		return Message{}, Usage{}, err
+	}
+	attempts, wait := cmp.Or(c.Attempts, 3), cmp.Or(c.Backoff, time.Second)
+	for try := 1; ; try++ {
+		msg, usage, err := c.post(ctx, body)
+		var apiErr *APIError
+		retry := errors.As(err, &apiErr) && apiErr.retryable() || isNetwork(err)
+		if err == nil || !retry || try == attempts || ctx.Err() != nil {
+			return msg, usage, err
+		}
+		d := wait
+		if apiErr != nil && apiErr.RetryAfter > 0 {
+			d = apiErr.RetryAfter
+		}
+		select {
+		case <-ctx.Done():
+			return Message{}, Usage{}, ctx.Err()
+		case <-time.After(d):
+		}
+		wait *= 2
+	}
+}
+
+func (c Client) post(ctx context.Context, body []byte) (Message, Usage, error) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.Timeout, 30*time.Second))
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return Action{}, Usage{}, err
+		return Message{}, Usage{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
-	var out struct {
-		Choices []struct {
-			Message struct{ Content string } `json:"message"`
-		} `json:"choices"`
-		Usage Usage `json:"usage"`
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return Message{}, Usage{}, err
 	}
-	if err := jsonhttp.Do(req, &out); err != nil {
-		return Action{}, Usage{}, err
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return Message{}, Usage{}, &APIError{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg)), RetryAfter: time.Duration(secs) * time.Second}
+	}
+	var out struct {
+		Choices []struct{ Message Message } `json:"choices"`
+		Usage   Usage                       `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return Message{}, Usage{}, fmt.Errorf("model API: malformed reply: %w", err)
 	}
 	if len(out.Choices) == 0 {
-		return Action{}, out.Usage, fmt.Errorf("no reply from %s", model)
+		return Message{}, out.Usage, errors.New("model API: reply has no choices")
 	}
-	var a Action
-	if err := json.Unmarshal([]byte(out.Choices[0].Message.Content), &a); err != nil {
-		return Action{}, out.Usage, fmt.Errorf("malformed reply from %s: %w", model, err)
-	}
-	return a, out.Usage, nil
+	return out.Choices[0].Message, out.Usage, nil
+}
+
+// isNetwork reports a failure to get any reply (refused, reset, timed out),
+// which is worth retrying.
+func isNetwork(err error) bool {
+	var ue *url.Error
+	return errors.As(err, &ue)
 }

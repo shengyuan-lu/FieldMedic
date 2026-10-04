@@ -43,21 +43,13 @@ type Client struct {
 
 func (c Client) List(ctx context.Context) ([]Status, error) {
 	var out []Status
-	return out, c.do(ctx, http.MethodGet, "/faults", &out)
+	return out, jsonhttp.Call(ctx, http.MethodGet, c.BaseURL+"/faults", nil, &out)
 }
 
 func (c Client) Start(ctx context.Context, name string) error {
-	return c.do(ctx, http.MethodPost, "/faults/"+name+"/start", nil)
+	return jsonhttp.Call(ctx, http.MethodPost, c.BaseURL+"/faults/"+name+"/start", nil, nil)
 }
 
 func (c Client) Stop(ctx context.Context, name string) error {
-	return c.do(ctx, http.MethodPost, "/faults/"+name+"/stop", nil)
-}
-
-func (c Client) do(ctx context.Context, method, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, nil)
-	if err != nil {
-		return err
-	}
-	return jsonhttp.Do(req, out)
+	return jsonhttp.Call(ctx, http.MethodPost, c.BaseURL+"/faults/"+name+"/stop", nil, nil)
 }

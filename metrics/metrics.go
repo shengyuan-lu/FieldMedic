@@ -7,6 +7,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/shengyuan-lu/fieldmedic/events"
 )
 
 type Metrics struct {
@@ -38,19 +40,19 @@ func New() *Metrics {
 
 // Record counts an event, adds up model tokens, and exports each numeric field of a check result.
 // A nil *Metrics ignores all calls.
-func (m *Metrics) Record(kind string, data map[string]any) {
+func (m *Metrics) Record(kind events.Kind, data map[string]any) {
 	if m == nil {
 		return
 	}
-	m.events.WithLabelValues(kind).Inc()
-	if model, ok := data["model"].(string); ok {
-		in, _ := data["input_tokens"].(int)
-		out, _ := data["output_tokens"].(int)
+	m.events.WithLabelValues(string(kind)).Inc()
+	if model, ok := data[events.KeyModel].(string); ok {
+		in, _ := data[events.KeyInputTokens].(int)
+		out, _ := data[events.KeyOutputTokens].(int)
 		m.tokens.WithLabelValues(model, "input").Add(float64(in))
 		m.tokens.WithLabelValues(model, "output").Add(float64(out))
 	}
-	check, _ := data["check"].(string)
-	if kind != "observe" || check == "" {
+	check, _ := data[events.KeyCheck].(string)
+	if kind != events.Observe || check == "" {
 		return
 	}
 	for k, v := range data {

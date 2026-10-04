@@ -3,20 +3,26 @@ package cli
 import (
 	"context"
 	"flag"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/checks"
+	"github.com/shengyuan-lu/fieldmedic/containers"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/harness"
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/metrics"
+	"github.com/shengyuan-lu/fieldmedic/notify"
 	"github.com/shengyuan-lu/fieldmedic/repair"
+	"github.com/shengyuan-lu/fieldmedic/safety"
+	"github.com/shengyuan-lu/fieldmedic/store"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -27,20 +33,19 @@ func runAgent(ctx context.Context, args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	var audit io.ReadWriter // nil: no audit log (local development)
-	if path := os.Getenv("FIELDMEDIC_AUDIT_LOG"); path != "" {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o644)
+	db, err := openStore(log)
+	if err != nil {
+		return err
+	}
+	history := events.NewLog(1000, nil) // no history without a store (local development)
+	if db != nil {
+		defer db.Close()
+		recent, err := db.Recent(1000)
 		if err != nil {
 			return err
 		}
-		defer f.Close()
-		audit = f
-	}
-	history := events.NewLog(1000, audit)
-	if audit != nil {
-		if err := history.Load(audit); err != nil {
-			log.Warn("audit log replay stopped early", "err", err)
-		}
+		history = events.NewLog(1000, db)
+		history.Seed(recent)
 	}
 	a := &agent.Agent{
 		Version:      Version,
@@ -52,19 +57,13 @@ func runAgent(ctx context.Context, args []string) error {
 		Metrics:      metrics.New(),
 		Log:          log,
 	}
+	var docker *containers.Client // nil: containers aren't watched
+	if url := os.Getenv("FIELDMEDIC_DOCKER_URL"); url != "" {
+		docker = &containers.Client{URL: url}
+		a.Checks = append(a.Checks, checks.Containers{List: docker.List})
+	}
 	if key := os.Getenv("GROQ_API_KEY"); key != "" && a.Sandbox != "" {
-		model := env("FIELDMEDIC_MODEL", "openai/gpt-oss-20b") // supports strict JSON on Groq
-		groq := llm.Client{URL: llm.GroqURL, Key: key}
-		a.Doctor = &repair.Doctor{
-			Sandbox: a.Sandbox,
-			Model:   model,
-			Sustain: 3,
-			Record:  a.Record,
-			Opened:  repair.LastIncident(history.Since(0)),
-			Propose: func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error) {
-				return groq.Propose(ctx, model, evidence)
-			},
-		}
+		a.Doctor = newDoctor(a, key, history, docker)
 	}
 	if *once {
 		a.Tick(ctx)
@@ -72,7 +71,94 @@ func runAgent(ctx context.Context, args []string) error {
 	}
 	go a.Run(ctx)
 	injector := faults.Client{BaseURL: env("FIELDMEDIC_INJECTOR_URL", "http://localhost:8081")}
-	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector), log)
+	var hist web.History
+	if db != nil {
+		hist = db
+	}
+	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector, hist), log)
+}
+
+// defaultModel supports tool calling on Groq.
+const defaultModel = "openai/gpt-oss-20b"
+
+// Investigation limits: enough steps to look at processes, files and logs, and a
+// token cap so a confused model can't run up a bill.
+const (
+	maxSteps  = 12
+	maxTokens = 60_000
+)
+
+func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Client) *repair.Doctor {
+	model := env("FIELDMEDIC_MODEL", defaultModel)
+	groq := llm.Client{URL: llm.GroqURL, Key: key}
+	machine := host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox}
+	tools := harness.Tools(machine, os.Getpid())
+	policy := safety.Policy{Sandbox: a.Sandbox}
+	if docker != nil {
+		tools = append(tools, harness.ContainerTools(docker)...)
+		policy.Containers = docker
+	}
+	d := &repair.Doctor{
+		Policy:  policy,
+		Model:   model,
+		Sustain: 3,
+		Record:  a.Record,
+		Opened:  repair.LastIncident(history.Since(0)),
+		Investigate: func(ctx context.Context, briefing string, record harness.RecordFunc) (harness.Decision, error) {
+			return harness.Run(ctx, harness.Config{
+				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
+					return groq.Chat(ctx, model, msgs, tools)
+				},
+				Tools:     tools,
+				Gate:      func(cmd string) error { _, err := policy.Check(cmd); return err },
+				Restart:   docker != nil,
+				Record:    record,
+				MaxSteps:  maxSteps,
+				MaxTokens: maxTokens,
+			}, briefing)
+		},
+	}
+	if url := os.Getenv("FIELDMEDIC_ALERT_WEBHOOK"); url != "" {
+		hook := notify.Webhook{URL: url, Dashboard: os.Getenv("FIELDMEDIC_DASHBOARD_URL")}
+		d.Notify = func(e repair.Escalation) {
+			data := map[string]any{events.KeyIncident: e.Incident}
+			if err := hook.Send(context.Background(), e); err != nil {
+				data["err"] = err.Error()
+				a.Record(events.Error, "Operator notification failed: "+err.Error(), data)
+				return
+			}
+			a.Record(events.Notify, "Operator notified", data)
+		}
+	}
+	return d
+}
+
+// retention is how long decisions stay in the store.
+const retention = 90 * 24 * time.Hour
+
+// openStore opens the database named by FIELDMEDIC_DB, if any. On first use it
+// imports events.jsonl from the same directory, the audit log before the store.
+func openStore(log *slog.Logger) (*store.Store, error) {
+	path := os.Getenv("FIELDMEDIC_DB")
+	if path == "" {
+		return nil, nil
+	}
+	db, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if f, err := os.Open(filepath.Join(filepath.Dir(path), "events.jsonl")); err == nil {
+		if n, err := db.Import(f); err == nil {
+			log.Info("imported the old audit log", "events", n)
+		}
+		f.Close()
+	}
+	if n, err := db.Prune(time.Now().Add(-retention)); err != nil {
+		log.Warn("pruning the store failed", "err", err)
+	} else if n > 0 {
+		log.Info("pruned old events", "events", n)
+	}
+	return db, nil
 }
 
 func runInjector(ctx context.Context, _ []string) error {

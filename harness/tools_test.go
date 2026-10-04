@@ -1,0 +1,204 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/containers"
+	"github.com/shengyuan-lu/fieldmedic/host"
+	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+)
+
+func machine() *host.Snapshot {
+	return &host.Snapshot{
+		Procs: []host.Process{
+			{PID: 1, PPID: 0, User: "root", Name: "systemd", Command: "/usr/lib/systemd/systemd", State: "S", CPUPct: 0.1, RSSBytes: 10 << 20},
+			{PID: 800, PPID: 1, User: "root", Name: "sshd", Command: "sshd: /usr/sbin/sshd -D", State: "S", CPUPct: 50, RSSBytes: 5 << 20},
+			{PID: 900, PPID: 1, User: "root", Name: "dnf", Command: "/usr/bin/dnf makecache", State: "R", CPUPct: 95, RSSBytes: 300 << 20, AgeSeconds: 40},
+			{PID: 901, PPID: 900, UID: 1000, Name: "rpm", Command: "rpm -q", State: "S", CPUPct: 2, RSSBytes: 900 << 20},
+			{PID: 950, PPID: 1, User: "fieldmedic", Name: "fieldmedic", Command: "/fieldmedic agent", State: "S", CPUPct: 1, RSSBytes: 20 << 20},
+		},
+		Disks:        []host.Filesystem{{Path: "/", Device: "/dev/vda1", Type: "xfs", UsedBytes: 90, AvailBytes: 10, Inodes: 100, InodesFree: 75}},
+		Mem:          sysinfo.Memory{TotalBytes: 2 << 30, AvailableBytes: 1 << 30, SwapTotalBytes: 1 << 30, SwapFreeBytes: 1 << 29},
+		LoadAvg:      sysinfo.Load{Load1: 3, Load5: 2, Load15: 1, CPUs: 2},
+		OOMKillCount: 4,
+		Files: []host.File{
+			{Path: "/var/log/big.log", Size: 5 << 30, Modified: time.Now().Add(-2 * time.Hour)},
+			{Path: "/var/log/small.log", Size: 10},
+		},
+		Logs: map[string][]string{"/var/log/dnf.log": {"one", "two", "three"}},
+	}
+}
+
+func run(t *testing.T, name, args string) string {
+	t.Helper()
+	for _, tl := range Tools(machine(), 950) {
+		if tl.Name != name {
+			continue
+		}
+		var s map[string]any
+		if err := json.Unmarshal(tl.Params, &s); err != nil || s["type"] != "object" {
+			t.Fatalf("%s: bad schema %s: %v", name, tl.Params, err)
+		}
+		out, err := tl.Run(context.Background(), json.RawMessage(args))
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		return out
+	}
+	t.Fatalf("no tool %s", name)
+	return ""
+}
+
+func lines(s string) []string { return strings.Split(strings.TrimRight(s, "\n"), "\n") }
+
+func TestListProcesses(t *testing.T) {
+	got := lines(run(t, "list_processes", `{"sort_by":"cpu","limit":3}`))
+	if len(got) != 3 || !strings.Contains(got[0], "PID 900") || !strings.Contains(got[1], "PID 800") {
+		t.Fatalf("cpu order:\n%s", strings.Join(got, "\n"))
+	}
+	if !strings.Contains(got[0], "may stop") || !strings.Contains(got[0], "dnf makecache") || !strings.Contains(got[0], "age    40s") {
+		t.Errorf("dnf row: %s", got[0])
+	}
+	if !strings.Contains(got[1], "protected") {
+		t.Errorf("sshd not marked protected: %s", got[1])
+	}
+	mem := lines(run(t, "list_processes", `{"sort_by":"memory"}`))
+	if len(mem) != 5 || !strings.Contains(mem[0], "PID 901") || !strings.Contains(mem[0], "uid 1000") {
+		t.Fatalf("memory order:\n%s", strings.Join(mem, "\n"))
+	}
+	for _, l := range mem {
+		if strings.HasPrefix(l, "  PID 950") && !strings.Contains(l, "FieldMedic itself") {
+			t.Errorf("self not marked: %s", l)
+		}
+		if strings.HasPrefix(l, "  PID 1 ") && !strings.Contains(l, "protected") {
+			t.Errorf("init not protected: %s", l)
+		}
+	}
+}
+
+func TestProcessDetails(t *testing.T) {
+	out := run(t, "process_details", `{"pid":900}`)
+	parents := out[strings.Index(out, "Parents"):strings.Index(out, "Children")]
+	if !strings.Contains(parents, "  PID 1 ") || strings.Contains(parents, "  PID 900") {
+		t.Errorf("parents:\n%s", parents)
+	}
+	if !strings.Contains(out, "Children (1)") || !strings.Contains(out, "PID 901") {
+		t.Errorf("children:\n%s", out)
+	}
+	if got := run(t, "process_details", `{"pid":12345}`); got != "error: no process 12345" {
+		t.Errorf("missing pid: %s", got)
+	}
+	if got := run(t, "process_details", `{"pid":"x"}`); !strings.HasPrefix(got, "error: invalid arguments") {
+		t.Errorf("bad args: %s", got)
+	}
+}
+
+func TestMachineSummaries(t *testing.T) {
+	for _, tc := range []struct{ tool, want string }{
+		{"filesystems", "90.0% used, 10 B free, inodes 25.0% used (/dev/vda1)"},
+		{"memory", "RAM 2.0 GiB total, 1.0 GiB available (50.0% used)\nSwap 1.0 GiB total, 50.0% used\nOOM kills since boot: 4"},
+		{"load", "load 3.00 2.00 1.00 on 2 cores (150% of capacity over 1 min)"},
+	} {
+		if got := run(t, tc.tool, `{}`); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: got %q, want it to contain %q", tc.tool, got, tc.want)
+		}
+	}
+}
+
+func TestLargestFilesAndTail(t *testing.T) {
+	got := lines(run(t, "largest_files", `{"dir":"/var/log"}`))
+	if len(got) != 2 || !strings.Contains(got[0], "5.0 GiB") || !strings.Contains(got[0], "modified 2h ago") || !strings.Contains(got[0], `"/var/log/big.log"`) {
+		t.Fatalf("got %q", got)
+	}
+	if got := run(t, "largest_files", `{"dir":"/srv"}`); got != "(no files)\n" {
+		t.Errorf("empty dir: %q", got)
+	}
+	if got := run(t, "tail_file", `{"path":"/var/log/dnf.log","lines":2}`); got != "two\nthree\n" {
+		t.Errorf("tail: %q", got)
+	}
+	if got := run(t, "tail_file", `{"path":"/nope"}`); !strings.HasPrefix(got, "error:") {
+		t.Errorf("missing file: %q", got)
+	}
+}
+
+func TestClamp(t *testing.T) {
+	for _, tc := range [][4]int{{0, 10, 30, 10}, {-5, 10, 30, 10}, {5, 10, 30, 5}, {99, 10, 30, 30}} {
+		if got := clamp(tc[0], tc[1], tc[2]); got != tc[3] {
+			t.Errorf("clamp(%d, %d, %d) = %d, want %d", tc[0], tc[1], tc[2], got, tc[3])
+		}
+	}
+}
+
+func TestHumanUnits(t *testing.T) {
+	for n, want := range map[int64]string{0: "0 B", 512: "512 B", 2048: "2.0 KiB", 3 << 30: "3.0 GiB"} {
+		if got := humanBytes(n); got != want {
+			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+	for secs, want := range map[float64]string{5: "5s", 90: "1m", 7200: "2h", 3 * 86400: "3d"} {
+		if got := humanAge(secs); got != want {
+			t.Errorf("humanAge(%v) = %q, want %q", secs, got, want)
+		}
+	}
+}
+
+type fakeContainers struct{ list []containers.Container }
+
+func (f fakeContainers) List(context.Context) ([]containers.Container, error) { return f.list, nil }
+
+func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, error) {
+	if name != "web" {
+		return nil, errors.New("no such container: " + name)
+	}
+	return []string{"start", strings.Repeat("x", 500), fmt.Sprintf("asked for %d", n)}, nil
+}
+
+func runContainerTool(t *testing.T, name, args string) string {
+	t.Helper()
+	c := fakeContainers{list: []containers.Container{
+		{Name: "web", Image: "nginx:1", State: "running", Health: "unhealthy", Restarts: 2, Started: time.Now().Add(-3 * time.Hour)},
+		{Name: "db", Image: "postgres:17", State: "running", Health: "healthy"},
+	}}
+	for _, tl := range ContainerTools(c) {
+		if tl.Name == name {
+			out, err := tl.Run(context.Background(), json.RawMessage(args))
+			if err != nil {
+				return "error: " + err.Error()
+			}
+			return out
+		}
+	}
+	t.Fatalf("no tool %s", name)
+	return ""
+}
+
+func TestListContainers(t *testing.T) {
+	got := lines(runContainerTool(t, "list_containers", `{}`))
+	if len(got) != 2 {
+		t.Fatalf("got %q", got)
+	}
+	for _, want := range []string{"web", "health unhealthy", "restarts 2", "up 3h", "image nginx:1"} {
+		if !strings.Contains(got[0], want) {
+			t.Errorf("web row %q lacks %q", got[0], want)
+		}
+	}
+	if !strings.Contains(got[0], " unhealthy ") || !strings.Contains(got[1], " ok ") {
+		t.Errorf("problem column: %q", got)
+	}
+}
+
+func TestContainerLogs(t *testing.T) {
+	got := lines(runContainerTool(t, "container_logs", `{"name":"web"}`))
+	if len(got) != 3 || got[0] != "start" || len(got[1]) > 310 || got[2] != "asked for 50" {
+		t.Fatalf("got %q", got)
+	}
+	if got := runContainerTool(t, "container_logs", `{"name":"nope","lines":5}`); !strings.HasPrefix(got, "error: no such container") {
+		t.Fatalf("got %q", got)
+	}
+}
