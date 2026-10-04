@@ -9,7 +9,7 @@ import (
 
 type Memory struct{}
 
-func (Memory) Name() Name { return NameMemory }
+func (Memory) Name() string { return NameMemory }
 
 func (Memory) Run(context.Context) (Result, error) {
 	m, err := sysinfo.ReadMemory()

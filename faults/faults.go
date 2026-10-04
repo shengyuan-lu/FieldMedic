@@ -8,17 +8,8 @@ import (
 	"sync"
 )
 
-// Name identifies a fault in the API, the CLI, and the dashboard.
-type Name string
-
-const (
-	NameCPU    Name = "cpu"
-	NameMemory Name = "memory"
-	NameDisk   Name = "disk"
-)
-
 type Fault interface {
-	Name() Name
+	Name() string
 	Description() string
 	Start() error
 	Stop() error
@@ -41,7 +32,7 @@ type Repairable interface {
 var ErrUnknown = errors.New("unknown fault")
 
 type Status struct {
-	Name        Name   `json:"name"`
+	Name        string `json:"name"`
 	Description string `json:"description"`
 	Active      bool   `json:"active"`
 }
@@ -50,11 +41,11 @@ type Status struct {
 type Injector struct {
 	mu     sync.Mutex
 	faults []Fault
-	active map[Name]bool
+	active map[string]bool
 }
 
 func NewInjector(faults ...Fault) *Injector {
-	return &Injector{faults: faults, active: map[Name]bool{}}
+	return &Injector{faults: faults, active: map[string]bool{}}
 }
 
 func (in *Injector) List() []Status {
@@ -67,11 +58,11 @@ func (in *Injector) List() []Status {
 	return out
 }
 
-func (in *Injector) Start(name Name) error {
+func (in *Injector) Start(name string) error {
 	return in.set(name, true)
 }
 
-func (in *Injector) Stop(name Name) error {
+func (in *Injector) Stop(name string) error {
 	return in.set(name, false)
 }
 
@@ -96,7 +87,7 @@ func (in *Injector) isActive(f Fault) bool {
 	return in.active[f.Name()]
 }
 
-func (in *Injector) set(name Name, on bool) error {
+func (in *Injector) set(name string, on bool) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	for _, s := range in.faults {

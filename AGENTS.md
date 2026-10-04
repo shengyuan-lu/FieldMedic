@@ -28,6 +28,7 @@ Tests sit next to the code (`foo_test.go`).
 
 - Work on a personal branch; `main` is protected and auto-deploys after CI, so merge via PR.
 - Before starting work: `git fetch origin`; if `main` moved, `git rebase origin/main` (and `git push --force-with-lease` if already pushed). `make ship` rebases automatically.
+- The goal is a codebase that's easy to understand and maintain: plain, idiomatic Go over clever patterns; named constants instead of repeating string literals. It is a school project, so pick the simplest thing that works.
 - Keep code and docs minimal: no speculative abstractions, no dead code, comments only where the why isn't obvious, no unrequested docs.
 - Everything the agent does becomes an event, so the dashboard shows it.
 - The agent may only modify files under `/var/lib/fieldmedic/sandbox`, and every proposed command must pass the safety check first.

@@ -13,7 +13,7 @@ import (
 
 type fakeCheck struct{ err error }
 
-func (fakeCheck) Name() checks.Name { return "fake" }
+func (fakeCheck) Name() string { return "fake" }
 
 func (f fakeCheck) Run(context.Context) (checks.Result, error) {
 	return checks.Result{Summary: "fine", Data: map[string]any{"x": 1}}, f.err
@@ -46,7 +46,7 @@ func TestRunStopsOnCancel(t *testing.T) {
 
 type pctCheck float64
 
-func (pctCheck) Name() checks.Name { return checks.NameDisk }
+func (pctCheck) Name() string { return checks.NameDisk }
 
 func (p pctCheck) Run(context.Context) (checks.Result, error) {
 	return checks.Result{Data: map[string]any{"used_pct": float64(p)}}, nil

@@ -10,7 +10,7 @@ type CPUBurn struct {
 	stop *atomic.Bool
 }
 
-func (*CPUBurn) Name() Name          { return NameCPU }
+func (*CPUBurn) Name() string        { return "cpu" }
 func (*CPUBurn) Description() string { return "Spin every CPU core at 100%" }
 
 func (c *CPUBurn) Start() error {

@@ -18,7 +18,7 @@ import (
 
 type fakeFault struct{}
 
-func (fakeFault) Name() faults.Name   { return "fake" }
+func (fakeFault) Name() string        { return "fake" }
 func (fakeFault) Description() string { return "test fault" }
 func (fakeFault) Start() error        { return nil }
 func (fakeFault) Stop() error         { return nil }

@@ -59,7 +59,7 @@ func (d *Doctor) Step(ctx context.Context, r checks.Result) {
 		inc = &incident{id: d.opened, start: time.Now()}
 		d.cur = inc
 		d.record(events.Detect, fmt.Sprintf("Disk %.1f%% used, over the %.0f%% limit", used, limit),
-			map[string]any{"check": string(checks.NameDisk), checks.UsedPct: used, "max": limit})
+			map[string]any{"check": checks.NameDisk, checks.UsedPct: used, "max": limit})
 	}
 	if inc.gaveUp {
 		return
