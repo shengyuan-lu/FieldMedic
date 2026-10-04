@@ -10,33 +10,40 @@ const HISTORY_PAGE = 20;
 const CSRF = { "X-FieldMedic": "1" };
 
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: "Swap", inodes: "Inodes", oom: "OOM kills", containers: "Containers" }; // also the display order
-const KIND_LABELS = { tool: "Tool call", notify: "Notified", operator: "Operator" };
-const STATUS_LABELS = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Resolved externally" };
+const NOTES = { containers: "healthy", oom: "last 10 min" };
+const KIND_LABELS = {
+  start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
+  detect: "Incident opened", tool: "Tool call", propose: "Decision", allow: "Approved", reject: "Blocked", execute: "Ran command",
+  verify: "Fixed", escalate: "Needs a person", resolve: "Cleared", notify: "Operator paged", operator: "Operator",
+};
+const STATUS_LABELS = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Cleared on its own" };
 
 const state = {
   last: 0,
   limits: null,
   health: null,
-  readings: {}, // check -> {value, unit, history}
+  readings: {}, // check -> {value, max, pct, data, summary, history}
   events: [],
   incidents: newIncidents(),
   failures: 0,
   lastOk: null,
+  nextPoll: 0,
   showAll: false,
   dirty: true,
   earlier: [], // incidents from the store, older than the live ones
   earlierDone: false,
-  loaded: new Map(), // incident id -> folded incident from the store, null while loading, "missing"
+  loaded: new Map(), // incident id -> folded incident from the store, null while loading, or "missing"
   loadRev: 0,
   allTime: null,
 };
 
 const label = (name) => NAMES[name] || name;
-const kindLabel = (k) => KIND_LABELS[k] || k.charAt(0).toUpperCase() + k.slice(1);
+const kindLabel = (k) => KIND_LABELS[k] || k;
+const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
 const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
 const fmtDate = (t) => new Date(t).toLocaleString([], { hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const order = (a, b) => idx(a) - idx(b);
 const idx = (n) => { const i = Object.keys(NAMES).indexOf(n); return i < 0 ? 99 : i; };
+const order = (a, b) => idx(a) - idx(b);
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -45,10 +52,27 @@ function el(tag, cls, text) {
   return n;
 }
 
-function link(href, text, cls) {
+function link(href, text, cls = "btn") {
   const a = el("a", cls, text);
   a.href = href;
   return a;
+}
+
+// codeBlock shows JSON pretty-printed, and anything else as is.
+function codeBlock(text, cls = "") {
+  let shown = text;
+  try {
+    const v = JSON.parse(text);
+    if (v && typeof v === "object") shown = JSON.stringify(v, null, 2);
+  } catch { /* not JSON */ }
+  return el("pre", cls, shown);
+}
+
+// splitError separates a readable message from a JSON blob an API error may carry:
+// 'model API 400 (code): message' stays text; '...: {"error":...}' moves to a code block.
+function splitError(msg) {
+  const at = msg.indexOf("{");
+  return at < 0 ? { text: msg, json: "" } : { text: msg.slice(0, at).replace(/[:\s]+$/, ""), json: msg.slice(at) };
 }
 
 // getJSON fails on a timeout or an unexpected status, so a hung agent can't stall
@@ -67,7 +91,7 @@ async function getJSON(path, opts = {}, accept = []) {
 
 const post = (path) => getJSON(path, { method: "POST", headers: CSRF });
 
-// The metric a check's tile shows: its first threshold's, which is what alerts.
+// The metric a check shows: its first threshold's, which is what alerts.
 function metricOf(check) {
   const t = state.limits?.[check]?.[0];
   return t ? { key: t.Metric, max: t.Max, pct: t.Metric === "used_pct" } : { key: "used_pct", max: undefined, pct: true };
@@ -87,7 +111,7 @@ function ingest(e) {
     const v = e.data[m.key];
     if (typeof v === "number") {
       const r = (state.readings[check] ??= { history: [] });
-      Object.assign(r, { value: v, max: m.max, pct: m.pct, summary: e.summary });
+      Object.assign(r, { value: v, max: m.max, pct: m.pct, data: e.data, summary: e.summary });
       r.history.push(v);
       if (r.history.length > 60) r.history.shift();
     }
@@ -139,9 +163,9 @@ async function poll() {
   render();
 }
 
-// ---- Rendering. Each part renders on its own so one failure can't blank the page,
-// and only when its key changes, so the page doesn't churn (or collapse an opened
-// output) every second.
+// ---- Rendering. Each part renders on its own, so one failure can't blank the
+// page, and only when its key changes, so the page doesn't churn (or collapse an
+// opened output) every second.
 
 const rendered = {};
 function render() {
@@ -154,7 +178,7 @@ function render() {
   if (page === "overview") parts.push([renderVitals, state.last], [renderLatest, inc.rev], [renderScore, inc.rev]);
   if (page === "incidents") parts.push([renderIncidentList, `${inc.rev}/${state.earlier.length}/${state.earlierDone}`]);
   if (page === "incident") parts.push([renderIncidentPage, `${id}/${inc.byId.get(id)?.rev}/${state.loadRev}`]);
-  if (page === "activity") parts.push([renderFeed, `${state.showAll}/${state.showAll ? state.last : lastDecision}`]);
+  if (page === "log") parts.push([renderFeed, `${state.showAll}/${state.showAll ? state.last : lastDecision}`]);
   for (const [f, key] of parts) {
     if (key !== undefined && rendered[f.name] === `${page}:${key}`) continue;
     rendered[f.name] = `${page}:${key}`;
@@ -166,13 +190,20 @@ function render() {
   }
 }
 
+// keepOpen re-renders root without collapsing outputs the reader opened.
+function keepOpen(root, build) {
+  const open = new Set([...root.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+  build();
+  for (const d of root.querySelectorAll("details")) if (open.has(d.dataset.key)) d.open = true;
+}
+
 function renderHeader() {
   const h = state.health;
   const down = state.failures > 0;
-  $("health").textContent = down ? "Unreachable" : h?.status === "ok" ? "Healthy" : "Unhealthy";
+  $("health").textContent = down ? "Unreachable" : h?.status === "ok" ? "Healthy" : h ? "Unhealthy" : "…";
   $("health").className = !down && h?.status === "ok" ? "good" : "bad";
   $("health").title = (h?.problems || []).join("\n");
-  $("model").textContent = h ? h.model || "Off (no GROQ_API_KEY)" : "…";
+  $("model").textContent = h ? h.model || "Off: no GROQ_API_KEY" : "…";
   $("version").textContent = h?.version || "…";
 }
 
@@ -185,98 +216,89 @@ function renderNav() {
   const open = state.incidents.list.filter(active).length;
   $("open-count").hidden = open === 0;
   $("open-count").textContent = open;
+  $("open-count").title = `${open} open incident${open === 1 ? "" : "s"}`;
 }
 
 function renderBanner() {
-  let cls = "ok", title = "Healthy", detail = "All vitals are within their limits.", href = "";
+  let cls = "ok", title = "All systems healthy", detail = "Every check is within its limit.", href = "";
   const inc = state.incidents.list.at(-1);
   const hot = Object.keys(state.readings).filter(isHot).sort(order);
   if (state.failures > 0) {
     cls = "bad";
-    title = "Disconnected from the agent";
+    title = "Can't reach the agent";
     const wait = Math.max(0, Math.round((state.nextPoll - Date.now()) / 1000));
-    detail = `Retrying in ${wait}s.` + (state.lastOk ? ` Last update ${fmtTime(state.lastOk)}; what you see may be stale.` : "");
+    detail = `Retrying in ${wait}s.` + (state.lastOk ? ` Last update at ${fmtTime(state.lastOk)}, so this page may be out of date.` : "");
   } else if (inc?.status === Status.OPEN) {
     cls = "busy";
-    title = `Incident ${inc.id}: FieldMedic is on it`;
-    const a = inc.pending.steps.at(-1);
-    detail = a ? `Investigating; last step: ${a.tool}` : inc.attempts.at(-1)?.decision?.summary || inc.detail;
+    title = `Incident ${inc.id}: investigating ${label(inc.check)}`;
+    const step = inc.pending.steps.at(-1);
+    detail = step ? `Last step: ${step.tool}.` : inc.alert;
     href = "#incident-" + inc.id;
-  } else if (inc?.status === Status.ESCALATED && isHot(inc.check)) {
+  } else if (inc && active(inc)) {
     cls = "bad";
-    title = `Incident ${inc.id} needs an operator`;
-    detail = inc.escalation?.diagnosis || inc.escalation?.reason || "";
+    title = `Incident ${inc.id} needs a person`;
+    detail = inc.escalation?.diagnosis || "FieldMedic couldn't fix it on its own.";
     href = "#incident-" + inc.id;
   } else if (hot.length) {
     cls = "bad";
-    title = "Alert: " + hot.map((n) => `${label(n)} ${fmtValue(state.readings[n])}`).join(", ");
-    detail = "FieldMedic opens an incident if this persists for a few seconds.";
+    title = hot.map((n) => `${label(n)} at ${fmtValue(state.readings[n])}`).join(", ") + ", over the limit";
+    detail = "FieldMedic opens an incident if this lasts a few more seconds.";
   } else if (inc?.status === Status.REPAIRED && Date.now() - new Date(inc.end) < 120000) {
-    title = `Recovered in ${inc.seconds?.toFixed(1)}s`;
-    detail = inc.detail;
+    title = `Incident ${inc.id} fixed in ${inc.seconds?.toFixed(1)}s`;
+    detail = capitalize(inc.attempts.at(-1)?.decision?.summary || "");
     href = "#incident-" + inc.id;
   }
   $("banner").className = "banner " + cls;
   $("banner-title").textContent = title;
-  $("banner-detail").replaceChildren(detail, href ? link(href, " See the investigation →", "more") : "");
+  $("banner-detail").replaceChildren(detail);
+  if (href) $("banner-detail").append(" ", link(href, "View incident"));
 }
 
-const fmtValue = (r) => (r.pct ? r.value.toFixed(1) + "%" : String(Math.round(r.value)));
+// fmtValue shows a reading in its metric's terms: a percentage, healthy of total,
+// or a count.
+function fmtValue(r) {
+  if (r.pct) return r.value.toFixed(1) + "%";
+  if (r.data?.total !== undefined) return `${r.data.total - r.value}/${r.data.total}`;
+  return String(Math.round(r.value));
+}
 
 function renderVitals() {
-  $("vitals").replaceChildren(...Object.keys(state.readings).sort(order).map((name) => {
+  const names = Object.keys(state.readings).sort(order);
+  if (!names.length) return $("vitals").replaceChildren(el("p", "muted small", "Waiting for the first readings…"));
+  $("vitals").replaceChildren(...names.map((name) => {
     const r = state.readings[name];
-    const t = el("div", "vital" + (isHot(name) ? " hot" : ""));
-    t.title = r.summary || "";
-    t.append(el("span", "label", label(name)), el("b", "", fmtValue(r)));
+    const row = el("div", "vital" + (isHot(name) ? " hot" : ""));
+    row.title = r.summary || "";
+    let middle;
     if (r.pct) {
-      const bar = el("div", "bar");
+      middle = el("div", "bar");
       const fill = el("i");
       fill.style.width = Math.min(r.value, 100) + "%";
-      bar.append(fill);
+      middle.append(fill);
       if (r.max !== undefined && r.max <= 100) {
         const mark = el("u");
         mark.style.left = r.max + "%";
-        mark.title = `alert at ${r.max}%`;
-        bar.append(mark);
+        mark.title = `Alerts at ${r.max}%`;
+        middle.append(mark);
       }
-      t.append(bar);
     } else {
-      t.append(el("span", "muted small", r.max !== undefined ? `alert at ${r.max}` : ""));
+      middle = el("span", "note", NOTES[name] || "");
     }
-    t.append(sparkline(r));
-    return t;
+    row.append(el("span", "name", label(name)), middle, el("span", "value", fmtValue(r)));
+    return row;
   }));
-}
-
-function sparkline(r) {
-  const top = r.pct ? 100 : Math.max(1, ...r.history, r.max || 0);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 60 100");
-  svg.setAttribute("preserveAspectRatio", "none");
-  const line = document.createElementNS(svg.namespaceURI, "polyline");
-  line.setAttribute("points", r.history.map((v, i) => `${i + 60 - r.history.length},${100 - (Math.min(v, top) / top) * 100}`).join(" "));
-  svg.append(line);
-  return svg;
 }
 
 function renderLatest() {
   const inc = state.incidents.list.at(-1);
-  $("latest").replaceChildren(inc ? summaryCard(inc) : el("p", "muted", "No incidents in the last hour. All systems operating normally."));
-}
-
-function summaryCard(inc) {
-  const card = el("article", "incident " + inc.status);
-  const head = el("div", "row");
-  head.append(el("h3", "", `Incident ${inc.id} · ${label(inc.check)} · ${fmtTime(inc.start)}`), statusChip(inc.status));
-  card.append(head, stepBar(inc), el("p", "detail", headline(inc)), link("#incident-" + inc.id, "Open the investigation →", "more"));
-  return card;
-}
-
-function headline(inc) {
-  const d = inc.attempts.at(-1)?.decision;
-  if (inc.status === Status.ESCALATED) return inc.escalation?.diagnosis || inc.escalation?.reason || inc.detail;
-  return d?.summary && d.summary !== "No decision" ? `${d.summary}${d.command ? " → " + d.command : ""}` : inc.detail;
+  const root = $("latest");
+  if (!inc) {
+    const card = el("div", "card");
+    card.append(el("h2", "", "Latest Incident"),
+      el("div", "empty", "No incidents in the last hour. Start a failure under Simulate a Failure to watch the agent work."));
+    return root.replaceChildren(card);
+  }
+  keepOpen(root, () => root.replaceChildren(incidentView(inc, true)));
 }
 
 const statusChip = (s) => el("span", "chip " + s, STATUS_LABELS[s] || s);
@@ -305,15 +327,21 @@ function renderScore() {
   $("score").replaceChildren(...tiles([
     ["Incidents", s.incidents],
     ["Repaired", s.repaired],
-    ["Escalated", s.escalated],
+    ["Needed a person", s.escalated],
     ["Unsafe commands blocked", s.rejected],
-    ["Median time to repair", s.median === null ? "–" : s.median.toFixed(1) + "s"],
-    ["Model calls", s.calls],
-    ["Tokens used", s.tokens.toLocaleString()],
+    ["Median repair time", s.median === null ? "–" : s.median.toFixed(1) + "s"],
+    ["Tokens", s.tokens.toLocaleString()],
   ]));
 }
 
-// ---- Incidents list: live incidents, then earlier ones from the store on demand.
+// ---- Incidents: live ones, then earlier ones from the store on request.
+
+function headline(inc) {
+  if (inc.escalation?.diagnosis) return inc.escalation.diagnosis;
+  const a = inc.attempts.at(-1);
+  if (a?.error) return "The investigation failed";
+  return capitalize(a?.decision?.summary) || inc.alert;
+}
 
 function renderIncidentList() {
   const live = [...state.incidents.list].reverse().map((i) => ({
@@ -325,26 +353,26 @@ function renderIncidentList() {
   $("incident-rows").replaceChildren(...rows.map((i) => {
     const tr = el("tr", "click");
     tr.onclick = () => (location.hash = "#incident-" + i.id);
-    tr.append(el("td", "", i.id), el("td", "time", fmtDate(i.start)), el("td", "", label(i.check)));
-    const st = el("td");
-    st.append(statusChip(i.status));
-    tr.append(st, el("td", "", i.diagnosis || "–"), el("td", "", i.attempts),
-      el("td", "", i.seconds != null ? i.seconds.toFixed(1) + "s" : "–"), el("td", "", (i.tokens || 0).toLocaleString()));
+    const status = el("td");
+    status.append(statusChip(i.status));
+    const diagnosis = el("td", "clip", capitalize(i.diagnosis) || "–");
+    diagnosis.title = i.diagnosis || "";
+    tr.append(el("td", "", i.id), el("td", "time", fmtDate(i.start)), el("td", "", label(i.check)), status, diagnosis,
+      el("td", "num", i.attempts), el("td", "num", i.seconds != null ? i.seconds.toFixed(1) + "s" : "–"),
+      el("td", "num", (i.tokens || 0).toLocaleString()));
     return tr;
   }));
   if (!rows.length) $("incident-rows").append(emptyRow(8, "No incidents yet."));
-  $("more").hidden = state.earlierDone || !historyOn();
+  $("more").hidden = state.earlierDone || state.allTime === "off";
 }
 
-const emptyRow = (cols, text) => {
+function emptyRow(cols, text) {
   const tr = el("tr");
-  const td = el("td", "muted", text);
+  const td = el("td", "muted text", text);
   td.colSpan = cols;
   tr.append(td);
   return tr;
-};
-
-const historyOn = () => state.health && state.allTime !== "off";
+}
 
 async function loadEarlier() {
   try {
@@ -360,7 +388,7 @@ async function loadEarlier() {
   render();
 }
 
-// ---- One incident: the full investigation.
+// ---- One incident: how the agent handled it, step by step.
 
 async function incidentFor(id) {
   const live = state.incidents.byId.get(id);
@@ -384,164 +412,216 @@ async function renderIncidentPage() {
   const { id } = route();
   const root = $("incident");
   const inc = await incidentFor(id);
-  if (inc === null) return root.replaceChildren(el("p", "muted", "Loading…"));
-  if (inc === "missing") return root.replaceChildren(el("p", "muted", `Incident ${id} isn't in the last hour or the history.`));
-
-  const open = new Set([...root.querySelectorAll("details[open]")].map((d) => d.dataset.key));
-  const head = el("div", "row");
-  head.append(el("h2", "", `Incident ${inc.id} · ${label(inc.check)}`), statusChip(inc.status));
-  const when = el("p", "muted", `Started ${fmtDate(inc.start)} · last activity ${fmtTime(inc.end)}` +
-    (inc.seconds != null ? ` · repaired in ${inc.seconds.toFixed(1)}s` : ""));
-  const alert = el("div", "alert-box");
-  alert.append(el("span", "label", "Alert"), el("p", "", inc.alert));
-  root.replaceChildren(link("#incidents", "← All incidents", "more"), head, when, stepBar(inc), alert);
-
-  inc.attempts.forEach((a, i) => root.append(attemptCard(a, i + 1, inc)));
-  if (inc.pending.steps.length || inc.pending.rejected.length) root.append(attemptCard(inc.pending, inc.attempts.length + 1, inc, true));
-  if (inc.escalation) root.append(escalationPanel(inc));
-  if (inc.resolved) root.append(el("p", "muted", inc.resolved));
-  for (const d of root.querySelectorAll("details")) if (open.has(d.dataset.key)) d.open = true;
+  const back = link("#incidents", "← All incidents", "btn back");
+  if (inc === null) return root.replaceChildren(back, el("p", "muted", "Loading…"));
+  if (inc === "missing") return root.replaceChildren(back, el("div", "empty", `Incident ${id} isn't in the last hour or in the history.`));
+  keepOpen(root, () => root.replaceChildren(back, incidentView(inc, false)));
 }
 
-function attemptCard(a, n, inc, live = false) {
-  const card = el("article", "attempt-card");
-  const head = el("div", "row");
-  head.append(el("h3", "", `Attempt ${n}`), live ? el("span", "chip open", "Investigating…") : outcomeChip(a));
-  card.append(head);
+// incidentView tells the whole story of an incident: what fired, how the agent
+// investigated, what it decided and why, and how it ended. On the overview it
+// is a card with a link to the incident page.
+function incidentView(inc, onOverview) {
+  const view = el("div", onOverview ? "card" : "");
+  const head = el("div", "incident-head");
+  head.append(el("h2", "", `${onOverview ? "Latest Incident: " : ""}Incident ${inc.id} · ${label(inc.check)}`), statusChip(inc.status));
+  view.append(head, el("p", "muted small", `Opened ${fmtDate(inc.start)} · last update ${fmtTime(inc.end)}`));
+  view.append(stepBar(inc));
+  const alert = el("div", "alert-box");
+  alert.append(el("span", "label", "What triggered it"), el("p", "", inc.alert));
+  view.append(alert);
 
-  const tl = el("ol", "timeline");
-  a.steps.forEach((s, i) => tl.append(stepItem(s, i + 1, `${n}.${i}`)));
-  a.rejected.forEach((r) => tl.append(rejectItem(r)));
-  if (a.steps.length || a.rejected.length) card.append(el("span", "label", "Troubleshooting steps"), tl);
-  else if (!live) card.append(el("p", "muted", "The model decided without calling any tools."));
-
-  if (a.decision) card.append(decisionBox(a));
-  if (a.ran) card.append(el("p", "good", "✓ Ran " + (a.decision?.command || "")));
-  if (a.runError) card.append(el("p", "bad", "✕ " + a.runError));
-  if (a.outcome === Outcome.FIXED) card.append(verdict(true, "It worked: " + a.verify));
-  if (a.outcome === Outcome.PERSISTED) {
-    card.append(verdict(false, "It didn't fix the problem: the alert was still over its limit at the next reading" +
-      (n < inc.attempts.length ? ", so FieldMedic investigated again." : ".")));
+  inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
+  if (inc.pending.steps.length || inc.pending.rejected.length) view.append(attemptView(inc.pending, inc.attempts.length + 1, inc, true));
+  if (!inc.attempts.length && !inc.pending.steps.length && inc.status === Status.OPEN) {
+    view.append(el("p", "muted small", "The agent is starting its investigation…"));
   }
-  return card;
+  if (inc.escalation) view.append(escalationView(inc));
+  if (inc.resolved) view.append(closedNote(inc));
+  if (onOverview) {
+    const foot = el("div", "card-foot");
+    foot.append(link("#incident-" + inc.id, "Open incident page"));
+    view.append(foot);
+  }
+  return view;
+}
+
+function closedNote(inc) {
+  const p = el("p", "verdict small muted");
+  p.textContent = inc.status === Status.RESOLVED || inc.escalation
+    ? "Closed: " + inc.resolved + "."
+    : inc.resolved;
+  return p;
+}
+
+function attemptView(a, n, inc, live = false) {
+  const box = el("div", "attempt-card");
+  const head = el("div", "row");
+  head.append(el("h3", "", `Attempt ${n}`), live ? el("span", "chip open", "Investigating") : outcomeChip(a));
+  box.append(head);
+
+  if (a.steps.length || a.rejected.length) {
+    box.append(el("span", "label", "How the agent investigated"));
+    const tl = el("ol", "timeline");
+    a.steps.forEach((s, i) => tl.append(stepView(s, i + 1, `${inc.id}.${n}.${i}`)));
+    a.rejected.forEach((r) => tl.append(rejectView(r)));
+    box.append(tl);
+  } else if (!live && !a.error) {
+    box.append(el("p", "muted small", "No tool calls recorded. This incident is from before the agent had investigation tools."));
+  }
+
+  if (a.error) box.append(failureView(a));
+  else if (a.decision) box.append(decisionView(a));
+  if (a.ran) box.append(el("p", "good small", "✓ Ran " + (a.decision?.command || "")));
+  if (a.runError) box.append(el("p", "bad small", "✕ " + a.runError));
+  if (a.outcome === Outcome.FIXED) box.append(verdict(true, a.verify));
+  if (a.outcome === Outcome.PERSISTED) {
+    box.append(verdict(false, "That didn't fix it: the check was still over its limit at the next reading" +
+      (n < inc.attempts.length ? ", so the agent investigated again." : ".")));
+  }
+  return box;
 }
 
 function outcomeChip(a) {
   if (a.error) return el("span", "chip escalated", "Failed");
-  if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Fixed it");
-  if (a.outcome === Outcome.PERSISTED) return el("span", "chip escalated", "Didn't help");
-  if (a.decision && !a.decision.command) return el("span", "chip", "Escalated");
-  if (a.ran) return el("span", "chip open", "Verifying…");
+  if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Fixed");
+  if (a.outcome === Outcome.PERSISTED) return el("span", "chip escalated", "Didn't fix it");
+  if (a.decision && !a.decision.command) return el("span", "chip", "Asked for a person");
+  if (a.ran) return el("span", "chip open", "Checking the result");
   return el("span", "chip", "Decided");
 }
 
-function stepItem(s, n, key) {
+function stepView(s, n, key) {
   const li = el("li", s.error ? "step error" : "step");
-  const top = el("div", "row");
-  const call = el("span");
-  call.append(el("b", "", `${n}. ${s.tool}`), " ", el("code", "inline", s.args && s.args !== "{}" ? s.args : "()"));
-  top.append(call, el("span", "muted small", (s.ms !== undefined ? `${s.ms} ms · ` : "") + fmtTime(s.time)));
-  li.append(top);
+  const head = el("div", "step-head");
+  head.append(el("b", "", `${n}. ${s.tool}`), el("span", "muted small", (s.ms !== undefined ? `${s.ms} ms · ` : "") + fmtTime(s.time)));
+  li.append(head);
+  if (s.args && s.args !== "{}") li.append(codeBlock(s.args, "args"));
+  if (s.prefetched) li.append(el("p", "auto", "Collected automatically before the model's first turn, so the model starts with it."));
   if (s.thinking) li.append(thought(s.thinking));
   const out = el("details");
   out.dataset.key = key;
   out.open = !!s.error;
-  out.append(el("summary", "", s.error ? "Error" : "Output"), el("pre", "", s.output || "(empty)"));
+  out.append(el("summary", "", s.error ? "Error" : "Result"), el("pre", "", s.output || "(nothing)"));
   li.append(out);
   return li;
 }
 
-function rejectItem(r) {
+function rejectView(r) {
   const li = el("li", "step rejected");
-  const p = el("p", "bad");
-  p.append("✕ Proposed ", el("code", "inline", r.command || ""), " – blocked by the safety check: " + r.reason);
-  li.append(p);
+  li.append(el("b", "bad", "Blocked by the safety check"));
+  li.append(codeBlock(r.command || "", "args"));
+  li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why and kept going."));
   if (r.thinking) li.append(thought(r.thinking));
-  li.append(el("p", "muted small", "The model was told why and kept investigating."));
   return li;
 }
 
-const thought = (text) => {
+function thought(text) {
   const q = el("blockquote", "thinking");
-  q.append(el("span", "label", "Model's reasoning"), el("p", "", text));
+  q.append(el("span", "label", "Reasoning"), el("p", "", text));
   return q;
-};
+}
 
-function decisionBox(a) {
+// failureView is a failed investigation: the model never decided.
+function failureView(a) {
+  const box = el("div", "failure");
+  const { text, json } = splitError(a.error.replace(/^Investigation failed: /, ""));
+  box.append(el("b", "bad small", "The investigation failed before the agent decided"), el("p", "small", text));
+  if (json) {
+    const d = el("details");
+    d.append(el("summary", "", "Raw error"), codeBlock(json));
+    box.append(d);
+  }
+  return box;
+}
+
+function decisionView(a) {
   const d = a.decision;
   const box = el("div", "decision");
-  box.append(el("span", "label", d.command ? "Decision: repair" : a.error ? "No decision" : "Decision: escalate"));
-  box.append(el("p", "diagnosis", d.summary));
-  if (a.error) box.append(el("p", "bad", a.error));
+  box.append(el("span", "label", d.command ? "Decision: run a fix" : "Decision: ask a person"));
+  box.append(el("p", "diagnosis", capitalize(d.summary)));
   if (d.command) box.append(el("code", "", d.command));
-  if (d.cause) box.append(el("p", "", "Cause: " + d.cause));
-  if (d.reason) box.append(el("p", "", (d.command ? "Why this should fix it: " : "Why not act: ") + d.reason));
+  if (d.cause) box.append(el("p", "small", "Cause: " + d.cause));
+  if (d.reason) box.append(el("p", "small", (d.command ? "Why this fixes it: " : "Why it didn't act: ") + d.reason));
   if (d.thinking) box.append(thought(d.thinking));
   const chips = el("div", "chips");
   for (const t of [
-    d.confidence !== undefined && `Confidence ${Math.round(d.confidence * 100)}%`,
-    d.risk && `${kindLabel(d.risk)} risk`,
+    d.confidence !== undefined && `${Math.round(d.confidence * 100)}% confident`,
+    d.risk && `${capitalize(d.risk)} risk`,
     d.model,
-    d.steps && `${d.steps} model calls`,
+    d.steps && `${d.steps} model call${d.steps === 1 ? "" : "s"}`,
     `${(d.tokens || 0).toLocaleString()} tokens`,
-    d.latency_ms !== undefined && `${(d.latency_ms / 1000).toFixed(1)} s`,
+    d.latency_ms !== undefined && `${(d.latency_ms / 1000).toFixed(1)}s`,
   ].filter(Boolean)) chips.append(el("span", "chip", t));
   box.append(chips);
   return box;
 }
 
-const verdict = (ok, text) => el("p", "verdict " + (ok ? "good" : "bad"), (ok ? "✓ " : "✕ ") + text);
+const verdict = (ok, text) => el("p", "verdict small " + (ok ? "good" : "bad"), (ok ? "✓ " : "✕ ") + text);
 
-function escalationPanel(inc) {
+function escalationView(inc) {
   const e = inc.escalation;
-  const box = el("article", "escalation");
-  box.append(el("h3", "", "Handed to an operator"), el("p", "", e.reason));
-  if (e.diagnosis) box.append(el("p", "", "Diagnosis: " + e.diagnosis));
+  const box = el("div", "escalation");
+  box.append(active(inc)
+    ? el("h3", "", "Needs a person")
+    : el("h3", "", "Escalated to a person"),
+  el("p", "small", active(inc)
+    ? "FieldMedic stopped here. It won't act on this incident again unless someone presses Try again."
+    : "FieldMedic stopped here; the problem later cleared."));
+  const failed = inc.attempts.at(-1)?.error;
+  const { text, json } = splitError(e.reason);
+  box.append(el("p", "small", failed ? `Why: the investigation failed (see Attempt ${inc.attempts.length}).` : "Why: " + text));
+  if (json && !failed) {
+    const d = el("details");
+    d.append(el("summary", "", "Raw error"), codeBlock(json));
+    box.append(d);
+  }
+  if (e.diagnosis) box.append(el("p", "small", "Diagnosis: " + e.diagnosis));
   if (e.nextSteps.length) {
-    box.append(el("span", "label", "Suggested next steps (not run)"));
-    const ol = el("ol", "next-steps");
+    box.append(el("span", "label", "Suggested next steps (FieldMedic won't run these)"));
+    const ol = el("ol", "small");
     e.nextSteps.forEach((s) => ol.append(el("li", "", s)));
     box.append(ol);
   }
-  box.append(el("p", "muted small", inc.notified ? `Operator notified at ${fmtTime(inc.notified.time)}.` : "No notification sent (no webhook configured)."));
-  inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}`)));
+  box.append(el("p", "muted small", inc.notified ? `Operator paged at ${fmtTime(inc.notified.time)}.` : "No one was paged. Set FIELDMEDIC_ALERT_WEBHOOK to page someone."));
+  inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
 
-  const actions = el("div", "row actions");
-  const msg = el("span", "muted small");
-  const button = (text, action, primary) => {
-    const b = el("button", primary ? "primary" : "", text);
-    b.onclick = async () => {
-      b.disabled = true;
-      try {
-        await post(`api/incidents/${inc.id}/${action}`);
-        msg.textContent = action === "retry" ? "FieldMedic will investigate again at the next reading." : "Acknowledged.";
-        poll();
-      } catch (err) {
-        msg.textContent = String(err.message || err);
-        msg.className = "bad small";
-      } finally {
-        b.disabled = false;
-      }
+  if (active(inc)) {
+    const actions = el("div", "row actions");
+    const msg = el("span", "muted small");
+    const button = (text, action, primary) => {
+      const b = el("button", primary ? "primary" : "", text);
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await post(`api/incidents/${inc.id}/${action}`);
+          msg.textContent = action === "retry" ? "The agent will investigate again at the next reading." : "Acknowledged.";
+          poll();
+        } catch (err) {
+          msg.textContent = String(err.message || err);
+          msg.className = "bad small";
+        } finally {
+          b.disabled = false;
+        }
+      };
+      return b;
     };
-    return b;
-  };
-  const acked = inc.operator.some((o) => o.action === "ack");
-  if (!acked) actions.append(button("Acknowledge", "ack", false));
-  if (active(inc) && inc.status === Status.ESCALATED) actions.append(button("Retry", "retry", true));
-  actions.append(msg);
-  box.append(actions);
+    if (!inc.operator.some((o) => o.action === "ack")) actions.append(button("Acknowledge", "ack", false));
+    actions.append(button("Try again", "retry", true), msg);
+    box.append(actions);
+  }
   return box;
 }
 
-// ---- Activity feed.
+// ---- Event log.
 
-function message(e) {
-  const td = el("td");
+function details(e) {
+  const td = el("td", "text");
   const cmd = e.data?.command;
   const at = cmd ? e.summary.indexOf(cmd) : -1;
   if (at < 0) td.textContent = e.summary;
   else td.append(e.summary.slice(0, at), el("code", "inline", cmd), e.summary.slice(at + cmd.length));
-  if (e.data?.incident !== undefined) td.append(" ", link("#incident-" + e.data.incident, `#${e.data.incident}`, "more small"));
+  if (e.data?.incident !== undefined) td.append(" ", link("#incident-" + e.data.incident, `Incident ${e.data.incident}`, "more small"));
   return td;
 }
 
@@ -552,13 +632,13 @@ function renderFeed() {
   }
   $("feed").replaceChildren(...shown.map((e) => {
     const tr = el("tr");
-    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, kindLabel(e.kind)), message(e));
+    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, kindLabel(e.kind)), details(e));
     return tr;
   }));
-  if (!shown.length) $("feed").append(emptyRow(3, "Nothing yet."));
+  if (!shown.length) $("feed").append(emptyRow(3, "Nothing in the last hour."));
 }
 
-// ---- History: all-time stats from the store.
+// ---- History: all-time numbers from the store.
 
 async function renderHistory() {
   try {
@@ -567,36 +647,36 @@ async function renderHistory() {
     state.allTime = "off";
   }
   if (state.allTime === "off") {
-    $("all-time").replaceChildren(el("p", "muted", "History is off: the agent runs without a database (FIELDMEDIC_DB)."));
+    $("all-time").replaceChildren(el("p", "muted", "History is off because the agent runs without a database (FIELDMEDIC_DB)."));
     return;
   }
   const s = state.allTime;
   $("all-time").replaceChildren(...tiles([
     ["Incidents", s.incidents],
     ["Repaired", s.repaired],
-    ["Escalated", s.escalated],
-    ["Resolved on their own", s.resolved],
+    ["Needed a person", s.escalated],
+    ["Cleared on their own", s.resolved],
     ["Open", s.open],
     ["Unsafe commands blocked", s.rejected],
-    ["Median time to repair", s.median_seconds != null ? s.median_seconds.toFixed(1) + "s" : "–"],
+    ["Median repair time", s.median_seconds != null ? s.median_seconds.toFixed(1) + "s" : "–"],
     ["Model calls", s.model_calls],
-    ["Tokens used", s.tokens.toLocaleString()],
+    ["Tokens", s.tokens.toLocaleString()],
   ]));
 }
 
-// ---- Faults.
+// ---- Simulate a failure.
 
 async function loadFaults() {
   let list;
   try {
     list = await getJSON("api/faults");
   } catch {
-    $("faults").replaceChildren(el("span", "muted", "Injector unreachable"));
+    $("faults").replaceChildren(el("span", "muted small", "Fault injector unreachable"));
     return;
   }
   $("faults").replaceChildren(...list.sort((a, b) => order(a.name, b.name)).map((f) => {
     const div = el("div", "fault" + (f.active ? " active" : ""));
-    const btn = el("button", f.active ? "" : "primary", f.active ? "Recover" : "Inject");
+    const btn = el("button", f.active ? "" : "primary", f.active ? "Stop" : "Start");
     btn.onclick = async () => {
       btn.disabled = true;
       try {
@@ -607,18 +687,19 @@ async function loadFaults() {
       await loadFaults();
       poll();
     };
-    div.append(el("b", "", label(f.name)), el("span", "", f.description), btn);
+    div.append(el("b", "", label(f.name) + (f.active ? " (running)" : "")), el("span", "", f.description), btn);
     return div;
   }));
 }
 
-// ---- Routing: #overview, #incidents, #incident-7, #activity, #history.
+// ---- Routing: #overview, #incidents, #incident-7, #log, #history.
 
 function route() {
   const h = location.hash.slice(1) || "overview";
   const m = h.match(/^incident-(\d+)$/);
   if (m) return { page: "incident", id: Number(m[1]) };
-  return { page: ["overview", "incidents", "activity", "history"].includes(h) ? h : "overview" };
+  if (h === "activity") return { page: "log" }; // old links
+  return { page: ["overview", "incidents", "log", "history"].includes(h) ? h : "overview" };
 }
 
 function show() {

@@ -74,10 +74,24 @@ type APIError struct {
 	RetryAfter time.Duration // from the Retry-After header, if any
 }
 
-func (e *APIError) Error() string { return fmt.Sprintf("model API: %d: %s", e.Status, e.Body) }
+// Error reads the provider's message out of its JSON error body when there is one.
+func (e *APIError) Error() string {
+	var body struct {
+		Error struct{ Message, Code string }
+	}
+	if json.Unmarshal([]byte(e.Body), &body) == nil && body.Error.Message != "" {
+		return fmt.Sprintf("model API %d (%s): %s", e.Status, body.Error.Code, body.Error.Message)
+	}
+	return fmt.Sprintf("model API %d: %s", e.Status, e.Body)
+}
+
+// parseFailed is Groq's error for a reply the model garbled (a malformed tool
+// call, say). The same request usually succeeds on a second try.
+const parseFailed = "output_parse_failed"
 
 func (e *APIError) retryable() bool {
-	return e.Status == http.StatusTooManyRequests || e.Status >= 500
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500 ||
+		e.Status == http.StatusBadRequest && strings.Contains(e.Body, parseFailed)
 }
 
 type Client struct {

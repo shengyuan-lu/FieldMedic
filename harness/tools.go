@@ -43,7 +43,7 @@ func Tools(m host.Machine, self int) []Tool {
 					key = func(p host.Process) float64 { return float64(p.RSSBytes) }
 				}
 				slices.SortFunc(ps, func(x, y host.Process) int { return cmp.Compare(key(y), key(x)) })
-				return processTable(ps[:min(clamp(a.Limit, 10, 30), len(ps))], self), nil
+				return processTable(ps[:min(clamp(a.Limit, 8, 30), len(ps))], self), nil
 			}),
 		},
 		{
@@ -127,7 +127,7 @@ func Tools(m host.Machine, self int) []Tool {
 				if err != nil {
 					return "", err
 				}
-				return fmt.Sprintf("load %.2f %.2f %.2f on %d cores (%.0f%% of capacity over 1 min)\n",
+				return fmt.Sprintf("load %.2f %.2f %.2f (1/5/15 min) on %d CPU(s); %.0f%% of capacity over 1 min\n",
 					l.Load1, l.Load5, l.Load15, l.CPUs, l.PerCPUPct()), nil
 			}),
 		},
@@ -164,7 +164,7 @@ func Tools(m host.Machine, self int) []Tool {
 				Path  string `json:"path"`
 				Lines int    `json:"lines"`
 			}) (string, error) {
-				lines, err := m.Tail(a.Path, clamp(a.Lines, 40, 200))
+				lines, err := m.Tail(a.Path, clamp(a.Lines, 30, 200))
 				if err != nil {
 					return "", err
 				}
@@ -176,20 +176,22 @@ func Tools(m host.Machine, self int) []Tool {
 
 func processTable(ps []host.Process, self int) string {
 	if len(ps) == 0 {
-		return "  (none)\n"
+		return "(none)\n"
 	}
 	var b strings.Builder
 	for _, p := range ps {
-		stop := "may stop"
+		stop := "may-stop"
 		switch {
 		case p.PID == self:
-			stop = "FieldMedic itself"
+			stop = "fieldmedic-itself"
 		case p.PID == 1 || safety.Protected(p.Name):
 			stop = "protected"
 		}
-		user := cmp.Or(p.User, fmt.Sprintf("uid %d", p.UID))
-		fmt.Fprintf(&b, "  PID %-7d PPID %-7d %-10s %s CPU %5.1f%%  RSS %9s  age %6s  threads %-4d %-17s %q\n",
-			p.PID, p.PPID, user, p.State, p.CPUPct, humanBytes(int64(p.RSSBytes)), humanAge(p.AgeSeconds), p.Threads, stop, trim(p.Command, 100))
+		user := cmp.Or(p.User, fmt.Sprintf("uid%d", p.UID))
+		// key=value without padding: every token the model reads costs on each later call.
+		fmt.Fprintf(&b, "pid=%d ppid=%d user=%s state=%s cpu=%.1f%% rss=%s age=%s threads=%d %s cmd=%q\n",
+			p.PID, p.PPID, user, p.State, p.CPUPct, strings.ReplaceAll(humanBytes(int64(p.RSSBytes)), " ", ""),
+			humanAge(p.AgeSeconds), p.Threads, stop, trim(p.Command, 100))
 	}
 	return b.String()
 }

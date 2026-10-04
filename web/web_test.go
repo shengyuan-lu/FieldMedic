@@ -133,7 +133,7 @@ func TestOperatorRetry(t *testing.T) {
 	a.Doctor = &repair.Doctor{
 		Policy: safety.Policy{Sandbox: t.TempDir()},
 		Record: a.Record,
-		Investigate: func(context.Context, string, harness.RecordFunc) (harness.Decision, error) {
+		Investigate: func(context.Context, string, string, harness.RecordFunc) (harness.Decision, error) {
 			return harness.Decision{Escalate: true, Reason: "unclear"}, nil
 		},
 	}

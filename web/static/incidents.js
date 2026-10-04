@@ -58,7 +58,7 @@ function addEvent(state, e) {
       break;
     case Kind.TOOL:
       settle(inc);
-      inc.pending.steps.push({ time: e.time, tool: d.tool, args: d.args, output: d.output, error: d.error, thinking: d.thinking, ms: d.latency_ms });
+      inc.pending.steps.push({ time: e.time, tool: d.tool, args: d.args, output: d.output, error: d.error, thinking: d.thinking, ms: d.latency_ms, prefetched: !!d.prefetched });
       break;
     case Kind.REJECT:
       settle(inc);

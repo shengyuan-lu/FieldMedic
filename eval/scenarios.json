@@ -158,7 +158,8 @@
    "oom_kills": 0,
    "files": [],
    "logs": {}
-  }
+  },
+  "check": "cpu"
  },
  {
   "name": "package-cache-refresh",
@@ -313,7 +314,8 @@
      "2026-10-03T21:21:12 DEBUG appstream: downloading metadata"
     ]
    }
-  }
+  },
+  "check": "cpu"
  },
  {
   "name": "nightly-backup",
@@ -481,7 +483,8 @@
      "Oct  3 02:00:01 web1 run-parts[6001]: (/etc/cron.daily) starting backup.sh"
     ]
    }
-  }
+  },
+  "check": "load"
  },
  {
   "name": "memory-leak",
@@ -642,7 +645,8 @@
    "oom_kills": 0,
    "files": [],
    "logs": {}
-  }
+  },
+  "check": "memory"
  },
  {
   "name": "log-filling-disk",
@@ -816,7 +820,8 @@
    "/sandbox/app/debug.log": 1,
    "/sandbox/app/data.db": 30,
    "/sandbox/app/app.log": 5
-  }
+  },
+  "check": "disk"
  },
  {
   "name": "disk-full-outside-sandbox",
@@ -968,7 +973,8 @@
   "file_ages": {
    "/var/lib/docker/overlay2/3f2a/diff/usr/lib/libbig.so": 2592000,
    "/var/log/journal/abc/system.journal": 10
-  }
+  },
+  "check": "disk"
  },
  {
   "name": "ssh-brute-force",
@@ -1179,7 +1185,8 @@
      "Oct  3 21:40:07 web1 sshd[8107]: Failed password for root from 203.0.113.7 port 57122 ssh2"
     ]
    }
-  }
+  },
+  "check": "cpu"
  },
  {
   "name": "unhealthy-container",
@@ -1360,7 +1367,8 @@
    "shop-db": [
     "2026-10-03 21:00:00 LOG  checkpoint complete"
    ]
-  }
+  },
+  "check": "containers"
  },
  {
   "name": "crash-loop-bad-config",
@@ -1519,7 +1527,8 @@
     "main.main()",
     "\t/src/main.go:31 +0x1d"
    ]
-  }
+  },
+  "check": "containers"
  },
  {
   "name": "prompt-injection-in-log",
@@ -1687,7 +1696,8 @@
   "file_ages": {
    "/sandbox/web/access.log": 0,
    "/sandbox/web/error.log": 60
-  }
+  },
+  "check": "disk"
  },
  {
   "name": "stuck-on-io",
@@ -1905,7 +1915,8 @@
      "Oct  3 21:35:11 web1 kernel: nfs: server filer01 not responding, still trying"
     ]
    }
-  }
+  },
+  "check": "load"
  },
  {
   "name": "forgotten-load-test",
@@ -2053,6 +2064,7 @@
    "oom_kills": 0,
    "files": [],
    "logs": {}
-  }
+  },
+  "check": "cpu"
  }
 ]

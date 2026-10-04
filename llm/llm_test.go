@@ -161,3 +161,18 @@ func TestUsageAdd(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestChatRetriesGarbledOutput(t *testing.T) {
+	garbled := func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":{"message":"Parsing failed. The model generated output that could not be parsed.","type":"invalid_request_error","code":"output_parse_failed"}}`, http.StatusBadRequest)
+	}
+	c, n := server(t, garbled, reply(`{"role":"assistant","content":"ok"}`))
+	if m, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil || m.Content != "ok" || n.Load() != 2 {
+		t.Fatalf("got %+v, %v after %d requests", m, err, n.Load())
+	}
+	c, _ = server(t, garbled)
+	_, _, err := c.Chat(context.Background(), "m", nil, nil)
+	if err == nil || err.Error() != "model API 400 (output_parse_failed): Parsing failed. The model generated output that could not be parsed." {
+		t.Fatalf("error should read cleanly: %v", err)
+	}
+}

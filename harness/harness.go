@@ -21,7 +21,7 @@ const (
 	proposeTool  = "propose_repair"
 	escalateTool = "escalate"
 
-	maxOutput   = 4000 // characters of a tool result the model sees
+	maxOutput   = 3000 // characters of a tool result the model sees
 	maxEventOut = 600  // characters of it kept in the event
 	toolTimeout = 15 * time.Second
 )
@@ -41,11 +41,32 @@ type RecordFunc func(kind events.Kind, summary string, data map[string]any)
 type Config struct {
 	Chat      ChatFunc
 	Tools     []Tool
+	First     *Call                      // collected before the first model call; optional
 	Gate      func(command string) error // the safety check
 	Restart   bool                       // docker restart is allowed
 	Record    RecordFunc
 	MaxSteps  int // model calls
 	MaxTokens int // input + output across the loop
+}
+
+// Call is one tool call by name, with its arguments as JSON.
+type Call struct{ Tool, Args string }
+
+// FirstCall is the step an investigation of check almost always starts with.
+// Running it before the first model call saves a round trip, which on every later
+// call means one less turn of history to resend.
+func FirstCall(check string) *Call {
+	switch check {
+	case "cpu", "load":
+		return &Call{"list_processes", `{"sort_by":"cpu"}`}
+	case "memory", "swap", "oom":
+		return &Call{"list_processes", `{"sort_by":"memory"}`}
+	case "disk", "inodes":
+		return &Call{"filesystems", `{}`}
+	case "containers":
+		return &Call{"list_containers", `{}`}
+	}
+	return nil
 }
 
 // Decision is how an investigation ended. Command is empty when it escalated.
@@ -73,6 +94,12 @@ func Run(ctx context.Context, cfg Config, briefing string) (Decision, error) {
 	for _, t := range cfg.Tools {
 		tools[t.Name] = t
 		defs = append(defs, llm.Tool{Name: t.Name, Description: t.Description, Parameters: t.Params})
+	}
+	if c := cfg.First; c != nil {
+		if t, ok := tools[c.Tool]; ok {
+			out := runAndRecord(ctx, cfg, t, json.RawMessage(c.Args), "", true)
+			briefing += fmt.Sprintf("\nAlready collected, %s %s:\n%s", c.Tool, c.Args, trim(out, maxOutput))
+		}
 	}
 	msgs := []llm.Message{{Role: llm.System, Content: prompt(cfg.Restart)}, {Role: llm.User, Content: briefing}}
 	var usage llm.Usage
@@ -129,16 +156,26 @@ func handle(ctx context.Context, cfg Config, tools map[string]Tool, call llm.Too
 	if !ok {
 		return "error: no tool named " + name, false, d
 	}
+	return runAndRecord(ctx, cfg, t, args, thinking, false), false, d
+}
+
+// runAndRecord runs one investigation tool and records it. Errors become the result, so
+// the model sees them and can adapt. prefetched marks the step FieldMedic took itself
+// before the first model call.
+func runAndRecord(ctx context.Context, cfg Config, t Tool, args json.RawMessage, thinking string, prefetched bool) string {
 	start := time.Now()
 	out, err := runTool(ctx, t, args)
-	data := map[string]any{"tool": name, "args": string(args), "latency_ms": time.Since(start).Milliseconds(), "thinking": thinking}
+	data := map[string]any{"tool": t.Name, "args": string(args), "latency_ms": time.Since(start).Milliseconds(), "thinking": thinking}
+	if prefetched {
+		data["prefetched"] = true
+	}
 	if err != nil {
 		out = "error: " + err.Error()
 		data["error"] = err.Error()
 	}
 	data["output"] = trim(out, maxEventOut)
-	cfg.Record(events.Tool, "Called "+name+" "+string(args), data)
-	return out, false, d
+	cfg.Record(events.Tool, "Called "+t.Name+" "+string(args), data)
+	return out
 }
 
 // runTool gives a tool its own deadline and turns a panic into an error, so one
@@ -195,7 +232,7 @@ func prompt(restart bool) string {
 	return strings.Replace(systemPrompt, "{commands}", cmds, 1)
 }
 
-const basicCommands = `  kill PID                  SIGTERM to a process not marked "protected" or "FieldMedic itself"
+const basicCommands = `  kill PID                  SIGTERM to a process marked "may-stop"
   rm PATH                   delete a file under /sandbox
   truncate -s 0 PATH        empty a file under /sandbox`
 

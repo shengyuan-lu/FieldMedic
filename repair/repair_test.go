@@ -36,7 +36,7 @@ func newFixture(t *testing.T, decisions ...harness.Decision) *fixture {
 	f.d = &Doctor{
 		Policy: safety.Policy{Sandbox: sb},
 		Model:  "m",
-		Investigate: func(_ context.Context, brief string, record harness.RecordFunc) (harness.Decision, error) {
+		Investigate: func(_ context.Context, _, brief string, record harness.RecordFunc) (harness.Decision, error) {
 			f.mu.Lock()
 			f.briefings = append(f.briefings, brief)
 			f.mu.Unlock()
@@ -164,7 +164,7 @@ func TestInvestigationErrorEscalates(t *testing.T) {
 func TestRecoveryCancelsInvestigation(t *testing.T) {
 	started, canceled := make(chan struct{}), make(chan struct{})
 	f := newFixture(t)
-	f.d.Investigate = func(ctx context.Context, _ string, record harness.RecordFunc) (harness.Decision, error) {
+	f.d.Investigate = func(ctx context.Context, _, _ string, record harness.RecordFunc) (harness.Decision, error) {
 		close(started)
 		<-ctx.Done()
 		close(canceled)
@@ -245,5 +245,13 @@ func TestOperatorRetry(t *testing.T) {
 	}
 	if err := f.d.Retry(1); !errors.Is(err, ErrNotEscalated) {
 		t.Fatalf("retry while being handled: %v", err)
+	}
+}
+
+func TestLowerFirst(t *testing.T) {
+	for in, want := range map[string]string{"Disk / 40.0% used": "disk / 40.0% used", "CPU 4.0% busy": "CPU 4.0% busy", "OOM": "OOM", "": "", "x": "x"} {
+		if got := lowerFirst(in); got != want {
+			t.Errorf("lowerFirst(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

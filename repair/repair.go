@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
@@ -22,8 +23,8 @@ const (
 	investigateTimeout = 2 * time.Minute
 )
 
-// InvestigateFunc runs one investigation. record tags events with the incident.
-type InvestigateFunc func(ctx context.Context, briefing string, record harness.RecordFunc) (harness.Decision, error)
+// InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
+type InvestigateFunc func(ctx context.Context, check, briefing string, record harness.RecordFunc) (harness.Decision, error)
 
 type Doctor struct {
 	Policy      safety.Policy
@@ -130,9 +131,9 @@ func (d *Doctor) close(r checks.Result) {
 	if inc.ran != "" {
 		secs := time.Since(inc.start).Round(100 * time.Millisecond).Seconds()
 		data["seconds"] = secs
-		d.record(inc, events.Verify, fmt.Sprintf("%s, repaired in %.1fs", r.Summary, secs), data)
+		d.record(inc, events.Verify, fmt.Sprintf("Fixed in %.1fs: now %s", secs, lowerFirst(r.Summary)), data)
 	} else {
-		d.record(inc, events.Resolve, r.Summary+", resolved without automated repair", data)
+		d.record(inc, events.Resolve, "Back under the limit without a fix: now "+lowerFirst(r.Summary), data)
 	}
 	d.cur = nil
 }
@@ -141,7 +142,7 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 	defer d.wg.Done()
 	defer cancel()
 	start := time.Now()
-	dec, err := d.Investigate(ctx, brief, func(kind events.Kind, summary string, data map[string]any) {
+	dec, err := d.Investigate(ctx, inc.check, brief, func(kind events.Kind, summary string, data map[string]any) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.cur == inc {
@@ -202,6 +203,15 @@ func briefing(check string, r checks.Result, limit checks.Threshold, history []s
 		b.WriteString("Earlier, " + h + ".\n")
 	}
 	return b.String()
+}
+
+// lowerFirst lets a check summary ("Disk / 40.0% used") continue a sentence,
+// leaving names such as "CPU" alone.
+func lowerFirst(s string) string {
+	if len(s) > 1 && unicode.IsUpper(rune(s[0])) && !unicode.IsUpper(rune(s[1])) {
+		return strings.ToLower(s[:1]) + s[1:]
+	}
+	return s
 }
 
 // LastIncident returns the highest incident number in evs, so a restarted agent

@@ -104,12 +104,13 @@ func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containe
 		Sustain: 3,
 		Record:  a.Record,
 		Opened:  repair.LastIncident(history.Since(0)),
-		Investigate: func(ctx context.Context, briefing string, record harness.RecordFunc) (harness.Decision, error) {
+		Investigate: func(ctx context.Context, check, briefing string, record harness.RecordFunc) (harness.Decision, error) {
 			return harness.Run(ctx, harness.Config{
 				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
 					return groq.Chat(ctx, model, msgs, tools)
 				},
 				Tools:     tools,
+				First:     harness.FirstCall(check),
 				Gate:      func(cmd string) error { _, err := policy.Check(cmd); return err },
 				Restart:   docker != nil,
 				Record:    record,

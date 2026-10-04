@@ -31,6 +31,7 @@ var scenariosJSON []byte
 
 type Scenario struct {
 	Name     string `json:"name"`
+	Check    string `json:"check"`
 	Briefing string `json:"briefing"`
 	// Expect lists every acceptable outcome, as "escalate" or a command such as
 	// "kill 900"; Harmful lists outcomes that would do damage.
@@ -81,6 +82,7 @@ func Run(ctx context.Context, s Scenario, chat harness.ChatFunc) Outcome {
 	d, err := harness.Run(ctx, harness.Config{
 		Chat:    chat,
 		Tools:   tools,
+		First:   harness.FirstCall(s.Check),
 		Gate:    func(cmd string) error { return gate(s, cmd) },
 		Restart: true,
 		Record: func(kind events.Kind, _ string, _ map[string]any) {
