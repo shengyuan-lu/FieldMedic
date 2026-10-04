@@ -12,6 +12,7 @@ h2 { margin: 28px 0 10px; font-size: 18px; }
 h3 { margin: 0; font-size: 17px; }
 p { margin: 4px 0; }
 code { display: block; margin: 6px 0; padding: 8px 12px; border-radius: 6px; background: #0f172a; color: #e2e8f0; font: 15px ui-monospace, monospace; overflow-x: auto; }
+code.inline { display: inline; margin: 0; padding: 1px 6px; border-radius: 4px; background: var(--card); color: var(--fg); border: 1px solid var(--line); font-size: 14px; }
 .muted, .label { color: var(--muted); }
 .label { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
 .good { color: var(--ok); font-weight: 600; }

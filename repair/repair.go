@@ -104,7 +104,7 @@ func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
 	data := map[string]any{"model": d.Model, "attempt": inc.attempts, "latency_ms": time.Since(start).Milliseconds(),
 		"input_tokens": usage.Input, "output_tokens": usage.Output}
 	if err != nil {
-		d.record(events.Error, "model call failed: "+err.Error(), data)
+		d.record(events.Error, "Model call failed: "+err.Error(), data)
 		d.escalate("The model could not propose a repair")
 		return
 	}
@@ -117,17 +117,17 @@ func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
 	}
 	act, err := safety.Check(a.Command, d.Sandbox)
 	if err != nil {
-		d.record(events.Reject, "blocked: "+err.Error(), map[string]any{"command": a.Command, "reason": err.Error()})
+		d.record(events.Reject, "Blocked: "+err.Error(), map[string]any{"command": a.Command, "reason": err.Error()})
 		inc.last = fmt.Sprintf("%q was rejected by the safety check: %v", a.Command, err)
 		return
 	}
-	d.record(events.Allow, "safety check passed", map[string]any{"command": a.Command})
+	d.record(events.Allow, "Safety check passed", map[string]any{"command": a.Command})
 	if err := safety.Run(act, d.Sandbox); err != nil {
-		d.record(events.Error, "command failed: "+err.Error(), map[string]any{"command": a.Command})
+		d.record(events.Error, "Command failed: "+err.Error(), map[string]any{"command": a.Command})
 		inc.last = fmt.Sprintf("%q failed: %v", a.Command, err)
 		return
 	}
-	d.record(events.Execute, "ran "+a.Command, map[string]any{"command": a.Command})
+	d.record(events.Execute, "Ran "+a.Command, map[string]any{"command": a.Command})
 	inc.ran = a.Command
 }
 
