@@ -194,7 +194,6 @@ func processTable(ps []host.Process, self int) string {
 	return b.String()
 }
 
-// schema builds a JSON Schema object from property definitions.
 func schema(props string, required ...string) json.RawMessage {
 	req, _ := json.Marshal(append([]string{}, required...))
 	return json.RawMessage(fmt.Sprintf(`{"type": "object", "properties": {%s}, "required": %s}`, props, req))
@@ -258,7 +257,6 @@ type ContainerReader interface {
 	Logs(ctx context.Context, name string, n int) ([]string, error)
 }
 
-// ContainerTools returns the tools that inspect containers through c.
 func ContainerTools(c ContainerReader) []Tool {
 	return []Tool{
 		{

@@ -12,8 +12,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
-// Snapshot is a recorded machine state. It serves eval scenarios and tests, and
-// Capture records one from a live host when an incident opens.
+// Snapshot is a recorded machine state, for eval scenarios and tests.
 type Snapshot struct {
 	Procs        []Process           `json:"processes"`
 	Disks        []Filesystem        `json:"filesystems"`
@@ -48,35 +47,4 @@ func (s *Snapshot) Tail(name string, n int) ([]string, error) {
 		return nil, fmt.Errorf("%s: %w", name, fs.ErrNotExist)
 	}
 	return lines[max(0, len(lines)-n):], nil
-}
-
-// Capture records the parts of m an investigation usually starts from: processes,
-// filesystems, memory, load, and the largest files under each of dirs. Logs are
-// left out; they can be large and hold anything.
-func Capture(ctx context.Context, m Machine, dirs ...string) (*Snapshot, error) {
-	var s Snapshot
-	var err error
-	if s.Procs, err = m.Processes(ctx); err != nil {
-		return nil, err
-	}
-	if s.Disks, err = m.Filesystems(); err != nil {
-		return nil, err
-	}
-	if s.Mem, err = m.Memory(); err != nil {
-		return nil, err
-	}
-	if s.LoadAvg, err = m.Load(); err != nil {
-		return nil, err
-	}
-	if s.OOMKillCount, err = m.OOMKills(); err != nil {
-		return nil, err
-	}
-	for _, d := range dirs {
-		files, _, err := m.LargestFiles(d, 20)
-		if err != nil {
-			return nil, err
-		}
-		s.Files = append(s.Files, files...)
-	}
-	return &s, nil
 }

@@ -58,7 +58,7 @@ chown -R fieldmedic:fieldmedic $ssh_dir
 chmod 600 $ssh_dir/config $ssh_dir/known_hosts
 restorecon -R /home
 
-# Sandbox (the only directory the agent may modify) and audit log; containers run as uid 65532.
+# Sandbox (the only directory the agent may modify) and history database; containers run as uid 65532.
 install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/sandbox /var/log/fieldmedic
 cat > /etc/logrotate.d/fieldmedic <<'ROTATE'
 /var/log/fieldmedic/*.jsonl {

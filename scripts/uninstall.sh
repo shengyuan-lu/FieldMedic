@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Removes FieldMedic from a droplet: containers, images, volumes, network, sandbox,
-# the fieldmedic service account, the host CLI, and log rotation. The audit log in
+# the fieldmedic service account, the host CLI, and log rotation. The history in
 # /var/log/fieldmedic is kept. Developer accounts are left alone. Run as root:
 #   ssh root@HOST 'bash -s' < scripts/uninstall.sh
 set -euo pipefail
