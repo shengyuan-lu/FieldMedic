@@ -68,7 +68,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		}
 		return
 	}
-	limit := breaches[0].Max
+	limit := breaches[0].Threshold
 	if d.cur == nil {
 		if d.streak == nil {
 			d.streak = map[string]int{}
@@ -78,8 +78,8 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		}
 		d.Opened++
 		d.cur = &incident{id: d.Opened, check: check, start: time.Now()}
-		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, limit),
-			map[string]any{events.KeyCheck: check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit})
+		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %s limit", r.Summary, limit),
+			map[string]any{events.KeyCheck: check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit.Max})
 	}
 	inc := d.cur
 	if inc.busy || inc.gaveUp {
@@ -194,9 +194,9 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 	inc.ran = dec.Command
 }
 
-func briefing(check string, r checks.Result, limit float64, history []string) string {
+func briefing(check string, r checks.Result, limit checks.Threshold, history []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Alert from the %s check at %s: %s (limit %.0f%%). It has stayed over the limit for several readings.\n",
+	fmt.Fprintf(&b, "Alert from the %s check at %s: %s (limit %s). It has stayed over the limit for several readings.\n",
 		check, time.Now().UTC().Format(time.RFC3339), r.Summary, limit)
 	for _, h := range history {
 		b.WriteString("Earlier, " + h + ".\n")

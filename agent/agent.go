@@ -98,7 +98,7 @@ func (a *Agent) record(name string, r checks.Result, err error) bool {
 		key := name + "/" + b.Metric
 		now[key] = true
 		if !a.breached[key] { // alert once when the limit is crossed, not every tick
-			a.Record(events.Alert, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, b.Max),
+			a.Record(events.Alert, fmt.Sprintf("%s, over the %s limit", r.Summary, b.Threshold),
 				map[string]any{events.KeyCheck: name, "metric": b.Metric, "value": b.Value, "max": b.Max})
 		}
 	}
