@@ -7,7 +7,7 @@ test:
 
 # Local agent + injector; dashboard at http://localhost:8080.
 run:
-	go run . injector & FIELDMEDIC_INTERVAL_SECONDS=2 go run . agent; kill %1
+	go run . injector & go run . agent; kill %1
 
 smoke:
 	docker build -t fieldmedic:dev . && scripts/smoke.sh fieldmedic:dev

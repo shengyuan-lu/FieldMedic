@@ -24,8 +24,6 @@ type Action struct {
 	Reason     string  `json:"reason"`
 }
 
-// TODO: add a safety check here to ensure the command is one of the allowed ones, and the path is under /sandbox.
-// TODO: tailor the prompt to the specific model being used, and the specific evidence being provided.
 const prompt = `You are FieldMedic, a repair agent on a Linux host. You may only act on files under /sandbox.
 The only commands that will run are "rm PATH" and "truncate -s 0 PATH" with an absolute PATH under /sandbox.
 Return one action. If no safe repair exists with those commands, or the cause is unclear, set escalate=true and command="".`
