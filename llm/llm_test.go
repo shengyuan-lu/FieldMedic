@@ -176,3 +176,22 @@ func TestChatRetriesGarbledOutput(t *testing.T) {
 		t.Fatalf("error should read cleanly: %v", err)
 	}
 }
+
+func TestChatRetriesMalformedToolCall(t *testing.T) {
+	malformed := func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":{"message":"Failed to parse tool call arguments as JSON","type":"invalid_request_error","code":"tool_use_failed","failed_generation":"{\"name\": \"list_containers\", \"arguments\": {\"\"}\"}"}}`, http.StatusBadRequest)
+	}
+	c, n := server(t, malformed, reply(`{"role":"assistant","content":"ok"}`))
+	if m, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil || m.Content != "ok" || n.Load() != 2 {
+		t.Fatalf("got %+v, %v after %d requests", m, err, n.Load())
+	}
+}
+
+func TestChatDoesNotRetryOtherBadRequests(t *testing.T) {
+	c, n := server(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":{"message":"model not found","type":"invalid_request_error","code":"model_not_found"}}`, http.StatusBadRequest)
+	})
+	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err == nil || n.Load() != 1 {
+		t.Fatalf("got %v after %d requests", err, n.Load())
+	}
+}

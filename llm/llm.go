@@ -85,13 +85,17 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("model API %d: %s", e.Status, e.Body)
 }
 
-// parseFailed is Groq's error for a reply the model garbled (a malformed tool
-// call, say). The same request usually succeeds on a second try.
-const parseFailed = "output_parse_failed"
+// Groq's error codes for a reply the model garbled: output it couldn't parse,
+// or a tool call whose arguments aren't valid JSON. The same request usually
+// succeeds on a second try.
+const (
+	parseFailed   = "output_parse_failed"
+	toolUseFailed = "tool_use_failed"
+)
 
 func (e *APIError) retryable() bool {
 	return e.Status == http.StatusTooManyRequests || e.Status >= 500 ||
-		e.Status == http.StatusBadRequest && strings.Contains(e.Body, parseFailed)
+		e.Status == http.StatusBadRequest && (strings.Contains(e.Body, parseFailed) || strings.Contains(e.Body, toolUseFailed))
 }
 
 type Client struct {
