@@ -32,8 +32,13 @@ function addEvent(state, e) {
       if (attempt) attempt.ran = true;
       break;
     case "error":
-      if (d.input_tokens !== undefined) inc.tokens += d.input_tokens + d.output_tokens;
-      if (attempt && !attempt.ran) attempt.error = e.summary;
+      if (d.model) {
+        // The model call itself failed: that's an attempt with no proposal.
+        inc.attempts.push({ diagnosis: "No proposal", ...d, safety: null, ran: false, error: e.summary });
+        inc.tokens += (d.input_tokens || 0) + (d.output_tokens || 0);
+      } else if (attempt) {
+        attempt.error = e.summary;
+      }
       break;
     case "verify":
       inc.status = "repaired";
@@ -43,6 +48,10 @@ function addEvent(state, e) {
     case "escalate":
       inc.status = "escalated";
       inc.reason = e.summary;
+      break;
+    case "resolve":
+      if (inc.status === "open") inc.status = "resolved";
+      inc.resolved = e.summary;
       break;
   }
 }

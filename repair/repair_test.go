@@ -76,7 +76,7 @@ func TestRetriesOnceThenEscalates(t *testing.T) {
 	}
 	d.Step(context.Background(), disk(40))
 	d.Step(context.Background(), disk(95))
-	if got := (*kinds)[len(want):]; !slices.Equal(got, []events.Kind{events.Detect, events.Propose, events.Allow, events.Execute}) {
+	if got := (*kinds)[len(want):]; !slices.Equal(got, []events.Kind{events.Resolve, events.Detect, events.Propose, events.Allow, events.Execute}) {
 		t.Fatalf("recovery should close the incident so the next one starts fresh; got %v", got)
 	}
 }

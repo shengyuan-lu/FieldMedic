@@ -41,6 +41,13 @@ func (d *DiskFill) Start() error {
 	return allocate(f, int64(need))
 }
 
+// Active is true while the runaway log still holds data; the agent may have
+// removed or truncated it.
+func (d *DiskFill) Active() bool {
+	info, err := os.Stat(d.path())
+	return err == nil && info.Size() > 0
+}
+
 func (d *DiskFill) Stop() error {
 	if err := os.Remove(d.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

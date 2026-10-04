@@ -57,6 +57,7 @@ button:disabled { opacity: .5; cursor: default; }
 .incident { border: 1px solid var(--line); border-left: 6px solid var(--busy); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
 .incident.repaired { border-left-color: var(--ok); }
 .incident.escalated { border-left-color: var(--bad); }
+.incident.resolved { border-left-color: var(--muted); }
 .chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; background: var(--card); border: 1px solid var(--line); }
 .chip.open { background: var(--busy-bg); color: var(--busy); border-color: transparent; font-weight: 600; }
 .chip.repaired { background: var(--ok-bg); color: var(--ok); border-color: transparent; font-weight: 600; }
@@ -82,4 +83,5 @@ td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabula
 td.kind { white-space: nowrap; font-weight: 600; }
 .k-alert, .k-error, .k-reject, .k-escalate, .k-detect, .k-inject { color: var(--bad); }
 .k-allow, .k-execute, .k-verify, .k-recover { color: var(--ok); }
+.k-resolve { color: var(--muted); }
 .k-propose { color: var(--accent); }
