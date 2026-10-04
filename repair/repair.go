@@ -61,7 +61,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		d.Opened++
 		d.cur = &incident{id: d.Opened, check: check, start: time.Now()}
 		d.record(events.Detect, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, limit),
-			map[string]any{"check": check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit})
+			map[string]any{events.KeyCheck: check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit})
 	}
 	inc := d.cur
 	if inc.gaveUp {
@@ -101,15 +101,23 @@ func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
 	}
 	start := time.Now()
 	a, usage, err := d.Propose(ctx, ev)
-	data := map[string]any{"model": d.Model, "attempt": inc.attempts, "latency_ms": time.Since(start).Milliseconds(),
-		"input_tokens": usage.Input, "output_tokens": usage.Output}
+	data := map[string]any{
+		events.KeyModel:        d.Model,
+		events.KeyInputTokens:  usage.Input,
+		events.KeyOutputTokens: usage.Output,
+		"attempt":              inc.attempts,
+		"latency_ms":           time.Since(start).Milliseconds(),
+	}
 	if err != nil {
 		d.record(events.Error, "Model call failed: "+err.Error(), data)
 		d.escalate("The model could not propose a repair")
 		return
 	}
-	data["command"], data["cause_path"], data["confidence"], data["risk"], data["reason"] =
-		a.Command, a.CausePath, a.Confidence, a.Risk, a.Reason
+	data[events.KeyCommand] = a.Command
+	data["cause_path"] = a.CausePath
+	data["confidence"] = a.Confidence
+	data["risk"] = a.Risk
+	data["reason"] = a.Reason
 	d.record(events.Propose, a.Diagnosis, data)
 	if a.Escalate || a.Command == "" {
 		d.escalate("The model requested operator review: " + a.Reason)
@@ -117,17 +125,17 @@ func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
 	}
 	act, err := safety.Check(a.Command, d.Sandbox)
 	if err != nil {
-		d.record(events.Reject, "Blocked: "+err.Error(), map[string]any{"command": a.Command, "reason": err.Error()})
+		d.record(events.Reject, "Blocked: "+err.Error(), map[string]any{events.KeyCommand: a.Command, "reason": err.Error()})
 		inc.last = fmt.Sprintf("%q was rejected by the safety check: %v", a.Command, err)
 		return
 	}
-	d.record(events.Allow, "Safety check passed", map[string]any{"command": a.Command})
+	d.record(events.Allow, "Safety check passed", map[string]any{events.KeyCommand: a.Command})
 	if err := safety.Run(act, d.Sandbox); err != nil {
-		d.record(events.Error, "Command failed: "+err.Error(), map[string]any{"command": a.Command})
+		d.record(events.Error, "Command failed: "+err.Error(), map[string]any{events.KeyCommand: a.Command})
 		inc.last = fmt.Sprintf("%q failed: %v", a.Command, err)
 		return
 	}
-	d.record(events.Execute, "Ran "+a.Command, map[string]any{"command": a.Command})
+	d.record(events.Execute, "Ran "+a.Command, map[string]any{events.KeyCommand: a.Command})
 	inc.ran = a.Command
 }
 
@@ -136,7 +144,7 @@ func (d *Doctor) attempt(ctx context.Context, r checks.Result, limit float64) {
 func LastIncident(evs []events.Event) int {
 	n := 0
 	for _, e := range evs {
-		switch id := e.Data["incident"].(type) {
+		switch id := e.Data[events.KeyIncident].(type) {
 		case int:
 			n = max(n, id)
 		case float64: // replayed from JSON
@@ -153,6 +161,6 @@ func (d *Doctor) escalate(reason string) {
 
 // record tags every event with its incident so the dashboard can group them.
 func (d *Doctor) record(kind events.Kind, summary string, data map[string]any) {
-	data["incident"] = d.cur.id
+	data[events.KeyIncident] = d.cur.id
 	d.Record(kind, summary, data)
 }

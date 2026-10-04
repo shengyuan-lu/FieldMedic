@@ -3,20 +3,11 @@ package web
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
-
-type Health struct {
-	Status   string    `json:"status"`
-	Version  string    `json:"version"`
-	LastTick time.Time `json:"last_tick"`
-	Model    string    `json:"model,omitempty"` // empty when repairs are off
-	Problems []string  `json:"problems,omitempty"`
-}
 
 // Client talks to a running agent; the CLI uses it.
 type Client struct {
@@ -47,12 +38,5 @@ func (c Client) Recover(ctx context.Context, name string) error {
 }
 
 func (c Client) do(ctx context.Context, method, path string, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set(csrfHeader, "1")
-	return jsonhttp.Do(req, out)
+	return jsonhttp.Call(ctx, method, c.BaseURL+path, http.Header{csrfHeader: {"1"}}, out)
 }

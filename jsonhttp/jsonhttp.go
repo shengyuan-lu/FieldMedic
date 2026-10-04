@@ -3,17 +3,34 @@
 package jsonhttp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func Write(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
+}
+
+// Call sends a request without a body to url, waiting at most 30s, and decodes the
+// JSON reply into out, which may be nil.
+func Call(ctx context.Context, method, url string, header http.Header, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
+	if err != nil {
+		return err
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	return Do(req, out)
 }
 
 // Do sends req and decodes the JSON reply into out, which may be nil. A reply

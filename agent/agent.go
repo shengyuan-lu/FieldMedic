@@ -63,10 +63,10 @@ func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bo
 	name := c.Name()
 	r, err := c.Run(ctx)
 	if err != nil {
-		a.Record(events.Error, "Check "+name+" failed", map[string]any{"check": name, "err": err.Error()})
+		a.Record(events.Error, "Check "+name+" failed", map[string]any{events.KeyCheck: name, "err": err.Error()})
 		return r, false
 	}
-	data := map[string]any{"check": name}
+	data := map[string]any{events.KeyCheck: name}
 	for k, v := range r.Data {
 		data[k] = v
 	}
@@ -80,7 +80,7 @@ func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bo
 		now[key] = true
 		if !a.breached[key] { // alert once when the limit is crossed, not every tick
 			a.Record(events.Alert, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, b.Max),
-				map[string]any{"check": name, "metric": b.Metric, "value": b.Value, "max": b.Max})
+				map[string]any{events.KeyCheck: name, "metric": b.Metric, "value": b.Value, "max": b.Max})
 		}
 	}
 	for _, t := range checks.Thresholds[name] {
@@ -116,7 +116,7 @@ func (a *Agent) Record(kind events.Kind, summary string, data map[string]any) {
 		summary = string(unicode.ToUpper(r)) + summary[n:] // the model's diagnosis may start lowercase
 	}
 	a.Events.Add(kind, summary, data)
-	a.Metrics.Record(string(kind), data)
+	a.Metrics.Record(kind, data)
 	if kind != events.Observe {
 		a.Log.Info(summary, "kind", kind, "data", data)
 	}

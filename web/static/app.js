@@ -3,6 +3,7 @@ const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false }); //
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk" }; // also the display order
 const label = (name) => NAMES[name] || name;
 const FEED_ROWS = 100;
+const MAX_AGE_MS = 60 * 60 * 1000; // the feed, incidents and scoreboard cover the last hour
 const kindLabel = (k) => k.charAt(0).toUpperCase() + k.slice(1); // "verify" -> "Verify"
 let showAll = false;
 
@@ -136,8 +137,9 @@ function renderIncident(inc) {
 }
 
 function renderIncidents() {
-  if (!incidents.list.length) return;
-  $("incidents").replaceChildren(...incidents.list.slice(-5).reverse().map(renderIncident));
+  const shown = incidents.list.slice(-5).reverse().map(renderIncident);
+  if (!shown.length) shown.push(el("p", "muted", "No incidents in the last hour. All systems operating normally."));
+  $("incidents").replaceChildren(...shown);
 }
 
 // message shows the event summary with any command in it set as inline code.
@@ -178,6 +180,12 @@ function ingest(e) {
   }
 }
 
+function prune() {
+  const cutoff = new Date(Date.now() - MAX_AGE_MS);
+  while (events.length && new Date(events[0].time) < cutoff) events.shift();
+  pruneIncidents(incidents, cutoff);
+}
+
 async function loadFaults() {
   const res = await fetch("api/faults").catch(() => null);
   if (!res?.ok) return;
@@ -213,6 +221,7 @@ async function poll() {
     $("health").textContent = "Unreachable";
     $("health").className = "bad";
   }
+  prune();
   renderVitals();
   renderBanner();
   renderScore();

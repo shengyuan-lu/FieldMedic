@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/checks"
@@ -17,6 +18,14 @@ import (
 
 //go:embed static
 var static embed.FS
+
+type Health struct {
+	Status   string    `json:"status"`
+	Version  string    `json:"version"`
+	LastTick time.Time `json:"last_tick"`
+	Model    string    `json:"model,omitempty"` // empty when repairs are off
+	Problems []string  `json:"problems,omitempty"`
+}
 
 // Faults controls failure injection; faults.Client implements it.
 type Faults interface {

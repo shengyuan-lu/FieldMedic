@@ -33,6 +33,17 @@ const (
 	Escalate Kind = "escalate"
 )
 
+// Data keys read outside the code that records them: by metrics, incident
+// numbering, and the dashboard (web/static), which uses the same strings.
+const (
+	KeyCheck        = "check"
+	KeyIncident     = "incident"
+	KeyCommand      = "command"
+	KeyModel        = "model"
+	KeyInputTokens  = "input_tokens"
+	KeyOutputTokens = "output_tokens"
+)
+
 type Event struct {
 	ID      int            `json:"id"`
 	Time    time.Time      `json:"time"`

@@ -11,7 +11,7 @@ const Kind = Object.freeze({
 const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved" });
 
 function newIncidents() {
-  return { list: [], rejected: 0 };
+  return { list: [] };
 }
 
 // The agent handles one incident at a time, so every event belongs to the latest one.
@@ -20,7 +20,7 @@ function addEvent(state, e) {
   if (id === undefined) return;
   let inc = state.list[state.list.length - 1];
   if (e.kind === Kind.DETECT || !inc || inc.id !== id) {
-    inc = { id, check: e.data.check, start: e.time, attempts: [], status: Status.OPEN, seconds: null, reason: "", detail: e.summary, tokens: 0 };
+    inc = { id, check: e.data.check, start: e.time, attempts: [], status: Status.OPEN, seconds: null, reason: "", detail: e.summary, tokens: 0, rejected: 0 };
     state.list.push(inc);
   }
   const d = e.data;
@@ -35,7 +35,7 @@ function addEvent(state, e) {
       break;
     case Kind.REJECT:
       if (attempt) attempt.safety = { ok: false, reason: d.reason };
-      state.rejected++;
+      inc.rejected++;
       break;
     case Kind.EXECUTE:
       if (attempt) attempt.ran = true;
@@ -78,6 +78,11 @@ function progress(inc) {
   return { step, failed };
 }
 
+// Drops finished incidents that started before cutoff (a Date). Open ones stay.
+function pruneIncidents(state, cutoff) {
+  state.list = state.list.filter((i) => i.status === Status.OPEN || new Date(i.start) >= cutoff);
+}
+
 function stats(state) {
   const all = state.list;
   const times = all.filter((i) => i.status === Status.REPAIRED).map((i) => i.seconds).sort((a, b) => a - b);
@@ -85,7 +90,7 @@ function stats(state) {
     incidents: all.length,
     repaired: times.length,
     escalated: all.filter((i) => i.status === Status.ESCALATED).length,
-    rejected: state.rejected,
+    rejected: all.reduce((n, i) => n + i.rejected, 0),
     median: times.length ? times[Math.floor(times.length / 2)] : null,
     calls: all.reduce((n, i) => n + i.attempts.length, 0),
     tokens: all.reduce((n, i) => n + i.tokens, 0),
