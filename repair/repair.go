@@ -40,10 +40,15 @@ func (d *Doctor) Step(ctx context.Context, r checks.Result) {
 	breaches := checks.Breaches("disk", r)
 	inc := d.cur
 	if len(breaches) == 0 {
-		if inc != nil && inc.ran != "" {
+		switch {
+		case inc == nil:
+		case inc.ran != "":
 			secs := time.Since(inc.start).Round(100 * time.Millisecond).Seconds()
 			d.record(events.Verify, fmt.Sprintf("Disk back to %.1f%%, repaired in %.1fs", used, secs),
 				map[string]any{"used_pct": used, "seconds": secs})
+		default:
+			d.record(events.Resolve, fmt.Sprintf("Disk back to %.1f%% without FieldMedic's fix", used),
+				map[string]any{"used_pct": used})
 		}
 		d.cur = nil
 		return

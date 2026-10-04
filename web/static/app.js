@@ -17,7 +17,7 @@ function el(tag, cls, text) {
 }
 
 const limit = (name) => limits[name]?.find((l) => l.Metric === "used_pct")?.Max;
-const isHot = (name) => limit(name) !== undefined && readings[name].pct >= limit(name);
+const isHot = (name) => limit(name) !== undefined && readings[name]?.pct >= limit(name);
 const order = (a, b) => Object.keys(NAMES).indexOf(a) - Object.keys(NAMES).indexOf(b);
 
 // Vitals: one tile per check, with a bar, the alert limit, and a trend line.
@@ -57,7 +57,7 @@ function renderBanner() {
     cls = "busy";
     title = "Repairing…";
     detail = STEPS[progress(inc).step] + ": " + (inc.attempts.at(-1)?.diagnosis || inc.detail);
-  } else if (inc?.status === "escalated" && hot.length) {
+  } else if (inc?.status === "escalated" && isHot("disk")) {
     cls = "bad";
     title = "Needs a human";
     detail = inc.reason;
@@ -96,14 +96,14 @@ function renderIncident(inc) {
   const card = el("article", "incident " + inc.status);
   const head = el("div", "row");
   head.append(el("h3", "", `Incident ${inc.id} · ${fmtTime(inc.start)}`),
-    el("span", "chip " + inc.status, { open: "in progress", repaired: "repaired", escalated: "escalated" }[inc.status]));
+    el("span", "chip " + inc.status, { open: "in progress", repaired: "repaired", escalated: "escalated", resolved: "cleared on its own" }[inc.status]));
   card.append(head);
 
   const { step, failed } = progress(inc);
   const steps = el("ol", "steps");
   STEPS.forEach((name, i) => {
     let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === "repaired" ? "done" : "now") : "";
-    if (inc.status === "escalated" && i > step) s = "skip";
+    if ((inc.status === "escalated" || inc.status === "resolved") && i > step) s = "skip";
     steps.append(el("li", s, name));
   });
   card.append(steps, el("p", "detail", inc.detail));
@@ -129,6 +129,7 @@ function renderIncident(inc) {
     card.append(box);
   });
   if (inc.status === "escalated") card.append(el("p", "bad", "Escalated to a human: " + inc.reason));
+  if (inc.resolved) card.append(el("p", "muted", inc.resolved));
   return card;
 }
 

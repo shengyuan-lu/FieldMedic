@@ -23,6 +23,12 @@ func Defaults(sandbox string) []Fault {
 	}
 }
 
+// Repairable is a fault the agent may fix on its own, so it reports whether it's
+// still in effect rather than the injector remembering that it was started.
+type Repairable interface {
+	Active() bool
+}
+
 var ErrUnknown = errors.New("unknown fault")
 
 type Status struct {
@@ -47,7 +53,7 @@ func (in *Injector) List() []Status {
 	defer in.mu.Unlock()
 	out := make([]Status, len(in.faults))
 	for i, s := range in.faults {
-		out[i] = Status{Name: s.Name(), Description: s.Description(), Active: in.active[s.Name()]}
+		out[i] = Status{Name: s.Name(), Description: s.Description(), Active: in.isActive(s)}
 	}
 	return out
 }
@@ -74,6 +80,13 @@ func (in *Injector) StopAll() error {
 	return errors.Join(errs...)
 }
 
+func (in *Injector) isActive(f Fault) bool {
+	if r, ok := f.(Repairable); ok {
+		return r.Active()
+	}
+	return in.active[f.Name()]
+}
+
 func (in *Injector) set(name string, on bool) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -81,7 +94,7 @@ func (in *Injector) set(name string, on bool) error {
 		if s.Name() != name {
 			continue
 		}
-		if in.active[name] == on {
+		if in.isActive(s) == on {
 			return nil
 		}
 		var err error

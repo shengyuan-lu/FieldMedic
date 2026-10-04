@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 )
@@ -33,6 +34,19 @@ func TestInjectorStartStopIsIdempotent(t *testing.T) {
 	}
 	if err := in.Start("nope"); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("got %v, want ErrUnknown", err)
+	}
+}
+
+func TestDiskFillIsInactiveOnceRepaired(t *testing.T) {
+	d := &DiskFill{Dir: t.TempDir()}
+	in := NewInjector(d)
+	os.WriteFile(d.path(), []byte("log"), 0o644) // as if Start had run
+	if !in.List()[0].Active {
+		t.Fatal("want active while the log holds data")
+	}
+	os.Truncate(d.path(), 0) // what the agent does
+	if in.List()[0].Active {
+		t.Fatal("want inactive after the agent truncated the log")
 	}
 }
 

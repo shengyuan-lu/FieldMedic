@@ -22,7 +22,9 @@ const (
 	Recover Kind = "recover"
 
 	// Repair: detect → propose → allow or reject → execute → verify or escalate.
+	// Resolve closes an incident that cleared without FieldMedic's fix.
 	Detect   Kind = "detect"
+	Resolve  Kind = "resolve"
 	Propose  Kind = "propose"
 	Allow    Kind = "allow"
 	Reject   Kind = "reject"
