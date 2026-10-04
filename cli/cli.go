@@ -25,7 +25,7 @@ var commands = []command{
 	{"injector", "", "run the fault injector", runInjector},
 	{"healthcheck", "", "exit 0 if the local server is healthy", runHealthcheck},
 	{"status", "", "show agent health and faults", runStatus},
-	{"events", "[-n 20]", "show recent agent events", runEvents},
+	{"events", "[-n 20] [-all]", "show recent decisions (-all adds every reading)", runEvents},
 	{"faults", "", "list faults", runFaults},
 	{"inject", "<fault>", "start a fault", runInject},
 	{"recover", "<fault>", "stop a fault", runRecover},
@@ -54,7 +54,7 @@ func Run(args []string) int {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: fieldmedic <command> [args]")
 	for _, c := range commands {
-		fmt.Fprintf(w, "  %-12s %-9s %s\n", c.name, c.args, c.summary)
+		fmt.Fprintf(w, "  %-12s %-15s %s\n", c.name, c.args, c.summary)
 	}
 }
 

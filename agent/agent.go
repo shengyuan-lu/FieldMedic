@@ -1,4 +1,5 @@
-// Package agent runs the FieldMedic loop: run every check, record what it saw.
+// Package agent runs the FieldMedic loop: run every check, record what it saw, and
+// hand disk readings to the doctor.
 package agent
 
 import (
@@ -13,6 +14,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/metrics"
+	"github.com/shengyuan-lu/fieldmedic/repair"
 )
 
 type Agent struct {
@@ -23,9 +25,11 @@ type Agent struct {
 	Checks       []checks.Check
 	Events       *events.Log
 	Metrics      *metrics.Metrics // optional
+	Doctor       *repair.Doctor   // optional; nil means observe only
 	Log          *slog.Logger
 
-	lastTick atomic.Int64 // unix nanos
+	lastTick atomic.Int64    // unix nanos
+	breached map[string]bool // check/metric pairs over their limit; only Tick touches it
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -45,35 +49,51 @@ func (a *Agent) Run(ctx context.Context) {
 func (a *Agent) Tick(ctx context.Context) {
 	a.lastTick.Store(time.Now().UnixNano())
 	for _, c := range a.Checks {
-		a.runCheck(ctx, c)
+		r, ok := a.runCheck(ctx, c)
+		if ok && a.Doctor != nil && c.Name() == "disk" {
+			a.Doctor.Step(ctx, r)
+		}
 	}
 	a.heartbeat(ctx)
 }
 
-func (a *Agent) runCheck(ctx context.Context, c checks.Check) {
+func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bool) {
 	name := c.Name()
 	r, err := c.Run(ctx)
 	if err != nil {
 		a.Record(events.Error, name+" check failed", map[string]any{"check": name, "err": err.Error()})
-		return
+		return r, false
 	}
 	data := map[string]any{"check": name}
 	for k, v := range r.Data {
 		data[k] = v
 	}
 	a.Record(events.Observe, r.Summary, data)
-	for _, b := range checks.Breaches(name, r) {
-		a.Record(events.Alert, fmt.Sprintf("%s %s %.1f >= %.1f", name, b.Metric, b.Value, b.Max),
-			map[string]any{"check": name, "metric": b.Metric, "value": b.Value, "max": b.Max})
+	if a.breached == nil {
+		a.breached = map[string]bool{}
 	}
+	now := map[string]bool{}
+	for _, b := range checks.Breaches(name, r) {
+		key := name + "/" + b.Metric
+		now[key] = true
+		if !a.breached[key] { // alert once when the limit is crossed, not every tick
+			a.Record(events.Alert, fmt.Sprintf("%s, over the %.0f%% limit", r.Summary, b.Max),
+				map[string]any{"check": name, "metric": b.Metric, "value": b.Value, "max": b.Max})
+		}
+	}
+	for _, t := range checks.Thresholds[name] {
+		a.breached[name+"/"+t.Metric] = now[name+"/"+t.Metric]
+	}
+	return r, true
 }
 
 // Health returns the last tick time and anything that makes the agent unhealthy.
 func (a *Agent) Health() (time.Time, []string) {
 	last := time.Unix(0, a.lastTick.Load()).UTC()
 	var problems []string
-	if time.Since(last) > 3*a.Every {
-		problems = append(problems, "no tick in the last three intervals")
+	// A tick can wait up to 30s on the model, so allow at least a minute.
+	if time.Since(last) > max(3*a.Every, time.Minute) {
+		problems = append(problems, "no tick in the last minute")
 	}
 	if err := a.Events.Err(); err != nil {
 		problems = append(problems, "audit log: "+err.Error())

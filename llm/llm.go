@@ -43,12 +43,18 @@ var schema = json.RawMessage(`{
   }
 }`)
 
+// Usage is the tokens one call consumed, as the provider reports them.
+type Usage struct {
+	Input  int `json:"prompt_tokens"`
+	Output int `json:"completion_tokens"`
+}
+
 type Client struct {
 	URL string
 	Key string
 }
 
-func (c Client) Propose(ctx context.Context, model, evidence string) (Action, error) {
+func (c Client) Propose(ctx context.Context, model, evidence string) (Action, Usage, error) {
 	body, err := json.Marshal(map[string]any{
 		"model":       model,
 		"temperature": 0,
@@ -62,39 +68,40 @@ func (c Client) Propose(ctx context.Context, model, evidence string) (Action, er
 		},
 	})
 	if err != nil {
-		return Action{}, err
+		return Action{}, Usage{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return Action{}, err
+		return Action{}, Usage{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return Action{}, err
+		return Action{}, Usage{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return Action{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
+		return Action{}, Usage{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
 	var out struct {
 		Choices []struct {
 			Message struct{ Content string } `json:"message"`
 		} `json:"choices"`
+		Usage Usage `json:"usage"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return Action{}, err
+		return Action{}, Usage{}, err
 	}
 	if len(out.Choices) == 0 {
-		return Action{}, fmt.Errorf("no reply from %s", model)
+		return Action{}, out.Usage, fmt.Errorf("no reply from %s", model)
 	}
 	var a Action
 	if err := json.Unmarshal([]byte(out.Choices[0].Message.Content), &a); err != nil {
-		return Action{}, fmt.Errorf("malformed reply from %s: %w", model, err)
+		return Action{}, out.Usage, fmt.Errorf("malformed reply from %s: %w", model, err)
 	}
-	return a, nil
+	return a, out.Usage, nil
 }

@@ -13,6 +13,7 @@ type Metrics struct {
 	reg    *prometheus.Registry
 	value  *prometheus.GaugeVec
 	events *prometheus.CounterVec
+	tokens *prometheus.CounterVec
 }
 
 func New() *Metrics {
@@ -26,18 +27,28 @@ func New() *Metrics {
 			Name: "fieldmedic_events_total",
 			Help: "Events recorded by the agent, by kind.",
 		}, []string{"kind"}),
+		tokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "fieldmedic_llm_tokens_total",
+			Help: "Tokens sent to and received from the model.",
+		}, []string{"model", "direction"}),
 	}
-	m.reg.MustRegister(m.value, m.events, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.reg.MustRegister(m.value, m.events, m.tokens, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 
-// Record counts an event and, for check results, exports each numeric field.
+// Record counts an event, adds up model tokens, and exports each numeric field of a check result.
 // A nil *Metrics ignores all calls.
 func (m *Metrics) Record(kind string, data map[string]any) {
 	if m == nil {
 		return
 	}
 	m.events.WithLabelValues(kind).Inc()
+	if model, ok := data["model"].(string); ok {
+		in, _ := data["input_tokens"].(int)
+		out, _ := data["output_tokens"].(int)
+		m.tokens.WithLabelValues(model, "input").Add(float64(in))
+		m.tokens.WithLabelValues(model, "output").Add(float64(out))
+	}
 	check, _ := data["check"].(string)
 	if kind != "observe" || check == "" {
 		return

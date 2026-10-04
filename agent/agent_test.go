@@ -52,12 +52,16 @@ func (p pctCheck) Run(context.Context) (checks.Result, error) {
 	return checks.Result{Data: map[string]any{"used_pct": float64(p)}}, nil
 }
 
-func TestTickAlertsOnThreshold(t *testing.T) {
+func TestTickAlertsOnceWhenThresholdIsCrossed(t *testing.T) {
 	a := newTestAgent(pctCheck(95))
 	a.Tick(context.Background())
 	evs := a.Events.Since(0)
 	if len(evs) != 2 || evs[1].Kind != events.Alert || evs[1].Data["value"] != 95.0 {
 		t.Fatalf("got %+v", evs)
+	}
+	a.Tick(context.Background())
+	if evs := a.Events.Since(2); len(evs) != 1 || evs[0].Kind != events.Observe {
+		t.Fatalf("second tick should only observe; got %+v", evs)
 	}
 }
 

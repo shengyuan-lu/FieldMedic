@@ -16,6 +16,7 @@ func fakeGroq(t *testing.T, content string) Client {
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
+			"usage":   map[string]int{"prompt_tokens": 120, "completion_tokens": 30},
 		})
 	}))
 	t.Cleanup(srv.Close)
@@ -24,12 +25,12 @@ func fakeGroq(t *testing.T, content string) Client {
 
 func TestPropose(t *testing.T) {
 	c := fakeGroq(t, `{"command":"truncate -s 0 /sandbox/runaway.log","risk":"low"}`)
-	a, err := c.Propose(context.Background(), "m", "disk full")
-	if err != nil || a.Command != "truncate -s 0 /sandbox/runaway.log" || a.Risk != "low" {
-		t.Fatalf("a=%+v err=%v", a, err)
+	a, u, err := c.Propose(context.Background(), "m", "disk full")
+	if err != nil || a.Command != "truncate -s 0 /sandbox/runaway.log" || a.Risk != "low" || u != (Usage{120, 30}) {
+		t.Fatalf("a=%+v u=%+v err=%v", a, u, err)
 	}
 
-	if _, err := fakeGroq(t, "rm -rf /").Propose(context.Background(), "m", "disk full"); err == nil {
+	if _, _, err := fakeGroq(t, "rm -rf /").Propose(context.Background(), "m", "disk full"); err == nil {
 		t.Fatal("want error for a reply that isn't JSON")
 	}
 }

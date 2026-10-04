@@ -5,8 +5,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"text/tabwriter"
 
+	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -26,12 +28,16 @@ func runStatus(ctx context.Context, _ []string) error {
 func runEvents(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("events", flag.ContinueOnError)
 	n := fs.Int("n", 20, "number of events")
+	all := fs.Bool("all", false, "include every reading")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	evs, err := client().Events(ctx)
 	if err != nil {
 		return err
+	}
+	if !*all {
+		evs = slices.DeleteFunc(evs, func(e events.Event) bool { return e.Kind == events.Observe })
 	}
 	evs = evs[max(0, len(evs)-*n):]
 	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)

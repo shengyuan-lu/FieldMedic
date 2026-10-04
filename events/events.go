@@ -1,10 +1,12 @@
 // Package events records the agent's activity: recent events in memory for the
-// dashboard, and every event appended to an audit log.
+// dashboard, and every decision appended to an audit log.
 package events
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
+	"slices"
 	"sync"
 	"time"
 )
@@ -19,7 +21,8 @@ const (
 	Inject  Kind = "inject"
 	Recover Kind = "recover"
 
-	// Repair: propose → allow or reject → execute → verify or escalate.
+	// Repair: detect → propose → allow or reject → execute → verify or escalate.
+	Detect   Kind = "detect"
 	Propose  Kind = "propose"
 	Allow    Kind = "allow"
 	Reject   Kind = "reject"
@@ -36,17 +39,21 @@ type Event struct {
 	Data    map[string]any `json:"data,omitempty"`
 }
 
+// Log keeps readings (Observe events, several per second) apart from everything
+// else, so they can't push decisions out of memory. Readings also skip the audit
+// log: Prometheus already keeps their history.
 type Log struct {
-	mu    sync.Mutex
-	max   int
-	last  int
-	buf   []Event
-	audit io.Writer
-	err   error
+	mu       sync.Mutex
+	max      int
+	last     int
+	events   []Event
+	readings []Event
+	audit    io.Writer
+	err      error
 }
 
-// NewLog keeps the newest max events in memory and writes each one to audit as
-// a JSON line. audit may be nil.
+// NewLog keeps the newest max readings and max other events in memory, and writes
+// each non-reading to audit as a JSON line. audit may be nil.
 func NewLog(max int, audit io.Writer) *Log {
 	return &Log{max: max, audit: audit}
 }
@@ -56,13 +63,22 @@ func (l *Log) Add(kind Kind, summary string, data map[string]any) {
 	defer l.mu.Unlock()
 	l.last++
 	e := Event{ID: l.last, Time: time.Now().UTC(), Kind: kind, Summary: summary, Data: data}
-	l.buf = append(l.buf, e)
-	if len(l.buf) > l.max {
-		l.buf = l.buf[len(l.buf)-l.max:]
+	if kind == Observe {
+		l.readings = push(l.readings, e, l.max)
+		return
 	}
+	l.events = push(l.events, e, l.max)
 	if l.audit != nil {
 		l.err = json.NewEncoder(l.audit).Encode(e)
 	}
+}
+
+func push(buf []Event, e Event, max int) []Event {
+	buf = append(buf, e)
+	if len(buf) > max {
+		buf = buf[len(buf)-max:]
+	}
+	return buf
 }
 
 // Err returns the error from the most recent audit write, if it failed.
@@ -72,15 +88,23 @@ func (l *Log) Err() error {
 	return l.err
 }
 
-// Since returns events with ID > id, oldest first.
+// Since returns events and readings with ID > id, oldest first.
 func (l *Log) Since(id int) []Event {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	out := []Event{}
-	for _, e := range l.buf {
-		if e.ID > id {
-			out = append(out, e)
+	a, b := after(l.events, id), after(l.readings, id)
+	for len(a) > 0 || len(b) > 0 {
+		if len(b) == 0 || (len(a) > 0 && a[0].ID < b[0].ID) {
+			out, a = append(out, a[0]), a[1:]
+		} else {
+			out, b = append(out, b[0]), b[1:]
 		}
 	}
 	return out
+}
+
+func after(buf []Event, id int) []Event {
+	i, _ := slices.BinarySearchFunc(buf, id, func(e Event, id int) int { return cmp.Compare(e.ID, id+1) })
+	return buf[i:]
 }

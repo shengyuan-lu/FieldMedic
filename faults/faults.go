@@ -17,9 +17,9 @@ type Fault interface {
 
 func Defaults(sandbox string) []Fault {
 	return []Fault{
-		&DiskFill{Dir: sandbox, TargetPct: 90},
 		&CPUBurn{},
 		&MemoryHog{TargetPct: 90, MaxBytes: 1 << 30},
+		&DiskFill{Dir: sandbox, TargetPct: 90},
 	}
 }
 

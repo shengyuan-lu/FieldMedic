@@ -1,67 +1,183 @@
-let last = 0, count = 0;
 const $ = (id) => document.getElementById(id);
 const fmtTime = (t) => new Date(t).toLocaleTimeString();
+const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk" }; // also the display order
+const label = (name) => NAMES[name] || name;
+const FEED_ROWS = 100;
 
-function row(e) {
-  const tr = document.createElement("tr");
-  const data = e.data ? Object.entries(e.data).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join("  ") : "";
-  for (const [cls, text] of [["time", fmtTime(e.time)], ["kind k-" + e.kind, e.kind], ["", e.summary], ["data", data]]) {
-    const td = document.createElement("td");
-    td.className = cls;
-    td.textContent = text;
-    tr.appendChild(td);
-  }
-  return tr;
+let last = 0, limits = {};
+const readings = {}; // check name -> {pct, history}
+const events = [];
+const incidents = newIncidents();
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
 }
 
-const history = {};
+const limit = (name) => limits[name]?.find((l) => l.Metric === "used_pct")?.Max;
+const isHot = (name) => limit(name) !== undefined && readings[name].pct >= limit(name);
+const order = (a, b) => Object.keys(NAMES).indexOf(a) - Object.keys(NAMES).indexOf(b);
 
-// One tile per check. Checks reporting used_pct also get a bar and a trend line.
-function tile(name) {
-  let t = $("check-" + name);
-  if (!t) {
-    t = document.createElement("div");
-    t.className = "tile";
-    t.id = "check-" + name;
-    t.innerHTML = '<span class="muted"></span><b></b><div class="bar"><i></i></div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><polyline/></svg>';
-    t.querySelector("span").textContent = name;
-    $("tiles").appendChild(t);
-  }
-  return t;
+// Vitals: one tile per check, with a bar, the alert limit, and a trend line.
+function renderVitals() {
+  $("vitals").replaceChildren(...Object.keys(readings).sort(order).map((name) => {
+    const r = readings[name];
+    const t = el("div", "vital" + (isHot(name) ? " hot" : ""));
+    t.append(el("span", "label", label(name)), el("b", "", r.pct.toFixed(1) + "%"));
+    const bar = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = Math.min(r.pct, 100) + "%";
+    bar.append(fill);
+    const max = limit(name);
+    if (max) {
+      const mark = el("u");
+      mark.style.left = max + "%";
+      mark.title = `alert at ${max}%`;
+      bar.append(mark);
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 60 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    const line = document.createElementNS(svg.namespaceURI, "polyline");
+    line.setAttribute("points", r.history.map((v, i) => `${i + 60 - r.history.length},${100 - v}`).join(" "));
+    svg.append(line);
+    t.append(bar, svg);
+    return t;
+  }));
 }
 
-function observe(e) {
-  const t = tile(e.data.check), pct = e.data.used_pct;
-  t.querySelector("b").textContent = e.summary;
-  t.classList.remove("hot");
-  if (typeof pct !== "number") return;
-  const h = (history[e.data.check] ??= []);
-  h.push(pct);
-  if (h.length > 60) h.shift();
-  t.classList.add("pct");
-  t.querySelector("i").style.width = pct + "%";
-  t.querySelector("polyline").setAttribute("points", h.map((v, i) => `${i + 60 - h.length},${20 - v / 5}`).join(" "));
+function renderBanner() {
+  const inc = incidents.list[incidents.list.length - 1];
+  const hot = Object.keys(readings).filter(isHot).sort(order);
+  const ago = inc ? (Date.now() - new Date(inc.start)) / 1000 : Infinity;
+  let cls = "ok", title = "Healthy", detail = "Every vital is under its limit.";
+  if (inc?.status === "open") {
+    cls = "busy";
+    title = "Repairing…";
+    detail = STEPS[progress(inc).step] + ": " + (inc.attempts.at(-1)?.diagnosis || inc.detail);
+  } else if (inc?.status === "escalated" && hot.length) {
+    cls = "bad";
+    title = "Needs a human";
+    detail = inc.reason;
+  } else if (hot.length) {
+    cls = "bad";
+    title = "Sick: " + hot.map((n) => `${label(n)} ${readings[n].pct.toFixed(0)}%`).join(", ");
+    detail = "FieldMedic repairs disk problems in this version; other alerts are reported only.";
+  } else if (inc?.status === "repaired" && ago < 120) {
+    title = `Recovered in ${inc.seconds.toFixed(1)}s`;
+    detail = inc.detail;
+  }
+  $("banner").className = "banner " + cls;
+  $("banner-title").textContent = title;
+  $("banner-detail").textContent = detail;
+}
+
+function renderScore() {
+  const s = stats(incidents);
+  const tiles = [
+    ["Incidents", s.incidents],
+    ["Repaired", s.repaired],
+    ["Escalated", s.escalated],
+    ["Unsafe commands blocked", s.rejected],
+    ["Median time to repair", s.median === null ? "–" : s.median.toFixed(1) + "s"],
+    ["Model calls", s.calls],
+    ["Tokens used", s.tokens.toLocaleString()],
+  ];
+  $("score").replaceChildren(...tiles.map(([label, v]) => {
+    const t = el("div", "stat");
+    t.append(el("b", "", String(v)), el("span", "label", label));
+    return t;
+  }));
+}
+
+function renderIncident(inc) {
+  const card = el("article", "incident " + inc.status);
+  const head = el("div", "row");
+  head.append(el("h3", "", `Incident ${inc.id} · ${fmtTime(inc.start)}`),
+    el("span", "chip " + inc.status, { open: "in progress", repaired: "repaired", escalated: "escalated" }[inc.status]));
+  card.append(head);
+
+  const { step, failed } = progress(inc);
+  const steps = el("ol", "steps");
+  STEPS.forEach((name, i) => {
+    let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === "repaired" ? "done" : "now") : "";
+    if (inc.status === "escalated" && i > step) s = "skip";
+    steps.append(el("li", s, name));
+  });
+  card.append(steps, el("p", "detail", inc.detail));
+
+  inc.attempts.forEach((a, i) => {
+    const box = el("div", "attempt");
+    box.append(el("span", "label", inc.attempts.length > 1 ? `Attempt ${i + 1}` : "Model's diagnosis"));
+    box.append(el("p", "", a.diagnosis));
+    if (a.command) box.append(el("code", "", a.command));
+    const chips = el("div", "chips");
+    for (const t of [
+      a.confidence !== undefined && `confidence ${Math.round(a.confidence * 100)}%`,
+      a.risk && `${a.risk} risk`,
+      a.model,
+      `${(a.input_tokens || 0) + (a.output_tokens || 0)} tokens`,
+      a.latency_ms !== undefined && `${a.latency_ms} ms`,
+    ].filter(Boolean)) chips.append(el("span", "chip", t));
+    box.append(chips);
+    if (a.reason) box.append(el("p", "muted", "Why: " + a.reason));
+    if (a.safety) box.append(el("p", a.safety.ok ? "good" : "bad", a.safety.ok ? "✓ Safety check passed" : "✕ Blocked by safety check: " + a.safety.reason));
+    if (a.ran) box.append(el("p", "good", "✓ Executed"));
+    if (a.error) box.append(el("p", "bad", "✕ " + a.error));
+    card.append(box);
+  });
+  if (inc.status === "escalated") card.append(el("p", "bad", "Escalated to a human: " + inc.reason));
+  return card;
+}
+
+function renderIncidents() {
+  if (!incidents.list.length) return;
+  $("incidents").replaceChildren(...incidents.list.slice(-5).reverse().map(renderIncident));
+}
+
+function renderFeed() {
+  const all = $("all").checked;
+  const shown = [];
+  for (let i = events.length - 1; i >= 0 && shown.length < FEED_ROWS; i--) {
+    if (all || events[i].kind !== "observe") shown.push(events[i]);
+  }
+  $("feed").replaceChildren(...shown.map((e) => {
+    const tr = el("tr");
+    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, e.kind), el("td", "", e.summary));
+    return tr;
+  }));
+}
+
+function ingest(e) {
+  events.push(e);
+  if (events.length > 2000) events.shift();
+  addEvent(incidents, e);
+  const check = e.data?.check;
+  if (e.kind === "observe" && typeof e.data.used_pct === "number") {
+    const r = (readings[check] ??= { pct: 0, history: [] });
+    r.pct = e.data.used_pct;
+    r.history.push(r.pct);
+    if (r.history.length > 60) r.history.shift();
+  }
 }
 
 async function loadFaults() {
-  const res = await fetch("api/faults");
-  if (!res.ok) return;
+  const res = await fetch("api/faults").catch(() => null);
+  if (!res?.ok) return;
   const list = await res.json();
-  $("faults").replaceChildren(...list.map((f) => {
-    const div = document.createElement("div");
-    div.className = "fault" + (f.active ? " active" : "");
-    div.innerHTML = "<b></b><span></span><button></button>";
-    div.querySelector("b").textContent = f.name;
-    div.querySelector("span").textContent = f.description;
-    const btn = div.querySelector("button");
-    btn.textContent = f.active ? "Recover" : "Inject";
+  $("faults").replaceChildren(...list.sort((a, b) => order(a.name, b.name)).map((f) => {
+    const div = el("div", "fault" + (f.active ? " active" : ""));
+    const btn = el("button", f.active ? "" : "primary", f.active ? "Recover" : "Inject");
     btn.onclick = async () => {
       btn.disabled = true;
       const r = await fetch(`api/faults/${f.name}/${f.active ? "stop" : "start"}`, { method: "POST", headers: { "X-FieldMedic": "1" } });
-      if (!r.ok) alert(await r.text());
+      if (!r.ok) console.error(await r.text());
       await loadFaults();
       poll();
     };
+    div.append(el("b", "", label(f.name)), el("span", "", f.description), btn);
     return div;
   }));
 }
@@ -69,26 +185,28 @@ async function loadFaults() {
 async function poll() {
   try {
     const h = await fetch("healthz").then((r) => r.json());
-    $("health").textContent = h.status;
+    $("health").textContent = "agent " + h.status;
     $("health").className = "pill " + (h.status === "ok" ? "ok" : "bad");
+    $("doctor").textContent = h.model ? "Doctor: " + h.model : "Repairs off (no GROQ_API_KEY)";
     $("version").textContent = h.version;
-    $("tick").textContent = fmtTime(h.last_tick);
 
-    const events = await fetch("api/events?since=" + last).then((r) => r.json());
-    for (const e of events) {
-      $("feed").prepend(row(e));
-      if (e.kind === "observe" && e.data?.check) observe(e);
-      if (e.kind === "alert") tile(e.data.check).classList.add("hot");
-      last = e.id;
-    }
-    count += events.length;
-    $("count").textContent = count;
+    const batch = await fetch("api/events?since=" + last).then((r) => r.json());
+    batch.forEach(ingest);
+    if (batch.length) last = batch[batch.length - 1].id;
   } catch {
     $("health").textContent = "unreachable";
     $("health").className = "pill bad";
   }
+  renderVitals();
+  renderBanner();
+  renderScore();
+  renderIncidents();
+  renderFeed();
 }
+
+$("all").onchange = renderFeed;
+fetch("api/thresholds").then((r) => r.json()).then((t) => (limits = t)).catch(() => {});
 poll();
 loadFaults();
 setInterval(poll, 1000);
-setInterval(loadFaults, 5000);
+setInterval(loadFaults, 3000);

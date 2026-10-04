@@ -17,6 +17,7 @@ type Health struct {
 	Status   string    `json:"status"`
 	Version  string    `json:"version"`
 	LastTick time.Time `json:"last_tick"`
+	Model    string    `json:"model,omitempty"` // empty when repairs are off
 	Problems []string  `json:"problems,omitempty"`
 }
 

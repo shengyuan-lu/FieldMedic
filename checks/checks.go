@@ -4,6 +4,7 @@ package checks
 
 import (
 	"context"
+	"math"
 	"time"
 )
 
@@ -17,10 +18,13 @@ type Result struct {
 	Data    map[string]any
 }
 
+// round1 keeps one decimal: more precision is noise in logs and on the dashboard.
+func round1(v float64) float64 { return math.Round(v*10) / 10 }
+
 func All() []Check {
 	return []Check{
-		Disk{Path: "/"},
 		CPU{Sample: time.Second},
 		Memory{},
+		Disk{Path: "/"},
 	}
 }
