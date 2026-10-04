@@ -7,11 +7,11 @@ import (
 )
 
 func TestParseMeminfo(t *testing.T) {
-	m, err := parseMeminfo(strings.NewReader("MemTotal:       2000 kB\nMemFree:         100 kB\nMemAvailable:    500 kB\n"))
+	m, err := parseMeminfo(strings.NewReader("MemTotal:       2000 kB\nMemFree:         100 kB\nMemAvailable:    500 kB\nSwapTotal:      1000 kB\nSwapFree:        250 kB\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.TotalBytes != 2000*1024 || m.AvailableBytes != 500*1024 || m.UsedPct() != 75 {
+	if m.TotalBytes != 2000*1024 || m.AvailableBytes != 500*1024 || m.UsedPct() != 75 || m.SwapUsedPct() != 75 {
 		t.Fatalf("got %+v (%.1f%%)", m, m.UsedPct())
 	}
 	if _, err := parseMeminfo(strings.NewReader("junk\n")); err == nil {
@@ -49,7 +49,7 @@ func TestParseStat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != "my (odd) app" || p.Command != "[my (odd) app]" || p.Ticks != 10 || p.RSS != 5*uint64(os.Getpagesize()) {
+	if p.Name != "my (odd) app" || p.PPID != 1 || p.State != "S" || p.Threads != 1 || p.Start != 100 || p.Command != "[my (odd) app]" || p.Ticks != 10 || p.RSS != 5*uint64(os.Getpagesize()) {
 		t.Fatalf("got %+v", p)
 	}
 	if _, err := parseStat("42 broken"); err == nil {

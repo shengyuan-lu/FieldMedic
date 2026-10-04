@@ -9,9 +9,12 @@ import (
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/metrics"
+	"github.com/shengyuan-lu/fieldmedic/repair"
 )
 
 type fakeFaults struct{ started []string }
@@ -80,5 +83,67 @@ func TestServesDashboard(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: %s", path, resp.Status)
 		}
+	}
+}
+
+func post(t *testing.T, c Client, path string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, c.BaseURL+path, nil)
+	req.Header.Set(csrfHeader, "1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestOperatorActions(t *testing.T) {
+	a, _, c := setup(t)
+	ctx := context.Background()
+	if err := c.Ack(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	evs := a.Events.Since(0)
+	if len(evs) != 1 || evs[0].Kind != events.Operator || evs[0].Data[events.KeyIncident] != 3 || evs[0].Data["action"] != "ack" {
+		t.Fatalf("events %+v", evs)
+	}
+	for path, want := range map[string]int{
+		"/api/incidents/x/ack":   http.StatusBadRequest,
+		"/api/incidents/3/nope":  http.StatusNotFound,
+		"/api/incidents/3/retry": http.StatusConflict, // repairs are off
+	} {
+		if got := post(t, c, path); got != want {
+			t.Errorf("%s: %d, want %d", path, got, want)
+		}
+	}
+	resp, _ := http.Post(c.BaseURL+"/api/incidents/3/ack", "", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("ack without header: %d", resp.StatusCode)
+	}
+}
+
+func TestOperatorRetry(t *testing.T) {
+	a, _, c := setup(t)
+	a.Doctor = &repair.Doctor{
+		Sandbox: t.TempDir(),
+		Record:  a.Record,
+		Investigate: func(context.Context, string, harness.RecordFunc) (harness.Decision, error) {
+			return harness.Decision{Escalate: true, Reason: "unclear"}, nil
+		},
+	}
+	ctx := context.Background()
+	if err := c.Retry(ctx, 1); err == nil {
+		t.Fatal("retry before any incident")
+	}
+	a.Doctor.Step(ctx, "disk", checks.Result{Summary: "Disk 99%", Data: map[string]any{checks.UsedPct: 99.0}})
+	a.Doctor.Wait()
+	if err := c.Retry(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	evs := a.Events.Since(0)
+	if last := evs[len(evs)-1]; last.Kind != events.Operator || last.Data["action"] != "retry" {
+		t.Fatalf("last event %+v", last)
 	}
 }

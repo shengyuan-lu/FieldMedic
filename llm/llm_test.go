@@ -3,34 +3,161 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
-// fakeGroq replies to every request with content as the model's message.
-func fakeGroq(t *testing.T, content string) Client {
+// server replies with each handler in turn and counts requests.
+func server(t *testing.T, handlers ...http.HandlerFunc) (Client, *atomic.Int32) {
+	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer k" {
-			t.Errorf("auth = %q", r.Header.Get("Authorization"))
+		i := int(n.Add(1)) - 1
+		if r.Header.Get("Authorization") != "Bearer k" || r.URL.Path != "/chat/completions" {
+			t.Errorf("auth %q, path %q", r.Header.Get("Authorization"), r.URL.Path)
 		}
-		json.NewEncoder(w).Encode(map[string]any{
-			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
-			"usage":   map[string]int{"prompt_tokens": 120, "completion_tokens": 30},
-		})
+		handlers[min(i, len(handlers)-1)](w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return Client{URL: srv.URL, Key: "k"}
+	return Client{URL: srv.URL, Key: "k", Backoff: time.Millisecond}, &n
 }
 
-func TestPropose(t *testing.T) {
-	c := fakeGroq(t, `{"command":"truncate -s 0 /sandbox/runaway.log","risk":"low"}`)
-	a, u, err := c.Propose(context.Background(), "m", "disk full")
-	if err != nil || a.Command != "truncate -s 0 /sandbox/runaway.log" || a.Risk != RiskLow || u != (Usage{120, 30}) {
-		t.Fatalf("a=%+v u=%+v err=%v", a, u, err)
+func reply(msg string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"choices":[{"message":` + msg + `}],"usage":{"prompt_tokens":120,"completion_tokens":30}}`))
 	}
+}
 
-	if _, _, err := fakeGroq(t, "rm -rf /").Propose(context.Background(), "m", "disk full"); err == nil {
-		t.Fatal("want error for a reply that isn't JSON")
+func status(code int, header ...string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		for i := 0; i+1 < len(header); i += 2 {
+			w.Header().Set(header[i], header[i+1])
+		}
+		http.Error(w, "nope", code)
+	}
+}
+
+var tool = Tool{Name: "kill", Description: "stop it", Parameters: json.RawMessage(`{"type":"object"}`)}
+
+func TestChatSendsToolsAndParsesCalls(t *testing.T) {
+	var body map[string]any
+	c, _ := server(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		reply(`{"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"kill","arguments":"{\"pid\":7}"}}]}`)(w, r)
+	})
+	msgs := []Message{{Role: System, Content: "be careful"}, {Role: ToolRole, ToolCallID: "c0", Content: "ok"}}
+	m, u, err := c.Chat(context.Background(), "m", msgs, []Tool{tool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.ToolCalls) != 1 || m.ToolCalls[0].ID != "c1" || m.ToolCalls[0].Function.Name != "kill" || m.ToolCalls[0].Function.Arguments != `{"pid":7}` {
+		t.Fatalf("got %+v", m)
+	}
+	if u != (Usage{120, 30}) {
+		t.Fatalf("usage %+v", u)
+	}
+	if body["model"] != "m" || body["tool_choice"] != "required" || body["temperature"] != 0.0 {
+		t.Fatalf("request %v", body)
+	}
+	tools := body["tools"].([]any)
+	fn := tools[0].(map[string]any)["function"].(map[string]any)
+	if tools[0].(map[string]any)["type"] != "function" || fn["name"] != "kill" || fn["description"] != "stop it" {
+		t.Fatalf("tools %v", tools)
+	}
+	sent := body["messages"].([]any)
+	if sent[1].(map[string]any)["tool_call_id"] != "c0" || sent[1].(map[string]any)["role"] != "tool" {
+		t.Fatalf("messages %v", sent)
+	}
+	if _, ok := sent[0].(map[string]any)["tool_calls"]; ok {
+		t.Fatal("empty tool_calls should be omitted")
+	}
+}
+
+func TestChatWithoutToolsOmitsToolChoice(t *testing.T) {
+	var body map[string]any
+	c, _ := server(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		reply(`{"role":"assistant","content":"hi"}`)(w, r)
+	})
+	if m, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil || m.Content != "hi" {
+		t.Fatal(m, err)
+	}
+	if _, ok := body["tool_choice"]; ok {
+		t.Fatal("tool_choice sent without tools")
+	}
+}
+
+func TestChatRetriesRateLimitsAndServerErrors(t *testing.T) {
+	c, n := server(t, status(429), status(503), reply(`{"role":"assistant","content":"ok"}`))
+	m, _, err := c.Chat(context.Background(), "m", nil, nil)
+	if err != nil || m.Content != "ok" || n.Load() != 3 {
+		t.Fatalf("got %+v, %v after %d requests", m, err, n.Load())
+	}
+}
+
+func TestChatGivesUpAfterAttempts(t *testing.T) {
+	c, n := server(t, status(500))
+	_, _, err := c.Chat(context.Background(), "m", nil, nil)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 500 || apiErr.Body != "nope" || n.Load() != 3 {
+		t.Fatalf("got %v after %d requests", err, n.Load())
+	}
+}
+
+func TestChatDoesNotRetryClientErrors(t *testing.T) {
+	c, n := server(t, status(400))
+	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err == nil || n.Load() != 1 {
+		t.Fatalf("got %v after %d requests", err, n.Load())
+	}
+}
+
+func TestChatHonorsRetryAfter(t *testing.T) {
+	c, _ := server(t, status(429, "Retry-After", "1"), reply(`{"role":"assistant","content":"ok"}`))
+	start := time.Now()
+	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) < time.Second {
+		t.Fatal("didn't wait for Retry-After")
+	}
+}
+
+func TestChatStopsWaitingWhenCanceled(t *testing.T) {
+	c, n := server(t, status(429, "Retry-After", "60"))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _, err := c.Chat(ctx, "m", nil, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second || n.Load() != 1 {
+		t.Fatalf("got %v after %v and %d requests", err, time.Since(start), n.Load())
+	}
+}
+
+func TestChatRetriesNetworkErrors(t *testing.T) {
+	c := Client{URL: "http://127.0.0.1:1", Key: "k", Backoff: time.Millisecond, Attempts: 2}
+	_, _, err := c.Chat(context.Background(), "m", nil, nil)
+	if !isNetwork(err) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestChatMalformedReplies(t *testing.T) {
+	for _, h := range []http.HandlerFunc{
+		func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("rm -rf /")) },
+		func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"choices":[]}`)) },
+	} {
+		c, n := server(t, h)
+		if _, _, err := c.Chat(context.Background(), "m", nil, nil); err == nil || n.Load() != 1 {
+			t.Errorf("got %v after %d requests", err, n.Load())
+		}
+	}
+}
+
+func TestUsageAdd(t *testing.T) {
+	if got := (Usage{1, 2}).Add(Usage{10, 20}); got != (Usage{11, 22}) {
+		t.Fatal(got)
 	}
 }

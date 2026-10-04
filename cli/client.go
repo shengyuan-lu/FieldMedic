@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -87,6 +88,39 @@ func runRecover(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(stdout, "recovered %s\n", name)
 	return nil
+}
+
+func runAck(ctx context.Context, args []string) error {
+	id, err := incidentArg(args)
+	if err != nil {
+		return err
+	}
+	if err := client().Ack(ctx, id); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "acknowledged incident %d\n", id)
+	return nil
+}
+
+func runRetry(ctx context.Context, args []string) error {
+	id, err := incidentArg(args)
+	if err != nil {
+		return err
+	}
+	if err := client().Retry(ctx, id); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "retrying incident %d\n", id)
+	return nil
+}
+
+func incidentArg(args []string) (int, error) {
+	if len(args) == 1 {
+		if id, err := strconv.Atoi(args[0]); err == nil {
+			return id, nil
+		}
+	}
+	return 0, errors.New("expected one incident number")
 }
 
 func faultArg(args []string) (string, error) {

@@ -31,6 +31,15 @@ const (
 	Execute  Kind = "execute"
 	Verify   Kind = "verify"
 	Escalate Kind = "escalate"
+
+	// Tool is one investigation step: a read-only probe the model ran.
+	Tool Kind = "tool"
+
+	// Notify is an operator being told about an escalation.
+	Notify Kind = "notify"
+
+	// Operator is a human acting on an incident: acknowledging it or asking for a retry.
+	Operator Kind = "operator"
 )
 
 // Data keys read outside the code that records them: by metrics, incident

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
@@ -39,4 +40,12 @@ func (c Client) Recover(ctx context.Context, name string) error {
 
 func (c Client) do(ctx context.Context, method, path string, out any) error {
 	return jsonhttp.Call(ctx, method, c.BaseURL+path, http.Header{csrfHeader: {"1"}}, out)
+}
+
+func (c Client) Ack(ctx context.Context, incident int) error {
+	return c.do(ctx, http.MethodPost, "/api/incidents/"+strconv.Itoa(incident)+"/ack", nil)
+}
+
+func (c Client) Retry(ctx context.Context, incident int) error {
+	return c.do(ctx, http.MethodPost, "/api/incidents/"+strconv.Itoa(incident)+"/retry", nil)
 }

@@ -4,6 +4,7 @@ package web
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"strconv"
@@ -77,9 +78,40 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 		jsonhttp.Write(w, http.StatusOK, list)
 	})
 
+	mux.HandleFunc("POST /api/incidents/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if !csrfOK(w, r) {
+			return
+		}
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "bad incident id", http.StatusBadRequest)
+			return
+		}
+		action := r.PathValue("action")
+		switch action {
+		case "ack":
+			a.Record(events.Operator, fmt.Sprintf("Operator acknowledged incident %d", id),
+				map[string]any{events.KeyIncident: id, "action": action})
+		case "retry":
+			if a.Doctor == nil {
+				http.Error(w, "repairs are off", http.StatusConflict)
+				return
+			}
+			if err := a.Doctor.Retry(id); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			a.Record(events.Operator, fmt.Sprintf("Operator asked FieldMedic to retry incident %d", id),
+				map[string]any{events.KeyIncident: id, "action": action})
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /api/faults/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(csrfHeader) == "" {
-			http.Error(w, "missing "+csrfHeader+" header", http.StatusForbidden)
+		if !csrfOK(w, r) {
 			return
 		}
 		name := r.PathValue("name")
@@ -104,4 +136,12 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux
+}
+
+func csrfOK(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get(csrfHeader) == "" {
+		http.Error(w, "missing "+csrfHeader+" header", http.StatusForbidden)
+		return false
+	}
+	return true
 }

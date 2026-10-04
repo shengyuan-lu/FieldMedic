@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,5 +80,45 @@ func TestHealthReportsMissingSandbox(t *testing.T) {
 	a.Tick(context.Background())
 	if _, problems := a.Health(); len(problems) != 1 {
 		t.Fatalf("got %v", problems)
+	}
+}
+
+type panicCheck struct{}
+
+func (panicCheck) Name() string { return "boom" }
+
+func (panicCheck) Run(context.Context) (checks.Result, error) { panic("nil map") }
+
+type slowCheck struct{ name string }
+
+func (s slowCheck) Name() string { return s.name }
+
+func (s slowCheck) Run(context.Context) (checks.Result, error) {
+	time.Sleep(200 * time.Millisecond)
+	return checks.Result{Summary: s.name, Data: map[string]any{}}, nil
+}
+
+func TestPanickingCheckBecomesError(t *testing.T) {
+	a := newTestAgent(panicCheck{}, fakeCheck{})
+	a.Tick(context.Background())
+	evs := a.Events.Since(0)
+	if len(evs) != 2 || evs[0].Kind != events.Error || !strings.Contains(evs[0].Summary, "panic: nil map") || evs[1].Kind != events.Observe {
+		t.Fatalf("got %+v", evs)
+	}
+}
+
+func TestChecksRunConcurrentlyAndRecordInOrder(t *testing.T) {
+	a := newTestAgent(slowCheck{"a"}, slowCheck{"b"}, slowCheck{"c"})
+	start := time.Now()
+	a.Tick(context.Background())
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("tick took %v; checks ran one after another", d)
+	}
+	var got []string
+	for _, e := range a.Events.Since(0) {
+		got = append(got, e.Summary)
+	}
+	if strings.Join(got, "") != "ABC" { // Record capitalizes
+		t.Fatalf("order %v", got)
 	}
 }

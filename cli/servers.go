@@ -14,9 +14,13 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/harness"
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/metrics"
+	"github.com/shengyuan-lu/fieldmedic/notify"
 	"github.com/shengyuan-lu/fieldmedic/repair"
+	"github.com/shengyuan-lu/fieldmedic/safety"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -53,18 +57,7 @@ func runAgent(ctx context.Context, args []string) error {
 		Log:          log,
 	}
 	if key := os.Getenv("GROQ_API_KEY"); key != "" && a.Sandbox != "" {
-		model := env("FIELDMEDIC_MODEL", "openai/gpt-oss-20b") // supports strict JSON on Groq
-		groq := llm.Client{URL: llm.GroqURL, Key: key}
-		a.Doctor = &repair.Doctor{
-			Sandbox: a.Sandbox,
-			Model:   model,
-			Sustain: 3,
-			Record:  a.Record,
-			Opened:  repair.LastIncident(history.Since(0)),
-			Propose: func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error) {
-				return groq.Propose(ctx, model, evidence)
-			},
-		}
+		a.Doctor = newDoctor(a, key, history)
 	}
 	if *once {
 		a.Tick(ctx)
@@ -73,6 +66,52 @@ func runAgent(ctx context.Context, args []string) error {
 	go a.Run(ctx)
 	injector := faults.Client{BaseURL: env("FIELDMEDIC_INJECTOR_URL", "http://localhost:8081")}
 	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector), log)
+}
+
+// Investigation limits: enough steps to look at processes, files and logs, and a
+// token cap so a confused model can't run up a bill.
+const (
+	maxSteps  = 12
+	maxTokens = 60_000
+)
+
+func newDoctor(a *agent.Agent, key string, history *events.Log) *repair.Doctor {
+	model := env("FIELDMEDIC_MODEL", "openai/gpt-oss-20b")
+	groq := llm.Client{URL: llm.GroqURL, Key: key}
+	machine := host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox}
+	tools := harness.Tools(machine, os.Getpid())
+	d := &repair.Doctor{
+		Sandbox: a.Sandbox,
+		Model:   model,
+		Sustain: 3,
+		Record:  a.Record,
+		Opened:  repair.LastIncident(history.Since(0)),
+		Investigate: func(ctx context.Context, briefing string, record harness.RecordFunc) (harness.Decision, error) {
+			return harness.Run(ctx, harness.Config{
+				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
+					return groq.Chat(ctx, model, msgs, tools)
+				},
+				Tools:     tools,
+				Gate:      func(cmd string) error { _, err := safety.Check(cmd, a.Sandbox); return err },
+				Record:    record,
+				MaxSteps:  maxSteps,
+				MaxTokens: maxTokens,
+			}, briefing)
+		},
+	}
+	if url := os.Getenv("FIELDMEDIC_ALERT_WEBHOOK"); url != "" {
+		hook := notify.Webhook{URL: url, Dashboard: os.Getenv("FIELDMEDIC_DASHBOARD_URL")}
+		d.Notify = func(e repair.Escalation) {
+			data := map[string]any{events.KeyIncident: e.Incident}
+			if err := hook.Send(context.Background(), e); err != nil {
+				data["err"] = err.Error()
+				a.Record(events.Error, "Operator notification failed: "+err.Error(), data)
+				return
+			}
+			a.Record(events.Notify, "Operator notified", data)
+		}
+	}
+	return d
 }
 
 func runInjector(ctx context.Context, _ []string) error {
