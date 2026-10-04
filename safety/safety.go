@@ -1,9 +1,10 @@
 // Package safety checks commands proposed by the model and runs the allowed ones.
-// The model may touch files in the sandbox and stop processes that aren't protected,
-// nothing else.
+// The model may touch files in the sandbox, stop processes and restart containers
+// that aren't protected, nothing else.
 package safety
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -22,15 +23,30 @@ const (
 	Remove   Command = "rm"
 	Truncate Command = "truncate"
 	Kill     Command = "kill"
+	Restart  Command = "docker restart"
 )
 
 type Action struct {
-	Cmd  Command
-	Path string // rm and truncate: relative to the sandbox
-	PID  int    // kill
+	Cmd       Command
+	Path      string // rm and truncate: relative to the sandbox
+	PID       int    // kill
+	Container string // docker restart
 }
 
-func Check(command, sandbox string) (Action, error) {
+// Restarter restarts containers; containers.Client is one.
+type Restarter interface {
+	Restart(ctx context.Context, name string) error
+}
+
+// Policy is what the agent may do on this machine. A nil Containers rules out
+// docker restart.
+type Policy struct {
+	Sandbox    string
+	Containers Restarter
+}
+
+func (p Policy) Check(command string) (Action, error) {
+	sandbox := p.Sandbox
 	if !safeChars.MatchString(command) {
 		return Action{}, errors.New("command has disallowed characters")
 	}
@@ -48,8 +64,18 @@ func Check(command, sandbox string) (Action, error) {
 			return Action{}, err
 		}
 		return Action{Cmd: Kill, PID: pid}, nil
+	case len(f) == 3 && f[0] == "docker" && f[1] == "restart" && p.Containers != nil:
+		name, err := restartable(f[2])
+		if err != nil {
+			return Action{}, err
+		}
+		return Action{Cmd: Restart, Container: name}, nil
 	}
-	return Action{}, errors.New(`only "rm PATH", "truncate -s 0 PATH" and "kill PID" are allowed`)
+	allowed := `"rm PATH", "truncate -s 0 PATH" and "kill PID"`
+	if p.Containers != nil {
+		allowed += ` and "docker restart NAME"`
+	}
+	return Action{}, errors.New("only " + allowed + " are allowed")
 }
 
 // inSandbox resolves symlinks so a link inside the sandbox can't point outside it.
@@ -77,11 +103,14 @@ func inSandbox(path, sandbox string) (string, error) {
 
 // Run performs a checked action. File commands go through the sandbox opened as a
 // root, so a symlink swapped in after Check still can't escape.
-func Run(a Action, sandbox string) error {
-	if a.Cmd == Kill {
+func (p Policy) Run(ctx context.Context, a Action) error {
+	switch a.Cmd {
+	case Kill:
 		return syscall.Kill(a.PID, syscall.SIGTERM) // other users' processes need CAP_KILL, granted in the Dockerfile
+	case Restart:
+		return p.Containers.Restart(ctx, a.Container)
 	}
-	root, err := os.OpenRoot(sandbox)
+	root, err := os.OpenRoot(p.Sandbox)
 	if err != nil {
 		return err
 	}

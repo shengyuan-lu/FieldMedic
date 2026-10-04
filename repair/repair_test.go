@@ -15,6 +15,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/llm"
+	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
 type fixture struct {
@@ -33,8 +34,8 @@ func newFixture(t *testing.T, decisions ...harness.Decision) *fixture {
 	sb := t.TempDir()
 	os.WriteFile(filepath.Join(sb, "big.log"), make([]byte, 4096), 0o644)
 	f.d = &Doctor{
-		Sandbox: sb,
-		Model:   "m",
+		Policy: safety.Policy{Sandbox: sb},
+		Model:  "m",
 		Investigate: func(_ context.Context, brief string, record harness.RecordFunc) (harness.Decision, error) {
 			f.mu.Lock()
 			f.briefings = append(f.briefings, brief)
@@ -91,7 +92,7 @@ func repairWith(cmd string) harness.Decision {
 func TestRepairsAndVerifies(t *testing.T) {
 	f := newFixture(t, repairWith("rm SB/big.log"))
 	f.step("disk", 95)
-	if _, err := os.Stat(filepath.Join(f.d.Sandbox, "big.log")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(f.d.Policy.Sandbox, "big.log")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("big.log still there")
 	}
 	f.step("disk", 40)
@@ -168,7 +169,7 @@ func TestRecoveryCancelsInvestigation(t *testing.T) {
 		<-ctx.Done()
 		close(canceled)
 		record(events.Tool, "late", map[string]any{}) // after close: dropped
-		return repairWith("rm " + filepath.Join(f.d.Sandbox, "big.log")), nil
+		return repairWith("rm " + filepath.Join(f.d.Policy.Sandbox, "big.log")), nil
 	}
 	f.d.Step(context.Background(), "disk", reading(95))
 	<-started
@@ -177,7 +178,7 @@ func TestRecoveryCancelsInvestigation(t *testing.T) {
 	<-canceled
 	f.d.Wait()
 	f.want(t, events.Detect, events.Resolve)
-	if _, err := os.Stat(filepath.Join(f.d.Sandbox, "big.log")); err != nil {
+	if _, err := os.Stat(filepath.Join(f.d.Policy.Sandbox, "big.log")); err != nil {
 		t.Fatal("ran a command for an incident that had already cleared")
 	}
 }

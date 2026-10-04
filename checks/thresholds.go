@@ -12,6 +12,8 @@ var Thresholds = map[string][]Threshold{
 	"swap":   {{Metric: UsedPct, Max: 80}},
 	"inodes": {{Metric: UsedPct, Max: 90}},
 	"oom":    {{Metric: RecentKills, Max: 1}},
+
+	"containers": {{Metric: Failing, Max: 1}},
 }
 
 type Threshold struct {

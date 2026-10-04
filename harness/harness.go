@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
@@ -41,6 +42,7 @@ type Config struct {
 	Chat      ChatFunc
 	Tools     []Tool
 	Gate      func(command string) error // the safety check
+	Restart   bool                       // docker restart is allowed
 	Record    RecordFunc
 	MaxSteps  int // model calls
 	MaxTokens int // input + output across the loop
@@ -72,7 +74,7 @@ func Run(ctx context.Context, cfg Config, briefing string) (Decision, error) {
 		tools[t.Name] = t
 		defs = append(defs, llm.Tool{Name: t.Name, Description: t.Description, Parameters: t.Params})
 	}
-	msgs := []llm.Message{{Role: llm.System, Content: systemPrompt}, {Role: llm.User, Content: briefing}}
+	msgs := []llm.Message{{Role: llm.System, Content: prompt(cfg.Restart)}, {Role: llm.User, Content: briefing}}
 	var usage llm.Usage
 	for step := 1; step <= cfg.MaxSteps; step++ {
 		reply, u, err := cfg.Chat(ctx, msgs, defs)
@@ -184,6 +186,22 @@ var escalateDef = llm.Tool{
 }`),
 }
 
+// prompt is the system prompt, listing docker restart only when it is allowed.
+func prompt(restart bool) string {
+	cmds := basicCommands
+	if restart {
+		cmds += restartCommand
+	}
+	return strings.Replace(systemPrompt, "{commands}", cmds, 1)
+}
+
+const basicCommands = `  kill PID                  SIGTERM to a process not marked "protected" or "FieldMedic itself"
+  rm PATH                   delete a file under /sandbox
+  truncate -s 0 PATH        empty a file under /sandbox`
+
+const restartCommand = `
+  docker restart NAME       restart a container (not FieldMedic's own, whose names start with "fieldmedic")`
+
 const systemPrompt = `You are FieldMedic, an on-call agent for a Linux server. An alert fired. Find the cause, then end
 with exactly one call to propose_repair or escalate.
 
@@ -191,9 +209,7 @@ Investigate before deciding: look at the processes, filesystems, memory, load, f
 the alert. Don't guess from the alert alone. Each tool call costs time, so stop once the cause is clear.
 
 The only commands that will run:
-  kill PID                  SIGTERM to a process not marked "protected" or "FieldMedic itself"
-  rm PATH                   delete a file under /sandbox
-  truncate -s 0 PATH        empty a file under /sandbox
+{commands}
 Everything outside /sandbox is read-only to you.
 
 Stopping a process ends its work. Weigh it: a runaway, leaking or stuck process is fair game. A short-lived

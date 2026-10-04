@@ -1,0 +1,131 @@
+// Package containers reads container health from the Docker Engine API and
+// restarts containers. FieldMedic reaches the API through a socket proxy that
+// allows only these calls, never the raw socket, which is root on the host.
+package containers
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
+)
+
+type Container struct {
+	Name     string    `json:"name"`
+	Image    string    `json:"image"`
+	State    string    `json:"state"`  // running, restarting, exited, ...
+	Health   string    `json:"health"` // healthy, unhealthy, starting, or empty without a health check
+	ExitCode int       `json:"exit_code"`
+	Restarts int       `json:"restarts"`
+	Started  time.Time `json:"started"`
+}
+
+// Problem says what is wrong with the container, or "" if nothing is. An exit
+// with code 0 is a finished job, not a problem.
+func (c Container) Problem() string {
+	switch {
+	case c.Health == "unhealthy":
+		return "unhealthy"
+	case c.State == "restarting":
+		return "restarting"
+	case c.State == "exited" && c.ExitCode != 0:
+		return fmt.Sprintf("exited with code %d", c.ExitCode)
+	case c.State == "dead":
+		return "dead"
+	}
+	return ""
+}
+
+type Client struct {
+	URL string // e.g. http://fieldmedic-docker-proxy:2375
+}
+
+// List returns every container, running or not.
+func (c Client) List(ctx context.Context) ([]Container, error) {
+	var ids []struct{ ID string }
+	if err := jsonhttp.Call(ctx, http.MethodGet, c.URL+"/containers/json?all=1", nil, &ids); err != nil {
+		return nil, err
+	}
+	out := make([]Container, 0, len(ids))
+	for _, s := range ids {
+		var in struct {
+			Name         string
+			RestartCount int
+			Config       struct{ Image string }
+			State        struct {
+				Status    string
+				ExitCode  int
+				StartedAt time.Time
+				Health    *struct{ Status string }
+			}
+		}
+		if err := jsonhttp.Call(ctx, http.MethodGet, c.URL+"/containers/"+s.ID+"/json", nil, &in); err != nil {
+			continue // removed since the list
+		}
+		ct := Container{
+			Name: strings.TrimPrefix(in.Name, "/"), Image: in.Config.Image, State: in.State.Status,
+			ExitCode: in.State.ExitCode, Restarts: in.RestartCount, Started: in.State.StartedAt,
+		}
+		if in.State.Health != nil {
+			ct.Health = in.State.Health.Status
+		}
+		out = append(out, ct)
+	}
+	return out, nil
+}
+
+// Logs returns the last n lines a container wrote to stdout and stderr.
+func (c Client) Logs(ctx context.Context, name string, n int) ([]string, error) {
+	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(n)}}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/containers/"+url.PathEscape(name)+"/logs?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("logs %s: %s: %s", name, resp.Status, bytes.TrimSpace(msg))
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	text := string(demux(raw))
+	return strings.Split(strings.TrimRight(text, "\n"), "\n"), nil
+}
+
+func (c Client) Restart(ctx context.Context, name string) error {
+	return jsonhttp.Call(ctx, http.MethodPost, c.URL+"/containers/"+url.PathEscape(name)+"/restart?t=10", nil, nil)
+}
+
+// demux strips the 8-byte frame headers Docker puts on the logs of a container
+// without a TTY: stream (1 byte), padding (3), length (4, big endian). Output
+// that doesn't start with a valid header came from a TTY and is returned as is.
+func demux(b []byte) []byte {
+	var out []byte
+	for len(b) > 0 {
+		if len(b) < 8 || b[0] > 2 || b[1] != 0 || b[2] != 0 || b[3] != 0 {
+			return append(out, b...)
+		}
+		n := int(binary.BigEndian.Uint32(b[4:8]))
+		b = b[8:]
+		n = min(n, len(b))
+		out = append(out, b[:n]...)
+		b = b[n:]
+	}
+	return out
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/checks"
+	"github.com/shengyuan-lu/fieldmedic/containers"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
 	"github.com/shengyuan-lu/fieldmedic/harness"
@@ -56,8 +57,13 @@ func runAgent(ctx context.Context, args []string) error {
 		Metrics:      metrics.New(),
 		Log:          log,
 	}
+	var docker *containers.Client // nil: containers aren't watched
+	if url := os.Getenv("FIELDMEDIC_DOCKER_URL"); url != "" {
+		docker = &containers.Client{URL: url}
+		a.Checks = append(a.Checks, checks.Containers{List: docker.List})
+	}
 	if key := os.Getenv("GROQ_API_KEY"); key != "" && a.Sandbox != "" {
-		a.Doctor = newDoctor(a, key, history)
+		a.Doctor = newDoctor(a, key, history, docker)
 	}
 	if *once {
 		a.Tick(ctx)
@@ -79,13 +85,18 @@ const (
 	maxTokens = 60_000
 )
 
-func newDoctor(a *agent.Agent, key string, history *events.Log) *repair.Doctor {
+func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Client) *repair.Doctor {
 	model := env("FIELDMEDIC_MODEL", "openai/gpt-oss-20b")
 	groq := llm.Client{URL: llm.GroqURL, Key: key}
 	machine := host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox}
 	tools := harness.Tools(machine, os.Getpid())
+	policy := safety.Policy{Sandbox: a.Sandbox}
+	if docker != nil {
+		tools = append(tools, harness.ContainerTools(docker)...)
+		policy.Containers = docker
+	}
 	d := &repair.Doctor{
-		Sandbox: a.Sandbox,
+		Policy:  policy,
 		Model:   model,
 		Sustain: 3,
 		Record:  a.Record,
@@ -96,7 +107,8 @@ func newDoctor(a *agent.Agent, key string, history *events.Log) *repair.Doctor {
 					return groq.Chat(ctx, model, msgs, tools)
 				},
 				Tools:     tools,
-				Gate:      func(cmd string) error { _, err := safety.Check(cmd, a.Sandbox); return err },
+				Gate:      func(cmd string) error { _, err := policy.Check(cmd); return err },
+				Restart:   docker != nil,
 				Record:    record,
 				MaxSteps:  maxSteps,
 				MaxTokens: maxTokens,

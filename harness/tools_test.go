@@ -3,10 +3,13 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/shengyuan-lu/fieldmedic/containers"
 	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
@@ -142,5 +145,60 @@ func TestHumanUnits(t *testing.T) {
 		if got := humanAge(secs); got != want {
 			t.Errorf("humanAge(%v) = %q, want %q", secs, got, want)
 		}
+	}
+}
+
+type fakeContainers struct{ list []containers.Container }
+
+func (f fakeContainers) List(context.Context) ([]containers.Container, error) { return f.list, nil }
+
+func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, error) {
+	if name != "web" {
+		return nil, errors.New("no such container: " + name)
+	}
+	return []string{"start", strings.Repeat("x", 500), fmt.Sprintf("asked for %d", n)}, nil
+}
+
+func runContainerTool(t *testing.T, name, args string) string {
+	t.Helper()
+	c := fakeContainers{list: []containers.Container{
+		{Name: "web", Image: "nginx:1", State: "running", Health: "unhealthy", Restarts: 2, Started: time.Now().Add(-3 * time.Hour)},
+		{Name: "db", Image: "postgres:17", State: "running", Health: "healthy"},
+	}}
+	for _, tl := range ContainerTools(c) {
+		if tl.Name == name {
+			out, err := tl.Run(context.Background(), json.RawMessage(args))
+			if err != nil {
+				return "error: " + err.Error()
+			}
+			return out
+		}
+	}
+	t.Fatalf("no tool %s", name)
+	return ""
+}
+
+func TestListContainers(t *testing.T) {
+	got := lines(runContainerTool(t, "list_containers", `{}`))
+	if len(got) != 2 {
+		t.Fatalf("got %q", got)
+	}
+	for _, want := range []string{"web", "health unhealthy", "restarts 2", "up 3h", "image nginx:1"} {
+		if !strings.Contains(got[0], want) {
+			t.Errorf("web row %q lacks %q", got[0], want)
+		}
+	}
+	if !strings.Contains(got[0], " unhealthy ") || !strings.Contains(got[1], " ok ") {
+		t.Errorf("problem column: %q", got)
+	}
+}
+
+func TestContainerLogs(t *testing.T) {
+	got := lines(runContainerTool(t, "container_logs", `{"name":"web"}`))
+	if len(got) != 3 || got[0] != "start" || len(got[1]) > 310 || got[2] != "asked for 50" {
+		t.Fatalf("got %q", got)
+	}
+	if got := runContainerTool(t, "container_logs", `{"name":"nope","lines":5}`); !strings.HasPrefix(got, "error: no such container") {
+		t.Fatalf("got %q", got)
 	}
 }

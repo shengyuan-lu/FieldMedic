@@ -26,7 +26,7 @@ const (
 type InvestigateFunc func(ctx context.Context, briefing string, record harness.RecordFunc) (harness.Decision, error)
 
 type Doctor struct {
-	Sandbox     string
+	Policy      safety.Policy
 	Model       string
 	Sustain     int // readings over the limit before an incident opens, so a brief spike costs no model call
 	Investigate InvestigateFunc
@@ -181,9 +181,9 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		d.escalate(inc, "The model requested operator review: "+dec.Reason, &dec)
 		return
 	}
-	act, err := safety.Check(dec.Command, d.Sandbox) // checked in the loop too; this is the last word
+	act, err := d.Policy.Check(dec.Command) // checked in the loop too; this is the last word
 	if err == nil {
-		err = safety.Run(act, d.Sandbox)
+		err = d.Policy.Run(ctx, act)
 	}
 	if err != nil {
 		d.record(inc, events.Error, "Command failed: "+err.Error(), map[string]any{events.KeyCommand: dec.Command})

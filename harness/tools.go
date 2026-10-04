@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shengyuan-lu/fieldmedic/containers"
 	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
@@ -249,4 +250,56 @@ func humanAge(secs float64) string {
 		return fmt.Sprintf("%dh", int(d.Hours()))
 	}
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
+}
+
+// ContainerReader reads container state; containers.Client is one.
+type ContainerReader interface {
+	List(ctx context.Context) ([]containers.Container, error)
+	Logs(ctx context.Context, name string, n int) ([]string, error)
+}
+
+// ContainerTools returns the tools that inspect containers through c.
+func ContainerTools(c ContainerReader) []Tool {
+	return []Tool{
+		{
+			Name:        "list_containers",
+			Description: "Every container with its image, state, health, exit code, restart count and uptime.",
+			Params:      schema(""),
+			Run: withArgs(func(ctx context.Context, _ struct{}) (string, error) {
+				list, err := c.List(ctx)
+				if err != nil {
+					return "", err
+				}
+				var b strings.Builder
+				for _, ct := range list {
+					problem := cmp.Or(ct.Problem(), "ok")
+					fmt.Fprintf(&b, "%-28s %-10s health %-9s exit %-3d restarts %-3d up %-6s %-22s image %s\n",
+						ct.Name, ct.State, cmp.Or(ct.Health, "none"), ct.ExitCode, ct.Restarts,
+						humanAge(time.Since(ct.Started).Seconds()), problem, ct.Image)
+				}
+				if len(list) == 0 {
+					b.WriteString("(no containers)\n")
+				}
+				return b.String(), nil
+			}),
+		},
+		{
+			Name:        "container_logs",
+			Description: "Last lines a container wrote to stdout and stderr.",
+			Params:      schema(`"name": {"type": "string"}, "lines": {"type": "integer"}`, "name"),
+			Run: withArgs(func(ctx context.Context, a struct {
+				Name  string `json:"name"`
+				Lines int    `json:"lines"`
+			}) (string, error) {
+				lines, err := c.Logs(ctx, a.Name, clamp(a.Lines, 50, 200))
+				if err != nil {
+					return "", err
+				}
+				for i, s := range lines {
+					lines[i] = trim(s, 300)
+				}
+				return strings.Join(lines, "\n") + "\n", nil
+			}),
+		},
+	}
 }

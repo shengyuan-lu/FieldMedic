@@ -17,6 +17,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/metrics"
 	"github.com/shengyuan-lu/fieldmedic/repair"
+	"github.com/shengyuan-lu/fieldmedic/safety"
 	"github.com/shengyuan-lu/fieldmedic/store"
 )
 
@@ -130,8 +131,8 @@ func TestOperatorActions(t *testing.T) {
 func TestOperatorRetry(t *testing.T) {
 	a, _, c := setup(t)
 	a.Doctor = &repair.Doctor{
-		Sandbox: t.TempDir(),
-		Record:  a.Record,
+		Policy: safety.Policy{Sandbox: t.TempDir()},
+		Record: a.Record,
 		Investigate: func(context.Context, string, harness.RecordFunc) (harness.Decision, error) {
 			return harness.Decision{Escalate: true, Reason: "unclear"}, nil
 		},

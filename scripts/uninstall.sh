@@ -5,11 +5,11 @@
 #   ssh root@HOST 'bash -s' < scripts/uninstall.sh
 set -euo pipefail
 
-docker rm -f fieldmedic fieldmedic-injector fieldmedic-node-exporter fieldmedic-prometheus fieldmedic-grafana &>/dev/null || true
+docker rm -f fieldmedic fieldmedic-injector fieldmedic-docker-proxy fieldmedic-node-exporter fieldmedic-prometheus fieldmedic-grafana &>/dev/null || true
 docker volume rm fieldmedic-prometheus fieldmedic-grafana &>/dev/null || true
 docker network rm fieldmedic &>/dev/null || true
 docker images --format '{{.Repository}}:{{.Tag}}' |
-  grep -E '^(fieldmedic|prom/prometheus|prom/node-exporter|grafana/grafana-oss):' |
+  grep -E '^(fieldmedic|prom/prometheus|prom/node-exporter|grafana/grafana-oss|tecnativa/docker-socket-proxy):' |
   xargs -r docker rmi -f >/dev/null
 
 rm -rf /var/lib/fieldmedic

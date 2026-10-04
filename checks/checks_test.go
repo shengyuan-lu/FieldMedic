@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/containers"
 )
 
 func TestOOMCountsNewKillsInWindow(t *testing.T) {
@@ -70,8 +72,36 @@ func TestProcChecks(t *testing.T) {
 	}
 }
 
+func TestContainers(t *testing.T) {
+	list := []containers.Container{
+		{Name: "web", State: "running", Health: "unhealthy"},
+		{Name: "db", State: "running", Health: "healthy"},
+		{Name: "job", State: "exited", ExitCode: 0},
+		{Name: "worker", State: "restarting"},
+	}
+	c := Containers{List: func(context.Context) ([]containers.Container, error) { return list, nil }}
+	r, err := c.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Data[Failing] != 2.0 || r.Summary != "2 of 4 containers failing: web unhealthy, worker restarting" {
+		t.Fatalf("got %+v", r)
+	}
+	if len(Breaches("containers", r)) != 1 {
+		t.Fatal("two failing containers should breach")
+	}
+	list = list[1:3]
+	if r, _ := c.Run(context.Background()); r.Data[Failing] != 0.0 || r.Summary != "All 2 containers OK" {
+		t.Fatalf("got %+v", r)
+	}
+	c.List = func(context.Context) ([]containers.Container, error) { return nil, errors.New("proxy down") }
+	if _, err := c.Run(context.Background()); err == nil {
+		t.Fatal("want error")
+	}
+}
+
 func TestEveryCheckHasThresholds(t *testing.T) {
-	for _, c := range All() {
+	for _, c := range append(All(), Containers{}) {
 		if len(Thresholds[c.Name()]) == 0 {
 			t.Errorf("%s has no threshold", c.Name())
 		}

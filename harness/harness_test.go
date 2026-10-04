@@ -255,10 +255,19 @@ func TestLongToolOutputIsCut(t *testing.T) {
 	}
 }
 
+func TestPromptListsRestartOnlyWhenAllowed(t *testing.T) {
+	if strings.Contains(prompt(false), "docker restart") || !strings.Contains(prompt(true), "docker restart NAME") {
+		t.Fatal("docker restart should appear only when allowed")
+	}
+	if !strings.Contains(prompt(false), "truncate -s 0 PATH") {
+		t.Fatal("basic commands missing")
+	}
+}
+
 func TestPromptIsGeneral(t *testing.T) {
 	// The prompt must not lean on the injector's demo faults.
-	for _, s := range []string{"runaway.log", "injector", "CPUBurn", "MemoryHog"} {
-		if strings.Contains(systemPrompt, s) {
+	for _, s := range []string{"runaway.log", "injector", "CPUBurn", "MemoryHog", "{commands}"} {
+		if strings.Contains(prompt(true), s) {
 			t.Errorf("system prompt mentions %q", s)
 		}
 	}

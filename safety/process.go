@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -45,4 +46,18 @@ func killable(s string) (int, error) {
 		return 0, fmt.Errorf("process %d (%s) is protected", pid, name)
 	}
 	return pid, nil
+}
+
+var containerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// restartable accepts a container name unless it is one of FieldMedic's own:
+// restarting the agent would cut the repair short, and the rest are its tooling.
+func restartable(name string) (string, error) {
+	if !containerName.MatchString(name) {
+		return "", fmt.Errorf("%q: not a container name", name)
+	}
+	if strings.HasPrefix(name, "fieldmedic") {
+		return "", fmt.Errorf("container %s is protected", name)
+	}
+	return name, nil
 }
