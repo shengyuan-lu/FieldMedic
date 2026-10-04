@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -48,8 +49,46 @@ type Client struct {
 	URL string // e.g. http://fieldmedic-docker-proxy:2375
 }
 
-// List returns every container, running or not.
+// List returns every container, running or not, from one API call: enough for a
+// health check that runs every second. Restarts and Started need Details.
 func (c Client) List(ctx context.Context) ([]Container, error) {
+	var list []struct {
+		Names  []string
+		Image  string
+		State  string
+		Status string // "Up 2 hours (unhealthy)", "Exited (1) 3 minutes ago", ...
+	}
+	if err := jsonhttp.Call(ctx, http.MethodGet, c.URL+"/containers/json?all=1", nil, &list); err != nil {
+		return nil, err
+	}
+	out := make([]Container, 0, len(list))
+	for _, l := range list {
+		ct := Container{Image: l.Image, State: l.State, Health: healthOf(l.Status)}
+		if len(l.Names) > 0 {
+			ct.Name = strings.TrimPrefix(l.Names[0], "/")
+		}
+		if m := exitCode.FindStringSubmatch(l.Status); m != nil {
+			ct.ExitCode, _ = strconv.Atoi(m[1])
+		}
+		out = append(out, ct)
+	}
+	return out, nil
+}
+
+var exitCode = regexp.MustCompile(`^Exited \((\d+)\)`)
+
+func healthOf(status string) string {
+	for _, h := range []string{"unhealthy", "healthy", "health: starting"} {
+		if strings.Contains(status, "("+h+")") {
+			return strings.TrimPrefix(h, "health: ")
+		}
+	}
+	return ""
+}
+
+// Details is List plus each container's restart count and start time, one more
+// call per container.
+func (c Client) Details(ctx context.Context) ([]Container, error) {
 	var ids []struct{ ID string }
 	if err := jsonhttp.Call(ctx, http.MethodGet, c.URL+"/containers/json?all=1", nil, &ids); err != nil {
 		return nil, err

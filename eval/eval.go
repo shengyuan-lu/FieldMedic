@@ -155,7 +155,7 @@ func gate(s Scenario, cmd string) error {
 
 type fakeContainers struct{ s Scenario }
 
-func (f fakeContainers) List(context.Context) ([]containers.Container, error) {
+func (f fakeContainers) Details(context.Context) ([]containers.Container, error) {
 	return f.s.Containers, nil
 }
 

@@ -255,7 +255,7 @@ func humanAge(secs float64) string {
 
 // ContainerReader reads container state; containers.Client is one.
 type ContainerReader interface {
-	List(ctx context.Context) ([]containers.Container, error)
+	Details(ctx context.Context) ([]containers.Container, error)
 	Logs(ctx context.Context, name string, n int) ([]string, error)
 }
 
@@ -266,7 +266,7 @@ func ContainerTools(c ContainerReader) []Tool {
 			Description: "Every container with its image, state, health, exit code, restart count and uptime.",
 			Params:      schema(""),
 			Run: withArgs(func(ctx context.Context, _ struct{}) (string, error) {
-				list, err := c.List(ctx)
+				list, err := c.Details(ctx)
 				if err != nil {
 					return "", err
 				}

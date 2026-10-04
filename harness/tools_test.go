@@ -150,7 +150,7 @@ func TestHumanUnits(t *testing.T) {
 
 type fakeContainers struct{ list []containers.Container }
 
-func (f fakeContainers) List(context.Context) ([]containers.Container, error) { return f.list, nil }
+func (f fakeContainers) Details(context.Context) ([]containers.Container, error) { return f.list, nil }
 
 func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, error) {
 	if name != "web" {

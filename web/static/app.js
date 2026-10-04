@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 const POLL_MS = 1000;
+const HIDDEN_POLL_MS = 10000; // a background tab still updates, just rarely
 const MAX_BACKOFF_MS = 15000;
 const FETCH_TIMEOUT_MS = 5000;
 const MAX_AGE_MS = 60 * 60 * 1000; // live views cover the last hour; History has the rest
@@ -136,7 +137,7 @@ let polling = false;
 async function poll() {
   if (polling) return;
   polling = true;
-  let delay = POLL_MS;
+  let delay = document.hidden ? HIDDEN_POLL_MS : POLL_MS;
   try {
     const h = await getJSON("healthz", {}, [503]); // an unhealthy agent still reports why
     if (h.last_event < state.last) reset();
@@ -723,6 +724,9 @@ for (const [id, all] of [["show-key", false], ["show-all", true]]) {
   };
 }
 $("more").onclick = loadEarlier;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) poll(); // catch up at once when the tab comes back
+});
 window.addEventListener("hashchange", show);
 setInterval(() => {
   if (route().page === "overview") loadFaults();

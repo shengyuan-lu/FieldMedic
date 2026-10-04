@@ -91,7 +91,7 @@ const (
 func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Client) *repair.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
 	groq := llm.Client{URL: llm.GroqURL, Key: key}
-	machine := host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox}
+	machine := &host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox}
 	tools := harness.Tools(machine, os.Getpid())
 	policy := safety.Policy{Sandbox: a.Sandbox}
 	if docker != nil {
