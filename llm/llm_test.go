@@ -178,13 +178,48 @@ func TestChatRetriesGarbledOutput(t *testing.T) {
 }
 
 func TestChatRetriesMalformedToolCall(t *testing.T) {
+	var temps []float64
 	malformed := func(w http.ResponseWriter, r *http.Request) {
+		temps = append(temps, temperature(t, r))
 		http.Error(w, `{"error":{"message":"Failed to parse tool call arguments as JSON","type":"invalid_request_error","code":"tool_use_failed","failed_generation":"{\"name\": \"list_containers\", \"arguments\": {\"\"}\"}"}}`, http.StatusBadRequest)
 	}
-	c, n := server(t, malformed, reply(`{"role":"assistant","content":"ok"}`))
+	ok := func(w http.ResponseWriter, r *http.Request) {
+		temps = append(temps, temperature(t, r))
+		reply(`{"role":"assistant","content":"ok"}`)(w, r)
+	}
+	c, n := server(t, malformed, ok)
 	if m, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil || m.Content != "ok" || n.Load() != 2 {
 		t.Fatalf("got %+v, %v after %d requests", m, err, n.Load())
 	}
+	// At temperature 0 the model would write the same broken call again.
+	if len(temps) != 2 || temps[0] != 0 || temps[1] != retryTemperature {
+		t.Fatalf("temperatures %v", temps)
+	}
+}
+
+func TestChatKeepsTemperatureForOtherRetries(t *testing.T) {
+	var temps []float64
+	record := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			temps = append(temps, temperature(t, r))
+			h(w, r)
+		}
+	}
+	c, _ := server(t, record(status(http.StatusServiceUnavailable)), record(reply(`{"role":"assistant","content":"ok"}`)))
+	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(temps) != 2 || temps[1] != 0 {
+		t.Fatalf("temperatures %v", temps)
+	}
+}
+
+func temperature(t *testing.T, r *http.Request) float64 {
+	var req struct{ Temperature float64 }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Error(err)
+	}
+	return req.Temperature
 }
 
 func TestChatDoesNotRetryOtherBadRequests(t *testing.T) {
