@@ -19,10 +19,7 @@ const (
 	Inject  Kind = "inject"
 	Recover Kind = "recover"
 
-	// Repair in process:
-	// 1. LLM proposes cmd
-	// 2. safety check allows or rejects
-	// 3. if allowed, execute; verify or escalate
+	// Repair: propose → allow or reject → execute → verify or escalate.
 	Propose  Kind = "propose"
 	Allow    Kind = "allow"
 	Reject   Kind = "reject"

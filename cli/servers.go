@@ -87,5 +87,5 @@ func interval() time.Duration {
 	if s, err := strconv.Atoi(os.Getenv("FIELDMEDIC_INTERVAL_SECONDS")); err == nil && s > 0 {
 		return time.Duration(s) * time.Second
 	}
-	return 30 * time.Second
+	return time.Second
 }

@@ -90,5 +90,5 @@ async function poll() {
 }
 poll();
 loadFaults();
-setInterval(poll, 2000);
+setInterval(poll, 1000);
 setInterval(loadFaults, 5000);

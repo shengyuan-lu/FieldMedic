@@ -1,5 +1,4 @@
-// Package safety checks cmd proposed by the LLM and runs the allowed ones.
-// NOTE: 2 commands are allowed now for testing large log file err: rm PATH; truncate -s 0 PATH
+// Package safety checks commands proposed by the model and runs the allowed ones.
 package safety
 
 import (
@@ -11,7 +10,7 @@ import (
 	"strings"
 )
 
-// Prevent shell syntax injection
+// No quotes, globs, redirects or separators, so nothing can smuggle in a second command.
 var safeChars = regexp.MustCompile(`^[A-Za-z0-9 ./_+-]+$`)
 
 type Action struct {
@@ -19,7 +18,6 @@ type Action struct {
 	Path string // relative to the sandbox
 }
 
-// Check returns the Action for command
 func Check(command, sandbox string) (Action, error) {
 	if !safeChars.MatchString(command) {
 		return Action{}, errors.New("command has disallowed characters")
@@ -38,7 +36,7 @@ func Check(command, sandbox string) (Action, error) {
 	return Action{Cmd: f[0], Path: path}, nil
 }
 
-// resolves path and symlinks, returns relative to sandbox
+// inSandbox resolves symlinks so a link inside the sandbox can't point outside it.
 func inSandbox(path, sandbox string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%s: path must be absolute", path)
@@ -61,7 +59,7 @@ func inSandbox(path, sandbox string) (string, error) {
 	return rel, nil
 }
 
-// Run performs a checked Action inside the sandbox
+// Run opens the sandbox as a root, so a symlink swapped in after Check still can't escape.
 func Run(a Action, sandbox string) error {
 	root, err := os.OpenRoot(sandbox)
 	if err != nil {
