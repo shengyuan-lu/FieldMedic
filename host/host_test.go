@@ -45,6 +45,54 @@ func TestLiveFiles(t *testing.T) {
 	}
 }
 
+// The host sees the sandbox at another path. Files found there are shown at the
+// path the agent may act on, and either path reads the same file.
+func TestLiveHostSandbox(t *testing.T) {
+	root, sandbox := t.TempDir(), t.TempDir()
+	hostSandbox := filepath.Join(root, "var/lib/fieldmedic/sandbox")
+	os.MkdirAll(hostSandbox, 0o755)
+	os.WriteFile(filepath.Join(hostSandbox, "runaway.log"), []byte("a\nb\n"), 0o644)
+	os.WriteFile(filepath.Join(sandbox, "runaway.log"), []byte("a\nb\n"), 0o644) // the same directory, mounted twice
+	l := &Live{Root: root, Sandbox: sandbox, HostSandbox: "/var/lib/fieldmedic/sandbox"}
+
+	files, _, err := l.LargestFiles("/", 10)
+	if err != nil || len(files) != 1 || files[0].Path != filepath.Join(sandbox, "runaway.log") {
+		t.Fatalf("got %+v, %v", files, err)
+	}
+	if lines, err := l.Tail("/var/lib/fieldmedic/sandbox/runaway.log", 5); err != nil || !slices.Equal(lines, []string{"a", "b"}) {
+		t.Fatalf("tail: %q, %v", lines, err)
+	}
+	if _, ok := under("/var/lib/fieldmedic/sandbox-other/x", l.HostSandbox); ok {
+		t.Fatal("a sibling of the sandbox counts as inside it")
+	}
+}
+
+func TestLiveDirectorySizes(t *testing.T) {
+	root := t.TempDir()
+	for name, size := range map[string]int{"cache/a": 10, "cache/b": 10, "cache/deep/c": 10, "logs/app.log": 500, "top.txt": 7} {
+		p := filepath.Join(root, "srv", name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, make([]byte, size), 0o644)
+	}
+	os.MkdirAll(filepath.Join(root, "srv/empty"), 0o755)
+	l := &Live{Root: root}
+
+	dirs, partial, err := l.DirectorySizes("/srv", 10)
+	if err != nil || partial {
+		t.Fatal(err, partial)
+	}
+	want := []Dir{{"/srv/logs", 500, 1}, {"/srv/cache", 30, 4}, {"/srv", 7, 1}} // cache/deep is an entry too
+	if !slices.Equal(dirs, want) {
+		t.Fatalf("got %+v\nwant %+v", dirs, want)
+	}
+	if dirs, _, _ := l.DirectorySizes("/srv", 1); len(dirs) != 1 || dirs[0].Path != "/srv/logs" {
+		t.Fatalf("limit: %+v", dirs)
+	}
+	if _, _, err := l.DirectorySizes("/missing", 5); err == nil {
+		t.Fatal("want an error for a missing directory")
+	}
+}
+
 func TestParsePasswd(t *testing.T) {
 	u := parsePasswd("root:x:0:0:root:/root:/bin/bash\nnonroot:x:65532:65532::/home/nonroot:/sbin/nologin\njunk\n")
 	if u[0] != "root" || u[65532] != "nonroot" || len(u) != 2 {

@@ -5,6 +5,7 @@
 package harness
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -174,7 +175,11 @@ func runAndRecord(ctx context.Context, cfg Config, t Tool, args json.RawMessage,
 		data["error"] = err.Error()
 	}
 	data["output"] = trim(out, maxEventOut)
-	cfg.Record(events.Tool, "Called "+t.Name+" "+string(args), data)
+	summary := "Called " + t.Name
+	if !bytes.Equal(t.Params, noParams) {
+		summary += " " + string(args)
+	}
+	cfg.Record(events.Tool, summary, data)
 	return out
 }
 

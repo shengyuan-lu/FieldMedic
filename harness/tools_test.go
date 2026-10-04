@@ -127,6 +127,16 @@ func TestLargestFilesAndTail(t *testing.T) {
 	}
 }
 
+func TestDirectorySizes(t *testing.T) {
+	got := lines(run(t, "directory_sizes", `{"dir":"/"}`))
+	if len(got) != 1 || !strings.Contains(got[0], "5.0 GiB") || !strings.Contains(got[0], "2 entries") || !strings.Contains(got[0], `"/var"`) {
+		t.Fatalf("got %q", got)
+	}
+	if got := run(t, "directory_sizes", `{"dir":"/srv"}`); got != "(empty)\n" {
+		t.Errorf("empty dir: %q", got)
+	}
+}
+
 func TestClamp(t *testing.T) {
 	for _, tc := range [][4]int{{0, 10, 30, 10}, {-5, 10, 30, 10}, {5, 10, 30, 5}, {99, 10, 30, 30}} {
 		if got := clamp(tc[0], tc[1], tc[2]); got != tc[3] {

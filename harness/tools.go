@@ -85,7 +85,7 @@ func Tools(m host.Machine, self int) []Tool {
 		{
 			Name:        "filesystems",
 			Description: "Every disk-backed filesystem: space and inodes used.",
-			Params:      schema(""),
+			Params:      noParams,
 			Run: withArgs(func(context.Context, struct{}) (string, error) {
 				list, err := m.Filesystems()
 				if err != nil {
@@ -103,7 +103,7 @@ func Tools(m host.Machine, self int) []Tool {
 		{
 			Name:        "memory",
 			Description: "RAM and swap use, and out-of-memory kills since boot.",
-			Params:      schema(""),
+			Params:      noParams,
 			Run: withArgs(func(context.Context, struct{}) (string, error) {
 				mem, err := m.Memory()
 				if err != nil {
@@ -121,7 +121,7 @@ func Tools(m host.Machine, self int) []Tool {
 		{
 			Name:        "load",
 			Description: "Load averages over 1, 5 and 15 minutes, against the number of cores.",
-			Params:      schema(""),
+			Params:      noParams,
 			Run: withArgs(func(context.Context, struct{}) (string, error) {
 				l, err := m.Load()
 				if err != nil {
@@ -152,6 +152,31 @@ func Tools(m host.Machine, self int) []Tool {
 				}
 				if partial {
 					b.WriteString("(stopped early: too many files; narrow the directory)\n")
+				}
+				return b.String(), nil
+			}),
+		},
+		{
+			Name:        "directory_sizes",
+			Description: "Space and number of entries under each subdirectory of a directory, staying on its filesystem. Use it to find where space or inodes went when no single file stands out.",
+			Params:      schema(`"dir": {"type": "string"}, "limit": {"type": "integer"}`, "dir"),
+			Run: withArgs(func(_ context.Context, a struct {
+				Dir   string `json:"dir"`
+				Limit int    `json:"limit"`
+			}) (string, error) {
+				dirs, partial, err := m.DirectorySizes(a.Dir, clamp(a.Limit, 10, 30))
+				if err != nil {
+					return "", err
+				}
+				var b strings.Builder
+				for _, d := range dirs {
+					fmt.Fprintf(&b, "%10s  %d entries  %q\n", humanBytes(d.Bytes), d.Entries, d.Path)
+				}
+				if len(dirs) == 0 {
+					b.WriteString("(empty)\n")
+				}
+				if partial {
+					b.WriteString("(stopped early: too many files; totals are partial, narrow the directory)\n")
 				}
 				return b.String(), nil
 			}),
@@ -195,6 +220,10 @@ func processTable(ps []host.Process, self int) string {
 	}
 	return b.String()
 }
+
+// noParams is the schema of a tool that takes no arguments. The model sometimes
+// sends junk such as {"{}":"{}"} anyway; the tool ignores it.
+var noParams = schema("")
 
 func schema(props string, required ...string) json.RawMessage {
 	req, _ := json.Marshal(append([]string{}, required...))
@@ -264,7 +293,7 @@ func ContainerTools(c ContainerReader) []Tool {
 		{
 			Name:        "list_containers",
 			Description: "Every container with its image, state, health, exit code, restart count and uptime.",
-			Params:      schema(""),
+			Params:      noParams,
 			Run: withArgs(func(ctx context.Context, _ struct{}) (string, error) {
 				list, err := c.Details(ctx)
 				if err != nil {

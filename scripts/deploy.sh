@@ -35,7 +35,7 @@ run() {
 }
 
 locked=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 100)
-sandbox=(-v /var/lib/fieldmedic/sandbox:/sandbox:z -e FIELDMEDIC_SANDBOX=/sandbox)
+sandbox=(-v /var/lib/fieldmedic/sandbox:/sandbox:z -e FIELDMEDIC_SANDBOX=/sandbox -e FIELDMEDIC_HOST_SANDBOX=/var/lib/fieldmedic/sandbox)
 env_args=()
 [[ -f .env ]] && env_args=(--env-file .env)
 

@@ -41,6 +41,17 @@ func (s *Snapshot) LargestFiles(dir string, n int) ([]File, bool, error) {
 	return out[:min(n, len(out))], false, nil
 }
 
+func (s *Snapshot) DirectorySizes(dir string, n int) ([]Dir, bool, error) {
+	dir = path.Clean(dir)
+	sums := map[string]*Dir{}
+	for _, f := range s.Files {
+		if dir == "/" || strings.HasPrefix(f.Path, dir+"/") {
+			add(sums, dir, f.Path, false, f.Size)
+		}
+	}
+	return largestDirs(sums, n), false, nil
+}
+
 func (s *Snapshot) Tail(name string, n int) ([]string, error) {
 	lines, ok := s.Logs[path.Clean(name)]
 	if !ok {
