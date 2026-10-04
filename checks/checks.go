@@ -8,8 +8,20 @@ import (
 	"time"
 )
 
+// Name identifies a check; it's also the "check" field on its events.
+type Name string
+
+const (
+	NameCPU    Name = "cpu"
+	NameMemory Name = "memory"
+	NameDisk   Name = "disk"
+)
+
+// UsedPct is the Result.Data key every check reports, in percent.
+const UsedPct = "used_pct"
+
 type Check interface {
-	Name() string
+	Name() Name
 	Run(ctx context.Context) (Result, error)
 }
 

@@ -5,6 +5,7 @@ On-box LLM agent that diagnoses and repairs Linux machines. CS 329M, Shengyuan L
 ```bash
 make test               # vet + unit tests
 make ship               # rebase on main, PR, merge when CI passes, auto-deploy
+make e2e                # live check: fill the droplet's disk, expect a repair
 make dashboard          # open the dashboard (inject faults from there) and Grafana
 make install            # add the `fieldmedic` command to this machine
 fieldmedic status       # agent health and faults

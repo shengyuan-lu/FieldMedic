@@ -14,7 +14,7 @@ type fakeFault struct {
 	err           error
 }
 
-func (*fakeFault) Name() string        { return "fake" }
+func (*fakeFault) Name() Name          { return "fake" }
 func (*fakeFault) Description() string { return "test fault" }
 func (f *fakeFault) Start() error      { f.starts++; return f.err }
 func (f *fakeFault) Stop() error       { f.stops++; return nil }

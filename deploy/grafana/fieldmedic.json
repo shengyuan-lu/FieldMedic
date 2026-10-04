@@ -7,7 +7,7 @@
   "panels": [
     {
       "type": "timeseries",
-      "title": "Check usage (%) — what the agent sees",
+      "title": "Check usage (%), as the agent sees it",
       "gridPos": { "x": 0, "y": 0, "w": 12, "h": 9 },
       "fieldConfig": {
         "defaults": {
@@ -26,7 +26,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Host CPU, memory, disk (%) — Node Exporter",
+      "title": "Host CPU, memory, disk (%) from Node Exporter",
       "gridPos": { "x": 0, "y": 9, "w": 12, "h": 9 },
       "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
       "targets": [

@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
+	"github.com/shengyuan-lu/fieldmedic/faults"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -87,9 +88,9 @@ func runRecover(ctx context.Context, args []string) error {
 	return nil
 }
 
-func faultArg(args []string) (string, error) {
+func faultArg(args []string) (faults.Name, error) {
 	if len(args) != 1 {
 		return "", errors.New("expected one fault name; see `fieldmedic faults`")
 	}
-	return args[0], nil
+	return faults.Name(args[0]), nil
 }

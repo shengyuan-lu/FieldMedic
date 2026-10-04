@@ -13,8 +13,15 @@ import (
 // No quotes, globs, redirects or separators, so nothing can smuggle in a second command.
 var safeChars = regexp.MustCompile(`^[A-Za-z0-9 ./_+-]+$`)
 
+type Command string
+
+const (
+	Remove   Command = "rm"
+	Truncate Command = "truncate"
+)
+
 type Action struct {
-	Cmd  string
+	Cmd  Command
 	Path string // relative to the sandbox
 }
 
@@ -24,8 +31,8 @@ func Check(command, sandbox string) (Action, error) {
 	}
 	f := strings.Fields(command)
 	switch {
-	case len(f) == 2 && f[0] == "rm":
-	case len(f) == 4 && f[0] == "truncate" && f[1] == "-s" && f[2] == "0":
+	case len(f) == 2 && Command(f[0]) == Remove:
+	case len(f) == 4 && Command(f[0]) == Truncate && f[1] == "-s" && f[2] == "0":
 	default:
 		return Action{}, errors.New(`only "rm PATH" and "truncate -s 0 PATH" are allowed`)
 	}
@@ -33,7 +40,7 @@ func Check(command, sandbox string) (Action, error) {
 	if err != nil {
 		return Action{}, err
 	}
-	return Action{Cmd: f[0], Path: path}, nil
+	return Action{Cmd: Command(f[0]), Path: path}, nil
 }
 
 // inSandbox resolves symlinks so a link inside the sandbox can't point outside it.
@@ -67,9 +74,9 @@ func Run(a Action, sandbox string) error {
 	}
 	defer root.Close()
 	switch a.Cmd {
-	case "rm":
+	case Remove:
 		return root.Remove(a.Path)
-	case "truncate":
+	case Truncate:
 		f, err := root.OpenFile(a.Path, os.O_WRONLY|os.O_TRUNC, 0)
 		if err != nil {
 			return err

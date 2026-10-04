@@ -53,11 +53,11 @@ function renderBanner() {
   const hot = Object.keys(readings).filter(isHot).sort(order);
   const ago = inc ? (Date.now() - new Date(inc.start)) / 1000 : Infinity;
   let cls = "ok", title = "Healthy", detail = "Every vital is under its limit.";
-  if (inc?.status === "open") {
+  if (inc?.status === Status.OPEN) {
     cls = "busy";
     title = "Repairing…";
     detail = STEPS[progress(inc).step] + ": " + (inc.attempts.at(-1)?.diagnosis || inc.detail);
-  } else if (inc?.status === "escalated" && isHot("disk")) {
+  } else if (inc?.status === Status.ESCALATED && isHot("disk")) {
     cls = "bad";
     title = "Needs a human";
     detail = inc.reason;
@@ -65,7 +65,7 @@ function renderBanner() {
     cls = "bad";
     title = "Sick: " + hot.map((n) => `${label(n)} ${readings[n].pct.toFixed(0)}%`).join(", ");
     detail = "FieldMedic repairs disk problems in this version; other alerts are reported only.";
-  } else if (inc?.status === "repaired" && ago < 120) {
+  } else if (inc?.status === Status.REPAIRED && ago < 120) {
     title = `Recovered in ${inc.seconds.toFixed(1)}s`;
     detail = inc.detail;
   }
@@ -96,14 +96,14 @@ function renderIncident(inc) {
   const card = el("article", "incident " + inc.status);
   const head = el("div", "row");
   head.append(el("h3", "", `Incident ${inc.id} · ${fmtTime(inc.start)}`),
-    el("span", "chip " + inc.status, { open: "in progress", repaired: "repaired", escalated: "escalated", resolved: "cleared on its own" }[inc.status]));
+    el("span", "chip " + inc.status, { [Status.OPEN]: "in progress", [Status.REPAIRED]: "repaired", [Status.ESCALATED]: "escalated", [Status.RESOLVED]: "cleared on its own" }[inc.status]));
   card.append(head);
 
   const { step, failed } = progress(inc);
   const steps = el("ol", "steps");
   STEPS.forEach((name, i) => {
-    let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === "repaired" ? "done" : "now") : "";
-    if ((inc.status === "escalated" || inc.status === "resolved") && i > step) s = "skip";
+    let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === Status.REPAIRED ? "done" : "now") : "";
+    if ((inc.status === Status.ESCALATED || inc.status === Status.RESOLVED) && i > step) s = "skip";
     steps.append(el("li", s, name));
   });
   card.append(steps, el("p", "detail", inc.detail));
@@ -128,7 +128,7 @@ function renderIncident(inc) {
     if (a.error) box.append(el("p", "bad", "✕ " + a.error));
     card.append(box);
   });
-  if (inc.status === "escalated") card.append(el("p", "bad", "Escalated to a human: " + inc.reason));
+  if (inc.status === Status.ESCALATED) card.append(el("p", "bad", "Escalated to a human: " + inc.reason));
   if (inc.resolved) card.append(el("p", "muted", inc.resolved));
   return card;
 }
@@ -142,7 +142,7 @@ function renderFeed() {
   const all = $("all").checked;
   const shown = [];
   for (let i = events.length - 1; i >= 0 && shown.length < FEED_ROWS; i--) {
-    if (all || events[i].kind !== "observe") shown.push(events[i]);
+    if (all || events[i].kind !== Kind.OBSERVE) shown.push(events[i]);
   }
   $("feed").replaceChildren(...shown.map((e) => {
     const tr = el("tr");
@@ -156,7 +156,7 @@ function ingest(e) {
   if (events.length > 2000) events.shift();
   addEvent(incidents, e);
   const check = e.data?.check;
-  if (e.kind === "observe" && typeof e.data.used_pct === "number") {
+  if (e.kind === Kind.OBSERVE && typeof e.data.used_pct === "number") {
     const r = (readings[check] ??= { pct: 0, history: [] });
     r.pct = e.data.used_pct;
     r.history.push(r.pct);

@@ -10,7 +10,7 @@ import (
 
 type CPU struct{ Sample time.Duration }
 
-func (CPU) Name() string { return "cpu" }
+func (CPU) Name() Name { return NameCPU }
 
 func (c CPU) Run(ctx context.Context) (Result, error) {
 	p, err := sysinfo.CPUUsedPct(ctx, c.Sample)
@@ -20,6 +20,6 @@ func (c CPU) Run(ctx context.Context) (Result, error) {
 	p = round1(p)
 	return Result{
 		Summary: fmt.Sprintf("CPU %.1f%% busy", p),
-		Data:    map[string]any{"used_pct": p},
+		Data:    map[string]any{UsedPct: p},
 	}, nil
 }

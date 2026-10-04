@@ -9,7 +9,7 @@ import (
 
 type Memory struct{}
 
-func (Memory) Name() string { return "memory" }
+func (Memory) Name() Name { return NameMemory }
 
 func (Memory) Run(context.Context) (Result, error) {
 	m, err := sysinfo.ReadMemory()
@@ -19,6 +19,6 @@ func (Memory) Run(context.Context) (Result, error) {
 	p := round1(m.UsedPct())
 	return Result{
 		Summary: fmt.Sprintf("Memory %.1f%% used", p),
-		Data:    map[string]any{"used_pct": p, "total_bytes": m.TotalBytes},
+		Data:    map[string]any{UsedPct: p, "total_bytes": m.TotalBytes},
 	}, nil
 }

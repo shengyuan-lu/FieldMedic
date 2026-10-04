@@ -15,7 +15,7 @@ type MemoryHog struct {
 	buf       []byte
 }
 
-func (*MemoryHog) Name() string { return "memory" }
+func (*MemoryHog) Name() Name { return NameMemory }
 
 func (m *MemoryHog) Description() string {
 	return fmt.Sprintf("Hold memory until host usage reaches %.0f%%", m.TargetPct)

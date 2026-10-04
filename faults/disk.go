@@ -16,7 +16,7 @@ type DiskFill struct {
 	TargetPct float64
 }
 
-func (*DiskFill) Name() string { return "disk" }
+func (*DiskFill) Name() Name { return NameDisk }
 
 func (d *DiskFill) Description() string {
 	return fmt.Sprintf("Fill the disk to %.0f%% with a runaway log in the sandbox", d.TargetPct)

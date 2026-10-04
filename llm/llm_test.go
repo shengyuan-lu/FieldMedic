@@ -26,7 +26,7 @@ func fakeGroq(t *testing.T, content string) Client {
 func TestPropose(t *testing.T) {
 	c := fakeGroq(t, `{"command":"truncate -s 0 /sandbox/runaway.log","risk":"low"}`)
 	a, u, err := c.Propose(context.Background(), "m", "disk full")
-	if err != nil || a.Command != "truncate -s 0 /sandbox/runaway.log" || a.Risk != "low" || u != (Usage{120, 30}) {
+	if err != nil || a.Command != "truncate -s 0 /sandbox/runaway.log" || a.Risk != RiskLow || u != (Usage{120, 30}) {
 		t.Fatalf("a=%+v u=%+v err=%v", a, u, err)
 	}
 
