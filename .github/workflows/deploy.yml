@@ -25,7 +25,8 @@ jobs:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           HOST: ${{ secrets.DEPLOY_HOST }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          REF: ${{ inputs.ref || github.event.workflow_run.head_sha }}
+          # Automatic deploys take current main, so a late CI run for an older commit can't roll back.
+          REF: ${{ inputs.ref || 'origin/main' }}
         run: |
           [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref: $REF"; exit 1; }
           mkdir -p ~/.ssh
