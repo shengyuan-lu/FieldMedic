@@ -141,7 +141,8 @@ func TestOperatorRetry(t *testing.T) {
 	if err := c.Retry(ctx, 1); err == nil {
 		t.Fatal("retry before any incident")
 	}
-	a.Doctor.Step(ctx, "disk", checks.Result{Summary: "Disk 99%", Data: map[string]any{checks.UsedPct: 99.0}})
+	// An OOM kill opens an incident at once; other checks wait for their limit to hold.
+	a.Doctor.Step(ctx, "oom", checks.Result{Summary: "1 OOM kill", Data: map[string]any{checks.RecentKills: 1.0}})
 	a.Doctor.Wait()
 	if err := c.Retry(ctx, 1); err != nil {
 		t.Fatal(err)

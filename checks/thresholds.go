@@ -1,24 +1,31 @@
 package checks
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Thresholds are the limits that raise an alert, keyed by check name.
-// A metric is any numeric key in that check's Result.Data.
+// A metric is any numeric key in that check's Result.Data. For is how long a
+// check must stay over the limit before an incident opens: noisy metrics wait
+// longer, and a filling disk barely waits. Load is already a one-minute average
+// and spikes when short tasks pile up with the CPU idle, so it waits longest.
 var Thresholds = map[string][]Threshold{
-	"cpu":    {{Metric: UsedPct, Max: 90}},
-	"memory": {{Metric: UsedPct, Max: 85}},
-	"disk":   {{Metric: UsedPct, Max: 80}},
-	"load":   {{Metric: UsedPct, Max: 200}},
-	"swap":   {{Metric: UsedPct, Max: 80}},
-	"inodes": {{Metric: UsedPct, Max: 90}},
-	"oom":    {{Metric: RecentKills, Max: 1}},
+	"cpu":    {{Metric: UsedPct, Max: 90, For: 30 * time.Second}},
+	"memory": {{Metric: UsedPct, Max: 85, For: 30 * time.Second}},
+	"disk":   {{Metric: UsedPct, Max: 80, For: 10 * time.Second}},
+	"load":   {{Metric: UsedPct, Max: 200, For: 2 * time.Minute}},
+	"swap":   {{Metric: UsedPct, Max: 80, For: time.Minute}},
+	"inodes": {{Metric: UsedPct, Max: 90, For: 10 * time.Second}},
+	"oom":    {{Metric: RecentKills, Max: 1}}, // a kill already happened
 
-	"containers": {{Metric: Failing, Max: 1}},
+	"containers": {{Metric: Failing, Max: 1, For: 30 * time.Second}},
 }
 
 type Threshold struct {
 	Metric string
 	Max    float64
+	For    time.Duration
 }
 
 // String is the limit as people read it: "90%" for a percentage, else the number.

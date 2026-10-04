@@ -12,7 +12,7 @@ since_inject() {
 
 "$fm" recover "$fault" >/dev/null
 "$fm" inject "$fault" >/dev/null
-for _ in $(seq 60); do
+for _ in $(seq 120); do
   sleep 1
   out=$(since_inject)
   if grep -q ' Verify ' <<<"$out"; then
@@ -29,5 +29,5 @@ for _ in $(seq 60); do
 done
 echo "$out"
 "$fm" recover "$fault" >/dev/null
-echo "e2e $fault failed: no repair within 60s"
+echo "e2e $fault failed: no repair within 120s"
 exit 1
