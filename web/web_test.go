@@ -71,7 +71,7 @@ func TestPostWithoutHeaderIsRejected(t *testing.T) {
 
 func TestServesDashboard(t *testing.T) {
 	_, _, c := setup(t)
-	for _, path := range []string{"/", "/app.js", "/style.css", "/metrics"} {
+	for _, path := range []string{"/", "/app.js", "/incidents.js", "/style.css", "/metrics", "/api/thresholds"} {
 		resp, err := http.Get(c.BaseURL + path)
 		if err != nil {
 			t.Fatal(err)

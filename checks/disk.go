@@ -16,9 +16,9 @@ func (d Disk) Run(context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	p := info.UsedPct()
+	p := round1(info.UsedPct())
 	return Result{
-		Summary: fmt.Sprintf("disk %s %.1f%% used", d.Path, p),
+		Summary: fmt.Sprintf("Disk %s %.1f%% used", d.Path, p),
 		Data:    map[string]any{"path": d.Path, "used_pct": p},
 	}, nil
 }

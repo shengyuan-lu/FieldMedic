@@ -24,8 +24,8 @@ fm status
 fm inject cpu
 sleep 4
 fm recover cpu
-events=$(fm events -n 50)
+events=$(fm events -all -n 50)
 echo "$events"
 grep -q "injected cpu failure" <<<"$events"
-grep -q "observe.*cpu" <<<"$events"
+grep -q "observe.*CPU" <<<"$events"
 echo "smoke ok"

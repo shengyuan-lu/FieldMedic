@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
 )
@@ -36,6 +37,9 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		last, problems := a.Health()
 		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems}
+		if a.Doctor != nil {
+			h.Model = a.Doctor.Model
+		}
 		code := http.StatusOK
 		if len(problems) > 0 {
 			h.Status, code = "unhealthy", http.StatusServiceUnavailable
@@ -45,6 +49,10 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 	if a.Metrics != nil {
 		mux.Handle("GET /metrics", a.Metrics.Handler())
 	}
+
+	mux.HandleFunc("GET /api/thresholds", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, checks.Thresholds)
+	})
 
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		since, _ := strconv.Atoi(r.URL.Query().Get("since"))

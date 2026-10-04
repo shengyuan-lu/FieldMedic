@@ -14,7 +14,9 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/metrics"
+	"github.com/shengyuan-lu/fieldmedic/repair"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -40,9 +42,21 @@ func runAgent(ctx context.Context, args []string) error {
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
 		Sandbox:      os.Getenv("FIELDMEDIC_SANDBOX"),
 		Checks:       checks.All(),
-		Events:       events.NewLog(500, audit),
+		Events:       events.NewLog(1000, audit),
 		Metrics:      metrics.New(),
 		Log:          log,
+	}
+	if key := os.Getenv("GROQ_API_KEY"); key != "" && a.Sandbox != "" {
+		model := env("FIELDMEDIC_MODEL", "openai/gpt-oss-20b") // supports strict JSON on Groq
+		groq := llm.Client{URL: llm.GroqURL, Key: key}
+		a.Doctor = &repair.Doctor{
+			Sandbox: a.Sandbox,
+			Model:   model,
+			Record:  a.Record,
+			Propose: func(ctx context.Context, evidence string) (llm.Action, llm.Usage, error) {
+				return groq.Propose(ctx, model, evidence)
+			},
+		}
 	}
 	if *once {
 		a.Tick(ctx)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -20,6 +21,25 @@ func TestSinceAndCap(t *testing.T) {
 	}
 }
 
+func TestReadingsDontEvictDecisions(t *testing.T) {
+	l := NewLog(2, nil)
+	l.Add(Detect, "", nil) // 1
+	l.Add(Observe, "", nil)
+	l.Add(Propose, "", nil) // 3
+	l.Add(Observe, "", nil)
+	l.Add(Observe, "", nil) // 5
+	var ids []int
+	for _, e := range l.Since(0) {
+		ids = append(ids, e.ID)
+	}
+	if !slices.Equal(ids, []int{1, 3, 4, 5}) {
+		t.Fatalf("got %v", ids)
+	}
+	if got := l.Since(3); len(got) != 2 || got[0].ID != 4 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestAuditLog(t *testing.T) {
 	var buf bytes.Buffer
 	l := NewLog(1, &buf)
@@ -30,6 +50,9 @@ func TestAuditLog(t *testing.T) {
 	var first Event
 	if err := dec.Decode(&first); err != nil || first.Kind != Alert || first.Data["check"] != "disk" {
 		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	if dec.More() {
+		t.Fatal("readings shouldn't reach the audit log")
 	}
 	if l.Err() != nil {
 		t.Fatal(l.Err())
@@ -42,7 +65,7 @@ func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full")
 
 func TestAuditErrorIsReported(t *testing.T) {
 	l := NewLog(1, failWriter{})
-	l.Add(Observe, "", nil)
+	l.Add(Alert, "", nil)
 	if l.Err() == nil {
 		t.Fatal("want audit error")
 	}

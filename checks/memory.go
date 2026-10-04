@@ -16,9 +16,9 @@ func (Memory) Run(context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	p := m.UsedPct()
+	p := round1(m.UsedPct())
 	return Result{
-		Summary: fmt.Sprintf("memory %.1f%% used", p),
+		Summary: fmt.Sprintf("Memory %.1f%% used", p),
 		Data:    map[string]any{"used_pct": p, "total_bytes": m.TotalBytes},
 	}, nil
 }

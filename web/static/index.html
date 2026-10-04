@@ -9,19 +9,51 @@
 <body>
 <main>
   <header>
-    <h1>FieldMedic</h1>
-    <span id="health" class="pill">…</span>
-    <span id="version" class="muted"></span>
+    <div>
+      <h1>FieldMedic</h1>
+      <p class="muted">An LLM doctor living on this Linux machine</p>
+    </div>
+    <div class="meta">
+      <span id="health" class="pill">…</span>
+      <span id="doctor" class="muted"></span>
+      <span id="version" class="muted"></span>
+    </div>
   </header>
-  <div class="tiles" id="tiles">
-    <div class="tile"><span class="muted">Last tick</span><b id="tick">–</b></div>
-    <div class="tile"><span class="muted">Events</span><b id="count">0</b></div>
-  </div>
-  <h2>Faults</h2>
-  <div id="faults" class="faults"><span class="muted">injector unreachable</span></div>
-  <h2>Activity</h2>
-  <table><tbody id="feed"></tbody></table>
+
+  <section id="banner" class="banner ok">
+    <b id="banner-title">Connecting…</b>
+    <span id="banner-detail"></span>
+  </section>
+
+  <section>
+    <h2>Vitals</h2>
+    <div class="vitals" id="vitals"></div>
+  </section>
+
+  <section>
+    <h2>Make it sick</h2>
+    <div id="faults" class="faults"><span class="muted">Injector unreachable</span></div>
+  </section>
+
+  <section>
+    <h2>Scoreboard</h2>
+    <div class="score" id="score"></div>
+  </section>
+
+  <section>
+    <h2>Incidents</h2>
+    <div id="incidents"><p class="muted">No incidents yet. Fill the disk to watch FieldMedic repair it.</p></div>
+  </section>
+
+  <section>
+    <div class="row">
+      <h2>Activity</h2>
+      <label class="muted"><input type="checkbox" id="all"> show every reading</label>
+    </div>
+    <table><tbody id="feed"></tbody></table>
+  </section>
 </main>
+<script src="incidents.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

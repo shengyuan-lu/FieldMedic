@@ -8,10 +8,13 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → diagnos
 - `checks/`: one probe per file; register in `checks.All`; alert limits in `checks/thresholds.go`
 - `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
 - `sysinfo/`: /proc and disk stats parsers (fixture-tested)
-- `agent/`: tick loop
-- `events/`: activity feed, event kinds, JSONL audit log (`/var/log/fieldmedic/events.jsonl` on the droplet)
+- `agent/`: tick loop; hands disk readings to `repair`
+- `repair/`: one incident at a time: evidence → model → safety check → run → verify, two attempts then escalate
+- `llm/`: asks Groq for one repair action as strict JSON, reports token usage
+- `safety/`: allowlist (`rm PATH`, `truncate -s 0 PATH`), sandbox path checks, runs allowed commands
+- `events/`: activity feed, event kinds, JSONL audit log of decisions (readings stay out) (`/var/log/fieldmedic/events.jsonl` on the droplet)
 - `metrics/`: Prometheus `/metrics`
-- `web/`: agent HTTP API, dashboard (`web/static/`), API client
+- `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders; light theme for projectors), API client
 - `deploy/`: Prometheus and Grafana config
 - `scripts/`: deploy, bootstrap, uninstall (keeps audit log), smoke (CI end-to-end), `fieldmedic` (laptop CLI over SSH)
 

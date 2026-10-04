@@ -17,8 +17,9 @@ func (c CPU) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	p = round1(p)
 	return Result{
-		Summary: fmt.Sprintf("cpu %.1f%% busy", p),
+		Summary: fmt.Sprintf("CPU %.1f%% busy", p),
 		Data:    map[string]any{"used_pct": p},
 	}, nil
 }
