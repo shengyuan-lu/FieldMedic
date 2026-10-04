@@ -134,6 +134,9 @@ function reset() {
 }
 
 let polling = false;
+let pollTimer;
+// poll fetches what's new. Calling it early (after a button press) reschedules
+// the next poll rather than starting a second chain.
 async function poll() {
   if (polling) return;
   polling = true;
@@ -159,7 +162,8 @@ async function poll() {
     polling = false;
     state.nextPoll = Date.now() + delay;
     state.dirty = true;
-    setTimeout(poll, delay);
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, delay);
   }
   render();
 }
