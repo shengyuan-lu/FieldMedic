@@ -126,6 +126,13 @@ func (l *Log) Err() error {
 	return l.err
 }
 
+// LastID returns the newest event's ID, or 0 if there are none.
+func (l *Log) LastID() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.last
+}
+
 // Since returns events and readings with ID > id, oldest first.
 func (l *Log) Since(id int) []Event {
 	l.mu.Lock()

@@ -31,8 +31,9 @@ type Agent struct {
 	Doctor       *repair.Doctor   // optional; nil means observe only
 	Log          *slog.Logger
 
-	lastTick atomic.Int64    // unix nanos
-	breached map[string]bool // check/metric pairs over their limit; only Tick touches it
+	lastTick atomic.Int64      // unix nanos
+	breached map[string]bool   // check/metric pairs over their limit; only Tick touches it
+	failing  map[string]string // check -> its current error; only Tick touches it
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -81,9 +82,19 @@ func run(ctx context.Context, c checks.Check) (r checks.Result, err error) {
 // record logs one check's outcome and alerts when it crosses a limit. It reports
 // whether there was a reading.
 func (a *Agent) record(name string, r checks.Result, err error) bool {
+	if a.failing == nil {
+		a.failing = map[string]string{}
+	}
 	if err != nil {
-		a.Record(events.Error, "Check "+name+" failed: "+err.Error(), map[string]any{events.KeyCheck: name, "err": err.Error()})
+		if a.failing[name] != err.Error() { // once per new error, not every tick
+			a.Record(events.Error, "Check "+name+" failed: "+err.Error(), map[string]any{events.KeyCheck: name, "err": err.Error()})
+			a.failing[name] = err.Error()
+		}
 		return false
+	}
+	if _, ok := a.failing[name]; ok {
+		delete(a.failing, name)
+		a.Record(events.Recover, "Check "+name+" works again", map[string]any{events.KeyCheck: name})
 	}
 	data := map[string]any{events.KeyCheck: name}
 	for k, v := range r.Data {

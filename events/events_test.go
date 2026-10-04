@@ -77,10 +77,13 @@ func TestSinkErrorIsReportedUntilAWriteSucceeds(t *testing.T) {
 
 func TestSeedKeepsIDs(t *testing.T) {
 	l := NewLog(2, nil)
+	if l.LastID() != 0 {
+		t.Fatal("empty log has a last ID")
+	}
 	l.Seed([]Event{{ID: 4, Kind: Detect}, {ID: 9, Kind: Verify}, {ID: 7, Kind: Alert}, {ID: 12, Kind: Escalate}})
 	l.Add(Alert, "new", nil)
 	evs := l.Since(0)
-	if len(evs) != 2 || evs[0].ID != 12 || evs[1].ID != 13 {
+	if len(evs) != 2 || evs[0].ID != 12 || evs[1].ID != 13 || l.LastID() != 13 {
 		t.Fatalf("got %+v", evs)
 	}
 }

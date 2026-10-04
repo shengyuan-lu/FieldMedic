@@ -27,6 +27,8 @@ type Health struct {
 	LastTick time.Time `json:"last_tick"`
 	Model    string    `json:"model,omitempty"` // empty when repairs are off
 	Problems []string  `json:"problems,omitempty"`
+	// LastEvent lets the dashboard notice an agent restart that reset event IDs.
+	LastEvent int `json:"last_event"`
 }
 
 // Faults controls failure injection; faults.Client implements it.
@@ -56,7 +58,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		last, problems := a.Health()
-		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems}
+		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems, LastEvent: a.Events.LastID()}
 		if a.Doctor != nil {
 			h.Model = a.Doctor.Model
 		}

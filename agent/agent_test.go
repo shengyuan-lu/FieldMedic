@@ -122,3 +122,31 @@ func TestChecksRunConcurrentlyAndRecordInOrder(t *testing.T) {
 		t.Fatalf("order %v", got)
 	}
 }
+
+type flakyCheck struct{ errs []error }
+
+func (*flakyCheck) Name() string { return "flaky" }
+
+func (f *flakyCheck) Run(context.Context) (checks.Result, error) {
+	err := f.errs[0]
+	f.errs = f.errs[1:]
+	return checks.Result{Summary: "fine", Data: map[string]any{}}, err
+}
+
+func TestCheckErrorsAreRecordedOncePerChange(t *testing.T) {
+	down, other := errors.New("proxy down"), errors.New("timeout")
+	a := newTestAgent(&flakyCheck{errs: []error{down, down, down, other, nil, nil}})
+	for range 6 {
+		a.Tick(context.Background())
+	}
+	var got []string
+	for _, e := range a.Events.Since(0) {
+		if e.Kind != events.Observe {
+			got = append(got, string(e.Kind)+": "+e.Summary)
+		}
+	}
+	want := []string{"error: Check flaky failed: proxy down", "error: Check flaky failed: timeout", "recover: Check flaky works again"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q", got)
+	}
+}

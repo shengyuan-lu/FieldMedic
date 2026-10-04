@@ -20,44 +20,76 @@
     </div>
   </header>
 
+  <nav id="nav">
+    <a href="#overview">Overview</a>
+    <a href="#incidents">Incidents <span id="open-count" class="count" hidden></span></a>
+    <a href="#activity">Activity</a>
+    <a href="#history">History</a>
+  </nav>
+
   <section id="banner" class="banner ok">
     <b id="banner-title">Connecting…</b>
     <span id="banner-detail"></span>
   </section>
 
-  <section>
-    <h2>Vitals</h2>
-    <div class="vitals" id="vitals"></div>
-  </section>
+  <div data-page="overview">
+    <section>
+      <h2>Vitals</h2>
+      <div class="vitals" id="vitals"></div>
+    </section>
+    <section>
+      <div class="row"><h2>Latest incident</h2><a href="#incidents">All incidents →</a></div>
+      <div id="latest"></div>
+    </section>
+    <section>
+      <h2>Fault injection</h2>
+      <div id="faults" class="faults"><span class="muted">Injector unreachable</span></div>
+    </section>
+    <section>
+      <h2>Last hour</h2>
+      <div class="score" id="score"></div>
+    </section>
+  </div>
 
-  <section>
-    <h2>Fault injection</h2>
-    <div id="faults" class="faults"><span class="muted">Injector unreachable</span></div>
-  </section>
-
-  <section>
-    <h2>Scoreboard</h2>
-    <div class="score" id="score"></div>
-  </section>
-
-  <section>
-    <h2>Incidents</h2>
-    <div id="incidents"></div>
-  </section>
-
-  <section>
-    <div class="row">
-      <h2>Activity</h2>
-      <div class="segmented" role="group" aria-label="Activity filter">
-        <button id="show-key" class="on">Alerts &amp; Actions</button>
-        <button id="show-all">All</button>
+  <div data-page="incidents" hidden>
+    <section>
+      <h2>Incidents</h2>
+      <div class="table-wrap">
+      <table class="list">
+        <thead><tr><th>#</th><th>Started</th><th>Check</th><th>Status</th><th>Diagnosis</th><th>Attempts</th><th>Repair</th><th>Tokens</th></tr></thead>
+        <tbody id="incident-rows"></tbody>
+      </table>
       </div>
-    </div>
-    <table>
-      <thead><tr><th>Time</th><th>Action</th><th>Message</th></tr></thead>
-      <tbody id="feed"></tbody>
-    </table>
-  </section>
+      <p><button id="more" hidden>Load earlier incidents</button></p>
+    </section>
+  </div>
+
+  <div data-page="incident" hidden>
+    <section id="incident"></section>
+  </div>
+
+  <div data-page="activity" hidden>
+    <section>
+      <div class="row">
+        <h2>Activity</h2>
+        <div class="segmented" role="group" aria-label="Activity filter">
+          <button id="show-key" class="on">Alerts &amp; Actions</button>
+          <button id="show-all">All</button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>Time</th><th>Action</th><th>Message</th></tr></thead>
+        <tbody id="feed"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <div data-page="history" hidden>
+    <section>
+      <h2>All time</h2>
+      <div class="score" id="all-time"></div>
+    </section>
+  </div>
 </main>
 <script src="incidents.js"></script>
 <script src="app.js"></script>

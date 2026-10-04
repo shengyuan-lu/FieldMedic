@@ -1,0 +1,136 @@
+// Run with: node --test web/*.test.js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident } = require("./static/incidents.js");
+
+let nextId = 1;
+const ev = (kind, data = {}, summary = kind, time = "2026-10-03T12:00:00Z") => ({ id: nextId++, time, kind, summary, data });
+
+function fold(...evs) {
+  const s = newIncidents();
+  evs.forEach((e) => addEvent(s, e));
+  return s;
+}
+
+test("ignores events without an incident", () => {
+  const s = fold(ev(Kind.OBSERVE, { check: "cpu" }), ev(Kind.ALERT));
+  assert.equal(s.list.length, 0);
+  assert.equal(s.rev, 0);
+});
+
+test("rev counts changes per incident and overall", () => {
+  const s = fold(ev(Kind.DETECT, { incident: 1 }), ev(Kind.TOOL, { incident: 1 }), ev(Kind.DETECT, { incident: 2 }));
+  assert.equal(s.byId.get(1).rev, 2);
+  assert.equal(s.byId.get(2).rev, 1);
+  assert.equal(s.rev, 3);
+  pruneIncidents(s, new Date(0));
+  assert.equal(s.rev, 4);
+});
+
+test("investigation, repair and verification", () => {
+  const s = fold(
+    ev(Kind.DETECT, { incident: 1, check: "disk" }, "Disk 95%"),
+    ev(Kind.TOOL, { incident: 1, tool: "filesystems", args: "{}", output: "/ 95%", thinking: "check disks", latency_ms: 3 }),
+    ev(Kind.TOOL, { incident: 1, tool: "largest_files", args: '{"dir":"/sandbox"}', output: "big.log" }),
+    ev(Kind.PROPOSE, { incident: 1, command: "rm /sandbox/big.log", reason: "it is the log", steps: 3, input_tokens: 900, output_tokens: 60 }, "Log filled the disk"),
+    ev(Kind.EXECUTE, { incident: 1, command: "rm /sandbox/big.log" }),
+    ev(Kind.VERIFY, { incident: 1, seconds: 4.2 }, "Disk 40%, repaired in 4.2s"),
+  );
+  const inc = s.list[0];
+  assert.equal(inc.status, Status.REPAIRED);
+  assert.equal(inc.check, "disk");
+  assert.equal(inc.alert, "Disk 95%", "the alert survives the verify summary");
+  assert.equal(active(inc), false);
+  assert.equal(inc.attempts.length, 1);
+  const a = inc.attempts[0];
+  assert.deepEqual(a.steps.map((x) => x.tool), ["filesystems", "largest_files"]);
+  assert.equal(a.steps[0].thinking, "check disks");
+  assert.equal(a.decision.summary, "Log filled the disk");
+  assert.equal(a.decision.tokens, 960);
+  assert.equal(a.ran, true);
+  assert.equal(a.outcome, Outcome.FIXED);
+  assert.deepEqual(progress(inc), { step: 4, failed: false });
+  const st = stats(s);
+  assert.equal(st.repaired, 1);
+  assert.equal(st.median, 4.2);
+  assert.equal(st.calls, 3);
+  assert.equal(st.tokens, 960);
+});
+
+test("a fix that didn't help, then escalation with next steps", () => {
+  const s = fold(
+    ev(Kind.DETECT, { incident: 2, check: "cpu" }),
+    ev(Kind.TOOL, { incident: 2, tool: "list_processes" }),
+    ev(Kind.REJECT, { incident: 2, command: "kill 1", reason: "protected" }),
+    ev(Kind.PROPOSE, { incident: 2, command: "kill 42" }),
+    ev(Kind.EXECUTE, { incident: 2 }),
+    ev(Kind.TOOL, { incident: 2, tool: "list_processes" }), // second attempt starts
+    ev(Kind.PROPOSE, { incident: 2, command: "kill 43" }),
+    ev(Kind.EXECUTE, { incident: 2 }),
+    ev(Kind.ESCALATE, { incident: 2, diagnosis: "respawning", next_steps: ["check the supervisor"] }, "Still over the limit after 2 attempts"),
+    ev(Kind.NOTIFY, { incident: 2 }),
+  );
+  const inc = s.list[0];
+  assert.equal(inc.status, Status.ESCALATED);
+  assert.equal(inc.attempts.length, 2);
+  assert.equal(inc.attempts[0].rejected[0].command, "kill 1");
+  assert.equal(inc.attempts[0].outcome, Outcome.PERSISTED);
+  assert.equal(inc.attempts[1].outcome, Outcome.PERSISTED);
+  assert.deepEqual(inc.escalation.nextSteps, ["check the supervisor"]);
+  assert.equal(inc.escalation.diagnosis, "respawning");
+  assert.ok(inc.notified.ok);
+  assert.equal(active(inc), true);
+  addEvent(s, ev(Kind.RESOLVE, { incident: 2 }, "CPU 4%"));
+  assert.equal(active(inc), false, "an escalation that cleared needs no one");
+  assert.deepEqual(progress(inc), { step: 4, failed: true });
+  assert.equal(stats(s).rejected, 1);
+});
+
+test("operator retry reopens; failed investigation counts as an attempt", () => {
+  const s = fold(
+    ev(Kind.DETECT, { incident: 3, check: "memory" }),
+    ev(Kind.ERROR, { incident: 3, model: "m", input_tokens: 5 }, "Investigation failed: budget"),
+    ev(Kind.ESCALATE, { incident: 3 }, "could not decide"),
+    ev(Kind.OPERATOR, { incident: 3, action: "retry" }, "Operator asked to retry"),
+  );
+  const inc = s.list[0];
+  assert.equal(inc.status, Status.OPEN);
+  assert.equal(inc.attempts[0].error, "Investigation failed: budget");
+  assert.equal(inc.operator[0].action, "retry");
+  assert.equal(stats(s).tokens, 5);
+});
+
+test("progress while investigating and for a command failure", () => {
+  const s = fold(ev(Kind.DETECT, { incident: 4 }), ev(Kind.TOOL, { incident: 4, tool: "load" }));
+  assert.deepEqual(progress(s.list[0]), { step: 1, failed: false });
+  addEvent(s, ev(Kind.PROPOSE, { incident: 4, command: "kill 9" }));
+  addEvent(s, ev(Kind.ERROR, { incident: 4, command: "kill 9" }, "Command failed: no such process"));
+  assert.equal(s.list[0].attempts[0].runError, "Command failed: no such process");
+  assert.deepEqual(progress(s.list[0]), { step: 2, failed: true });
+});
+
+test("events arriving for several incidents keep them apart and ordered", () => {
+  const s = fold(ev(Kind.DETECT, { incident: 6 }), ev(Kind.DETECT, { incident: 5 }), ev(Kind.RESOLVE, { incident: 5 }));
+  assert.deepEqual(s.list.map((i) => i.id), [5, 6]);
+  assert.equal(s.byId.get(5).status, Status.RESOLVED);
+});
+
+test("prune drops old finished incidents but keeps open ones", () => {
+  const s = fold(
+    ev(Kind.DETECT, { incident: 7 }, "", "2026-10-03T10:00:00Z"),
+    ev(Kind.RESOLVE, { incident: 7 }, "", "2026-10-03T10:01:00Z"),
+    ev(Kind.DETECT, { incident: 8 }, "", "2026-10-03T10:00:00Z"),
+    ev(Kind.DETECT, { incident: 9 }, "", "2026-10-03T11:30:00Z"),
+    ev(Kind.RESOLVE, { incident: 9 }, "", "2026-10-03T11:31:00Z"),
+  );
+  pruneIncidents(s, new Date("2026-10-03T11:00:00Z"));
+  assert.deepEqual(s.list.map((i) => i.id), [8, 9]);
+  assert.equal(s.byId.has(7), false);
+});
+
+test("foldIncident builds one incident from history", () => {
+  const inc = foldIncident([ev(Kind.DETECT, { incident: 10, check: "oom" }), ev(Kind.RESOLVE, { incident: 10 })]);
+  assert.equal(inc.id, 10);
+  assert.equal(inc.status, Status.RESOLVED);
+  assert.equal(foldIncident([]), null);
+});

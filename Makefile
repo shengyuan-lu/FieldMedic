@@ -4,6 +4,7 @@ HOST := $(or $(FIELDMEDIC_HOST),lus20@157.230.175.5)
 
 test:
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
+	node --test web/*.test.js
 
 # Local agent + injector; dashboard at http://localhost:8080.
 run:
