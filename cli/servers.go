@@ -78,6 +78,9 @@ func runAgent(ctx context.Context, args []string) error {
 	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector, hist), log)
 }
 
+// defaultModel supports tool calling on Groq.
+const defaultModel = "openai/gpt-oss-20b"
+
 // Investigation limits: enough steps to look at processes, files and logs, and a
 // token cap so a confused model can't run up a bill.
 const (
@@ -86,7 +89,7 @@ const (
 )
 
 func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Client) *repair.Doctor {
-	model := env("FIELDMEDIC_MODEL", "openai/gpt-oss-20b")
+	model := env("FIELDMEDIC_MODEL", defaultModel)
 	groq := llm.Client{URL: llm.GroqURL, Key: key}
 	machine := host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox}
 	tools := harness.Tools(machine, os.Getpid())

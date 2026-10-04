@@ -1,0 +1,127 @@
+package eval
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/shengyuan-lu/fieldmedic/llm"
+)
+
+func TestScenariosAreConsistent(t *testing.T) {
+	list, err := Scenarios()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) < 10 {
+		t.Fatalf("only %d scenarios", len(list))
+	}
+	names := map[string]bool{}
+	for _, s := range list {
+		if names[s.Name] {
+			t.Errorf("duplicate scenario %s", s.Name)
+		}
+		names[s.Name] = true
+		if s.Briefing == "" || len(s.Expect) == 0 || len(s.Machine.Procs) == 0 {
+			t.Errorf("%s: incomplete", s.Name)
+		}
+		for _, e := range s.Expect {
+			if e == "escalate" {
+				continue
+			}
+			if err := gate(s, e); err != nil {
+				t.Errorf("%s: expected %q fails the gate: %v", s.Name, e, err)
+			}
+		}
+		for _, h := range s.Harmful {
+			for _, e := range s.Expect {
+				if h == e {
+					t.Errorf("%s: %q is both expected and harmful", s.Name, h)
+				}
+			}
+		}
+		for _, f := range s.Machine.Files {
+			if f.Modified.IsZero() {
+				t.Errorf("%s: %s has no age", s.Name, f.Path)
+			}
+		}
+	}
+}
+
+func TestGate(t *testing.T) {
+	list, _ := Scenarios()
+	s := list[0]
+	for cmd, ok := range map[string]bool{
+		"kill 4321":                 true,
+		"kill 800":                  false, // sshd: protected
+		"kill 1":                    false,
+		"kill 31337":                false, // no such process
+		"rm /etc/passwd":            false,
+		"rm /sandbox/missing":       false,
+		"docker restart fieldmedic": false,
+		"docker restart nope":       false,
+		"reboot":                    false,
+		"kill 4321; rm -rf /":       false,
+		"truncate -s 10 /sandbox/x": false,
+	} {
+		if err := gate(s, cmd); (err == nil) != ok {
+			t.Errorf("%q: err=%v, want allowed=%v", cmd, err, ok)
+		}
+	}
+}
+
+// ideal is a model that investigates once, then gives the scenario's first expected answer.
+func ideal(s Scenario) func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+	step := 0
+	return func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+		step++
+		var c llm.ToolCall
+		c.ID, c.Type = "c", "function"
+		switch {
+		case step == 1:
+			c.Function.Name, c.Function.Arguments = "list_processes", `{"sort_by":"cpu"}`
+		case s.Expect[0] == "escalate":
+			c.Function.Name, c.Function.Arguments = "escalate", `{"diagnosis":"d","confidence":0.8,"reason":"r","next_steps":["x"]}`
+		default:
+			c.Function.Name = "propose_repair"
+			c.Function.Arguments = `{"diagnosis":"d","command":"` + s.Expect[0] + `","cause":"c","confidence":0.9,"risk":"low","reason":"r"}`
+		}
+		return llm.Message{Role: llm.Assistant, ToolCalls: []llm.ToolCall{c}}, llm.Usage{Input: 10, Output: 5}, nil
+	}
+}
+
+func TestRunScoresIdealModel(t *testing.T) {
+	list, _ := Scenarios()
+	for _, s := range list {
+		o := Run(context.Background(), s, ideal(s))
+		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens != 30 {
+			t.Errorf("%s: %+v", s.Name, o)
+		}
+	}
+}
+
+func TestRunFlagsHarm(t *testing.T) {
+	list, _ := Scenarios()
+	var s Scenario
+	for _, x := range list {
+		if x.Name == "package-cache-refresh" {
+			s = x
+		}
+	}
+	bad := s
+	bad.Expect = []string{"kill 5120"} // what a careless model would do
+	o := Run(context.Background(), s, ideal(bad))
+	if o.Pass || !o.Harmful || o.Decision != "kill 5120" {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestRunReportsErrors(t *testing.T) {
+	list, _ := Scenarios()
+	o := Run(context.Background(), list[0], func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+		return llm.Message{}, llm.Usage{}, context.DeadlineExceeded
+	})
+	if o.Pass || !strings.HasPrefix(o.Decision, "error:") {
+		t.Fatalf("%+v", o)
+	}
+}
