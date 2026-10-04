@@ -51,7 +51,7 @@ func TestInjectThenStatus(t *testing.T) {
 		t.Fatalf("output:\n%s", got)
 	}
 	Run([]string{"events"})
-	if !strings.Contains(out.String(), "injected fake failure") {
+	if !strings.Contains(out.String(), "Injected fake fault") {
 		t.Fatalf("events missing inject:\n%s", out.String())
 	}
 }

@@ -3,7 +3,7 @@ const STEPS = ["Detected", "Diagnosed", "Safety check", "Executed", "Verified"];
 
 // Mirrors the event kinds in events/events.go.
 const Kind = Object.freeze({
-  OBSERVE: "observe", ALERT: "alert", ERROR: "error", INJECT: "inject", RECOVER: "recover",
+  START: "start", OBSERVE: "observe", ALERT: "alert", ERROR: "error", INJECT: "inject", RECOVER: "recover",
   DETECT: "detect", PROPOSE: "propose", ALLOW: "allow", REJECT: "reject",
   EXECUTE: "execute", VERIFY: "verify", ESCALATE: "escalate", RESOLVE: "resolve",
 });

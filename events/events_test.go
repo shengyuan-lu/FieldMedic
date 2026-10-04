@@ -59,6 +59,23 @@ func TestAuditLog(t *testing.T) {
 	}
 }
 
+func TestLoadReplaysDecisions(t *testing.T) {
+	var buf bytes.Buffer
+	old := NewLog(10, &buf)
+	old.Add(Detect, "disk full", map[string]any{"incident": 1})
+	old.Add(Verify, "repaired", map[string]any{"incident": 1})
+
+	l := NewLog(10, nil)
+	if err := l.Load(&buf); err != nil {
+		t.Fatal(err)
+	}
+	l.Add(Alert, "new", nil)
+	evs := l.Since(0)
+	if len(evs) != 3 || evs[0].Kind != Detect || evs[0].Data["incident"] != 1.0 || evs[2].ID != 3 {
+		t.Fatalf("got %+v", evs)
+	}
+}
+
 type failWriter struct{}
 
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }

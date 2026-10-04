@@ -33,7 +33,7 @@ type Agent struct {
 }
 
 func (a *Agent) Run(ctx context.Context) {
-	a.Record(events.Start, "fieldmedic started", map[string]any{"version": a.Version, "interval": a.Every.String()})
+	a.Record(events.Start, "FieldMedic started", map[string]any{"version": a.Version, "interval": a.Every.String()})
 	t := time.NewTicker(a.Every)
 	defer t.Stop()
 	for {
