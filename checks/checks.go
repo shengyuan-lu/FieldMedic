@@ -8,13 +8,6 @@ import (
 	"time"
 )
 
-// Check names, also the "check" field on their events.
-const (
-	NameCPU    = "cpu"
-	NameMemory = "memory"
-	NameDisk   = "disk"
-)
-
 // UsedPct is the Result.Data key every check reports, in percent.
 const UsedPct = "used_pct"
 

@@ -14,6 +14,7 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → diagnos
 - `safety/`: allowlist (`rm PATH`, `truncate -s 0 PATH`), sandbox path checks, runs allowed commands
 - `events/`: activity feed, event kinds, JSONL audit log of decisions (readings stay out) (`/var/log/fieldmedic/events.jsonl` on the droplet)
 - `metrics/`: Prometheus `/metrics`
+- `jsonhttp/`: JSON-over-HTTP helpers shared by the servers and clients
 - `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders; light theme for projectors), API client
 - `deploy/`: Prometheus and Grafana config
 - `scripts/`: deploy, bootstrap, uninstall (keeps audit log), smoke (CI end-to-end), e2e (live repair check), `fieldmedic` (laptop CLI over SSH)

@@ -9,7 +9,7 @@ import (
 
 type Disk struct{ Path string }
 
-func (Disk) Name() string { return NameDisk }
+func (Disk) Name() string { return "disk" }
 
 func (d Disk) Run(context.Context) (Result, error) {
 	info, err := sysinfo.ReadDisk(d.Path)

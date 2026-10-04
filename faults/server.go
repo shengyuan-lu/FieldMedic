@@ -2,21 +2,19 @@ package faults
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"strings"
+
+	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
 
 func Handler(in *Injector, version string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "version": version})
+		jsonhttp.Write(w, http.StatusOK, map[string]any{"status": "ok", "version": version})
 	})
 	mux.HandleFunc("GET /faults", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, in.List())
+		jsonhttp.Write(w, http.StatusOK, in.List())
 	})
 	mux.HandleFunc("POST /faults/{name}/start", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, in.Start(r.PathValue("name")))
@@ -38,16 +36,9 @@ func reply(w http.ResponseWriter, err error) {
 	}
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
-}
-
 // Client talks to an injector server.
 type Client struct {
 	BaseURL string
-	HTTP    *http.Client
 }
 
 func (c Client) List(ctx context.Context) ([]Status, error) {
@@ -68,21 +59,5 @@ func (c Client) do(ctx context.Context, method, path string, out any) error {
 	if err != nil {
 		return err
 	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("injector %s: %s: %s", path, resp.Status, strings.TrimSpace(string(msg)))
-	}
-	if out == nil {
-		return nil
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return jsonhttp.Do(req, out)
 }

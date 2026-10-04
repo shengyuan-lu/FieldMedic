@@ -10,7 +10,7 @@ import (
 
 type CPU struct{ Sample time.Duration }
 
-func (CPU) Name() string { return NameCPU }
+func (CPU) Name() string { return "cpu" }
 
 func (c CPU) Run(ctx context.Context) (Result, error) {
 	p, err := sysinfo.CPUUsedPct(ctx, c.Sample)

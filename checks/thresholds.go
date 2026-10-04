@@ -3,9 +3,9 @@ package checks
 // Thresholds are the limits that raise an alert, keyed by check name.
 // A metric is any numeric key in that check's Result.Data.
 var Thresholds = map[string][]Threshold{
-	NameCPU:    {{Metric: UsedPct, Max: 90}},
-	NameMemory: {{Metric: UsedPct, Max: 85}},
-	NameDisk:   {{Metric: UsedPct, Max: 80}},
+	"cpu":    {{Metric: UsedPct, Max: 90}},
+	"memory": {{Metric: UsedPct, Max: 85}},
+	"disk":   {{Metric: UsedPct, Max: 80}},
 }
 
 type Threshold struct {

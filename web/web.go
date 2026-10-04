@@ -4,7 +4,6 @@ package web
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"io/fs"
 	"net/http"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
 
 //go:embed static
@@ -44,19 +44,19 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 		if len(problems) > 0 {
 			h.Status, code = "unhealthy", http.StatusServiceUnavailable
 		}
-		writeJSON(w, code, h)
+		jsonhttp.Write(w, code, h)
 	})
 	if a.Metrics != nil {
 		mux.Handle("GET /metrics", a.Metrics.Handler())
 	}
 
 	mux.HandleFunc("GET /api/thresholds", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, checks.Thresholds)
+		jsonhttp.Write(w, http.StatusOK, checks.Thresholds)
 	})
 
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
-		writeJSON(w, http.StatusOK, a.Events.Since(since))
+		jsonhttp.Write(w, http.StatusOK, a.Events.Since(since))
 	})
 
 	mux.HandleFunc("GET /api/faults", func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +65,7 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-		writeJSON(w, http.StatusOK, list)
+		jsonhttp.Write(w, http.StatusOK, list)
 	})
 
 	mux.HandleFunc("POST /api/faults/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +95,4 @@ func Handler(a *agent.Agent, fc Faults) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
 }
