@@ -47,7 +47,7 @@ func (d *Doctor) Step(ctx context.Context, r checks.Result) {
 			d.record(events.Verify, fmt.Sprintf("Disk back to %.1f%%, repaired in %.1fs", used, secs),
 				map[string]any{checks.UsedPct: used, "seconds": secs})
 		default:
-			d.record(events.Resolve, fmt.Sprintf("Disk back to %.1f%% without FieldMedic's fix", used),
+			d.record(events.Resolve, fmt.Sprintf("Disk back to %.1f%%, resolved without automated repair", used),
 				map[string]any{checks.UsedPct: used})
 		}
 		d.cur = nil
@@ -80,7 +80,7 @@ func (d *Doctor) attempt(ctx context.Context, used, limit float64) {
 	inc := d.cur
 	ev, err := evidence(d.Sandbox, used, limit, inc.last)
 	if err != nil {
-		d.escalate("can't read the sandbox: " + err.Error())
+		d.escalate("Cannot read the sandbox: " + err.Error())
 		return
 	}
 	start := time.Now()
@@ -89,14 +89,14 @@ func (d *Doctor) attempt(ctx context.Context, used, limit float64) {
 		"input_tokens": usage.Input, "output_tokens": usage.Output}
 	if err != nil {
 		d.record(events.Error, "model call failed: "+err.Error(), data)
-		d.escalate("the model couldn't propose a fix")
+		d.escalate("The model could not propose a repair")
 		return
 	}
 	data["command"], data["cause_path"], data["confidence"], data["risk"], data["reason"] =
 		a.Command, a.CausePath, a.Confidence, a.Risk, a.Reason
 	d.record(events.Propose, a.Diagnosis, data)
 	if a.Escalate || a.Command == "" {
-		d.escalate("the model asked for a human: " + a.Reason)
+		d.escalate("The model requested operator review: " + a.Reason)
 		return
 	}
 	act, err := safety.Check(a.Command, d.Sandbox)

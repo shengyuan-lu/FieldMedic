@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const fmtTime = (t) => new Date(t).toLocaleTimeString();
+const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false }); // 24-hour, e.g. 18:22:50
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk" }; // also the display order
 const label = (name) => NAMES[name] || name;
 const FEED_ROWS = 100;
@@ -52,19 +52,19 @@ function renderBanner() {
   const inc = incidents.list[incidents.list.length - 1];
   const hot = Object.keys(readings).filter(isHot).sort(order);
   const ago = inc ? (Date.now() - new Date(inc.start)) / 1000 : Infinity;
-  let cls = "ok", title = "Healthy", detail = "Every vital is under its limit.";
+  let cls = "ok", title = "Healthy", detail = "All vitals are within their limits.";
   if (inc?.status === Status.OPEN) {
     cls = "busy";
     title = "Repairing…";
     detail = STEPS[progress(inc).step] + ": " + (inc.attempts.at(-1)?.diagnosis || inc.detail);
   } else if (inc?.status === Status.ESCALATED && isHot("disk")) {
     cls = "bad";
-    title = "Needs a human";
+    title = "Escalated to operator";
     detail = inc.reason;
   } else if (hot.length) {
     cls = "bad";
-    title = "Sick: " + hot.map((n) => `${label(n)} ${readings[n].pct.toFixed(0)}%`).join(", ");
-    detail = "FieldMedic repairs disk problems in this version; other alerts are reported only.";
+    title = "Alert: " + hot.map((n) => `${label(n)} ${readings[n].pct.toFixed(0)}%`).join(", ");
+    detail = "Automated repair covers disk in this release. CPU and memory alerts are monitored only.";
   } else if (inc?.status === Status.REPAIRED && ago < 120) {
     title = `Recovered in ${inc.seconds.toFixed(1)}s`;
     detail = inc.detail;
@@ -96,7 +96,7 @@ function renderIncident(inc) {
   const card = el("article", "incident " + inc.status);
   const head = el("div", "row");
   head.append(el("h3", "", `Incident ${inc.id} · ${fmtTime(inc.start)}`),
-    el("span", "chip " + inc.status, { [Status.OPEN]: "in progress", [Status.REPAIRED]: "repaired", [Status.ESCALATED]: "escalated", [Status.RESOLVED]: "cleared on its own" }[inc.status]));
+    el("span", "chip " + inc.status, { [Status.OPEN]: "in progress", [Status.REPAIRED]: "repaired", [Status.ESCALATED]: "escalated", [Status.RESOLVED]: "resolved externally" }[inc.status]));
   card.append(head);
 
   const { step, failed } = progress(inc);
@@ -128,7 +128,7 @@ function renderIncident(inc) {
     if (a.error) box.append(el("p", "bad", "✕ " + a.error));
     card.append(box);
   });
-  if (inc.status === Status.ESCALATED) card.append(el("p", "bad", "Escalated to a human: " + inc.reason));
+  if (inc.status === Status.ESCALATED) card.append(el("p", "bad", "Escalated to operator: " + inc.reason));
   if (inc.resolved) card.append(el("p", "muted", inc.resolved));
   return card;
 }
@@ -188,7 +188,7 @@ async function poll() {
     const h = await fetch("healthz").then((r) => r.json());
     $("health").textContent = "agent " + h.status;
     $("health").className = "pill " + (h.status === "ok" ? "ok" : "bad");
-    $("doctor").textContent = h.model ? "Doctor: " + h.model : "Repairs off (no GROQ_API_KEY)";
+    $("doctor").textContent = h.model ? "Model: " + h.model : "Automated repair off (no GROQ_API_KEY)";
     $("version").textContent = h.version;
 
     const batch = await fetch("api/events?since=" + last).then((r) => r.json());
