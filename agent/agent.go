@@ -10,6 +10,8 @@ import (
 	"os"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
@@ -61,7 +63,7 @@ func (a *Agent) runCheck(ctx context.Context, c checks.Check) (checks.Result, bo
 	name := c.Name()
 	r, err := c.Run(ctx)
 	if err != nil {
-		a.Record(events.Error, name+" check failed", map[string]any{"check": name, "err": err.Error()})
+		a.Record(events.Error, "Check "+name+" failed", map[string]any{"check": name, "err": err.Error()})
 		return r, false
 	}
 	data := map[string]any{"check": name}
@@ -110,6 +112,9 @@ func (a *Agent) Health() (time.Time, []string) {
 // Record adds an event to the dashboard feed and, except for readings (Prometheus
 // keeps those), to the structured log.
 func (a *Agent) Record(kind events.Kind, summary string, data map[string]any) {
+	if r, n := utf8.DecodeRuneInString(summary); n > 0 {
+		summary = string(unicode.ToUpper(r)) + summary[n:] // the model's diagnosis may start lowercase
+	}
 	a.Events.Add(kind, summary, data)
 	a.Metrics.Record(string(kind), data)
 	if kind != events.Observe {

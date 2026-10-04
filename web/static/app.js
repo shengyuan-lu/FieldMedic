@@ -140,6 +140,19 @@ function renderIncidents() {
   $("incidents").replaceChildren(...incidents.list.slice(-5).reverse().map(renderIncident));
 }
 
+// message shows the event summary with any command in it set as inline code.
+function message(e) {
+  const td = el("td");
+  const cmd = e.data?.command;
+  const at = cmd ? e.summary.indexOf(cmd) : -1;
+  if (at < 0) {
+    td.textContent = e.summary;
+  } else {
+    td.append(e.summary.slice(0, at), el("code", "inline", cmd), e.summary.slice(at + cmd.length));
+  }
+  return td;
+}
+
 function renderFeed() {
   const shown = [];
   for (let i = events.length - 1; i >= 0 && shown.length < FEED_ROWS; i--) {
@@ -147,7 +160,7 @@ function renderFeed() {
   }
   $("feed").replaceChildren(...shown.map((e) => {
     const tr = el("tr");
-    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, kindLabel(e.kind)), el("td", "", e.summary));
+    tr.append(el("td", "time", fmtTime(e.time)), el("td", "kind k-" + e.kind, kindLabel(e.kind)), message(e));
     return tr;
   }));
 }

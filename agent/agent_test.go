@@ -65,6 +65,14 @@ func TestTickAlertsOnceWhenThresholdIsCrossed(t *testing.T) {
 	}
 }
 
+func TestRecordCapitalizesSummary(t *testing.T) {
+	a := newTestAgent()
+	a.Record(events.Propose, "large log file", nil)
+	if got := a.Events.Since(0)[0].Summary; got != "Large log file" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestHealthReportsMissingSandbox(t *testing.T) {
 	a := newTestAgent()
 	a.Sandbox = t.TempDir() + "/missing"
