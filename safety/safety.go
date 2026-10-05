@@ -65,18 +65,18 @@ func (p Policy) Check(command string) (Action, error) {
 	switch a.Cmd {
 	case Remove, Truncate:
 		if a.Path, err = p.regularFile(a.Path); err != nil {
-			return Action{}, err
+			return Action{}, broke(RuleFile, err)
 		}
 	case Kill, ForceKill, Renice, Ionice:
 		if err := killable(a.PID); err != nil {
-			return Action{}, err
+			return Action{}, broke(RuleProcess, err)
 		}
 	}
 	if a.Cmd == Renice {
 		if cur, err := niceOf(a.PID); err != nil {
-			return Action{}, err
+			return Action{}, broke(RuleLowers, err)
 		} else if a.Nice <= cur {
-			return Action{}, fmt.Errorf("process %d already runs at nice %d; renice may only lower its priority", a.PID, cur)
+			return Action{}, broke(RuleLowers, fmt.Errorf("process %d already runs at nice %d; renice may only lower its priority", a.PID, cur))
 		}
 	}
 	return a, nil
@@ -88,14 +88,14 @@ func (p Policy) Check(command string) (Action, error) {
 // Path is still absolute. docker says whether docker restart is on offer.
 func Parse(command string, docker bool) (Action, error) {
 	if !safeChars.MatchString(command) {
-		return Action{}, errors.New("command has disallowed characters")
+		return Action{}, broke(RuleChars, errors.New("command has disallowed characters"))
 	}
 	f := strings.Fields(command)
 	switch {
 	case len(f) == 2 && Command(f[0]) == Remove, len(f) == 4 && Command(f[0]) == Truncate && f[1] == "-s" && f[2] == "0":
 		path := f[len(f)-1]
 		if !filepath.IsAbs(path) {
-			return Action{}, fmt.Errorf("%s: path must be absolute", path)
+			return Action{}, broke(RulePath, fmt.Errorf("%s: path must be absolute", path))
 		}
 		return Action{Cmd: Command(f[0]), Path: path}, nil
 	case len(f) == 2 && Command(f[0]) == Kill, len(f) == 3 && Command(f[0]) == Kill && f[1] == "-9":
@@ -110,7 +110,7 @@ func Parse(command string, docker bool) (Action, error) {
 	case len(f) == 5 && Command(f[0]) == Renice && f[1] == "-n" && f[3] == "-p":
 		n, err := strconv.Atoi(f[2])
 		if err != nil || n < 1 || n > maxNice {
-			return Action{}, fmt.Errorf("renice: priority %s must be 1 to %d", f[2], maxNice)
+			return Action{}, broke(RuleNice, fmt.Errorf("renice: priority %s must be 1 to %d", f[2], maxNice))
 		}
 		pid, err := parsePID(f[4])
 		if err != nil {
@@ -126,7 +126,7 @@ func Parse(command string, docker bool) (Action, error) {
 	case docker && len(f) == 3 && f[0] == "docker" && f[1] == "restart":
 		name, err := restartable(f[2])
 		if err != nil {
-			return Action{}, err
+			return Action{}, broke(RuleContainer, err)
 		}
 		return Action{Cmd: Restart, Container: name}, nil
 	}
@@ -134,7 +134,7 @@ func Parse(command string, docker bool) (Action, error) {
 	if docker {
 		allowed += ` and "docker restart NAME"`
 	}
-	return Action{}, errors.New("only " + allowed + " are allowed")
+	return Action{}, broke(RuleCommand, errors.New("only "+allowed+" are allowed"))
 }
 
 // regularFile returns the absolute path relative to Root if it names a regular file there.
