@@ -47,6 +47,11 @@ func engine(t *testing.T) (Docker, *[]string) {
 		}
 		w.Write(append(frame(1, "GET / 200\n"), frame(2, "upstream timed out\n")...))
 	})
+	mux.HandleFunc("GET /containers/web/stats", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"cpu_stats":{"cpu_usage":{"total_usage":3000},"system_cpu_usage":20000,"online_cpus":2},
+			"precpu_stats":{"cpu_usage":{"total_usage":1000},"system_cpu_usage":10000},
+			"memory_stats":{"usage":500,"limit":1000,"stats":{"inactive_file":100}}}`))
+	})
 	mux.HandleFunc("POST /containers/{name}/restart", func(w http.ResponseWriter, r *http.Request) {
 		restarted = append(restarted, r.PathValue("name"))
 		w.WriteHeader(http.StatusNoContent)
@@ -147,5 +152,15 @@ func TestDemux(t *testing.T) {
 	}
 	if got := string(demux(nil)); got != "" {
 		t.Errorf("empty: %q", got)
+	}
+}
+
+// Only running containers are measured: CPU is the share of the host's CPU
+// time, times its cores; memory leaves out page cache the kernel can drop.
+func TestStats(t *testing.T) {
+	d, _ := engine(t)
+	got, err := d.Stats(context.Background())
+	if err != nil || len(got) != 1 || got[0].Name != "web" || got[0].CPUPct != 40 || got[0].MemBytes != 400 || got[0].MemLimit != 1000 {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }

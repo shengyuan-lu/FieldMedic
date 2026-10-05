@@ -1,6 +1,6 @@
 // Package safety checks commands proposed by the model and runs the allowed ones.
-// The model may delete or empty regular files, stop processes and restart
-// containers that aren't protected, nothing else.
+// The model may delete or empty regular files, stop processes or lower their
+// priority, and restart containers, all unless protected, and nothing else.
 package safety
 
 import (
@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -21,16 +22,23 @@ var safeChars = regexp.MustCompile(`^[A-Za-z0-9 ./_+-]+$`)
 type Command string
 
 const (
-	Remove   Command = "rm"
-	Truncate Command = "truncate"
-	Kill     Command = "kill"
-	Restart  Command = "docker restart"
+	Remove    Command = "rm"
+	Truncate  Command = "truncate"
+	Kill      Command = "kill"
+	ForceKill Command = "kill -9"
+	Renice    Command = "renice"
+	Ionice    Command = "ionice"
+	Restart   Command = "docker restart"
 )
+
+// maxNice is the lowest CPU priority; renice may only lower a process toward it.
+const maxNice = 19
 
 type Action struct {
 	Cmd       Command
 	Path      string // rm and truncate: relative to Policy.Root
-	PID       int    // kill
+	PID       int    // kill, renice, ionice
+	Nice      int    // renice
 	Container string // docker restart
 }
 
@@ -59,12 +67,36 @@ func (p Policy) Check(command string) (Action, error) {
 			return Action{}, err
 		}
 		return Action{Cmd: Command(f[0]), Path: path}, nil
-	case len(f) == 2 && Command(f[0]) == Kill:
-		pid, err := killable(f[1])
+	case len(f) == 2 && Command(f[0]) == Kill, len(f) == 3 && f[0] == "kill" && f[1] == "-9":
+		pid, err := killable(f[len(f)-1])
 		if err != nil {
 			return Action{}, err
 		}
+		if len(f) == 3 {
+			return Action{Cmd: ForceKill, PID: pid}, nil
+		}
 		return Action{Cmd: Kill, PID: pid}, nil
+	case len(f) == 5 && Command(f[0]) == Renice && f[1] == "-n" && f[3] == "-p":
+		n, err := strconv.Atoi(f[2])
+		if err != nil || n < 1 || n > maxNice {
+			return Action{}, fmt.Errorf("renice: priority %s must be 1 to %d", f[2], maxNice)
+		}
+		pid, err := killable(f[4])
+		if err != nil {
+			return Action{}, err
+		}
+		if cur, err := niceOf(pid); err != nil {
+			return Action{}, err
+		} else if n <= cur {
+			return Action{}, fmt.Errorf("process %d already runs at nice %d; renice may only lower its priority", pid, cur)
+		}
+		return Action{Cmd: Renice, PID: pid, Nice: n}, nil
+	case len(f) == 5 && Command(f[0]) == Ionice && f[1] == "-c" && f[2] == "3" && f[3] == "-p":
+		pid, err := killable(f[4])
+		if err != nil {
+			return Action{}, err
+		}
+		return Action{Cmd: Ionice, PID: pid}, nil
 	case len(f) == 3 && f[0] == "docker" && f[1] == "restart" && p.Containers != nil:
 		name, err := restartable(f[2])
 		if err != nil {
@@ -72,7 +104,7 @@ func (p Policy) Check(command string) (Action, error) {
 		}
 		return Action{Cmd: Restart, Container: name}, nil
 	}
-	allowed := `"rm PATH", "truncate -s 0 PATH" and "kill PID"`
+	allowed := `"rm PATH", "truncate -s 0 PATH", "kill PID", "kill -9 PID", "renice -n N -p PID" and "ionice -c 3 -p PID"`
 	if p.Containers != nil {
 		allowed += ` and "docker restart NAME"`
 	}
@@ -112,8 +144,15 @@ func (p Policy) openRoot() (*os.Root, error) {
 // Run performs a checked action.
 func (p Policy) Run(ctx context.Context, a Action) error {
 	switch a.Cmd {
+	// Other users' processes need CAP_KILL and CAP_SYS_NICE, granted in the Dockerfile.
 	case Kill:
-		return syscall.Kill(a.PID, syscall.SIGTERM) // other users' processes need CAP_KILL, granted in the Dockerfile
+		return syscall.Kill(a.PID, syscall.SIGTERM)
+	case ForceKill:
+		return syscall.Kill(a.PID, syscall.SIGKILL)
+	case Renice:
+		return syscall.Setpriority(syscall.PRIO_PROCESS, a.PID, a.Nice)
+	case Ionice:
+		return ioniceIdle(a.PID)
 	case Restart:
 		return p.Containers.Restart(ctx, a.Container)
 	}

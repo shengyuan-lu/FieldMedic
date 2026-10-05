@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseIO(t *testing.T) {
@@ -74,4 +75,22 @@ func TestProcessIOSeesOtherProcesses(t *testing.T) {
 		}
 	}
 	t.Fatalf("child %d not among %d processes", child.Process.Pid, len(list))
+}
+
+func TestProcessTrend(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	child := exec.Command("sleep", "30")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer child.Process.Kill()
+	pts, err := (&Live{}).ProcessTrend(context.Background(), child.Process.Pid, 3, 50*time.Millisecond)
+	if err != nil || len(pts) != 3 || pts[2].Seconds <= 0 || pts[2].RSSBytes == 0 {
+		t.Fatalf("got %+v, %v", pts, err)
+	}
+	if _, err := (&Live{}).ProcessTrend(context.Background(), 1<<30, 3, time.Millisecond); err == nil {
+		t.Fatal("want error for a missing process")
+	}
 }

@@ -35,6 +35,24 @@ func machine() *host.Snapshot {
 			{PID: 901, Name: "rpm", Path: "/var/tmp/old.db", Size: 2 << 30, Deleted: true},
 			{PID: 800, Name: "sshd", Path: "/var/log/secure.1", Size: 3 << 30, Deleted: true},
 		},
+		Pressures: []host.Pressure{{Resource: "cpu", Some: [3]float64{80, 60, 20}}, {Resource: "io", Some: [3]float64{1, 0.5, 0}, Full: [3]float64{0.5, 0, 0}}},
+		Trends: map[int][]host.TrendPoint{
+			900: {{RSSBytes: 300 << 20}, {Seconds: 2, CPUPct: 95, RSSBytes: 340 << 20}, {Seconds: 4, CPUPct: 96, RSSBytes: 380 << 20},
+				{Seconds: 6, CPUPct: 95, RSSBytes: 420 << 20}, {Seconds: 8, CPUPct: 94, RSSBytes: 460 << 20}, {Seconds: 10, CPUPct: 95, RSSBytes: 500 << 20}},
+			901: {{RSSBytes: 900 << 20}, {Seconds: 2, CPUPct: 1, RSSBytes: 900 << 20}}, // exited after two samples
+		},
+		Kernel: []host.KernelLine{
+			{Time: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC), Text: "EXT4-fs (vda1): mounted"},
+			{Time: time.Date(2026, 10, 4, 12, 5, 0, 0, time.UTC), Level: 3, Text: "Out of memory: Killed process 812 (java)"},
+		},
+		Conns: []host.Conn{
+			{Local: "0.0.0.0:22", Remote: "0.0.0.0:0", State: "LISTEN", PID: 800, Name: "sshd"},
+			{Local: "10.0.0.5:22", Remote: "203.0.113.9:40001", State: "SYN_RECV"},
+			{Local: "10.0.0.5:22", Remote: "203.0.113.9:40002", State: "SYN_RECV"},
+			{Local: "10.0.0.5:22", Remote: "198.51.100.1:50000", State: "ESTABLISHED", PID: 800, Name: "sshd"},
+		},
+		DiskIO: []host.DiskActivity{{Device: "vda", UtilPct: 98, WritesPerSec: 400, WriteBytesPerSec: 80 << 20, AwaitMs: 45}},
+		Jobs:   []host.Job{{Source: "/etc/crontab", Schedule: "0 2 * * *", Command: "/usr/local/bin/backup"}},
 		IO: []host.ProcessIO{
 			{PID: 800, Name: "sshd", WritePerSec: 0, WriteBytes: 1 << 20},
 			{PID: 900, Name: "dnf", WritePerSec: 50 << 20, ReadPerSec: 1 << 20, WriteBytes: 4 << 30},
@@ -178,6 +196,10 @@ type fakeContainers struct{ list []host.Container }
 
 func (f fakeContainers) Details(context.Context) ([]host.Container, error) { return f.list, nil }
 
+func (f fakeContainers) Stats(context.Context) ([]host.ContainerStats, error) {
+	return []host.ContainerStats{{Name: "db", CPUPct: 3, MemBytes: 200 << 20, MemLimit: 1 << 30}, {Name: "web", CPUPct: 97.5, MemBytes: 50 << 20}}, nil
+}
+
 func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, error) {
 	if name != "web" {
 		return nil, errors.New("no such container: " + name)
@@ -245,6 +267,40 @@ func TestOpenFiles(t *testing.T) {
 func TestProcessIO(t *testing.T) {
 	got := lines(run(t, "process_io", `{"limit":1}`))
 	if len(got) != 1 || got[0] != "pid=900 name=dnf write=50.0MiB/s read=1.0MiB/s written=4.0GiB read_total=0B" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSignalTools(t *testing.T) {
+	if got := run(t, "pressure", `{}`); !strings.Contains(got, "cpu    some waited 80.0% 60.0% 20.0%") {
+		t.Errorf("pressure: %q", got)
+	}
+	if got := run(t, "process_trend", `{"pid":900}`); !strings.Contains(got, "t=10s cpu=95.0% rss=500.0MiB") || !strings.Contains(got, "memory changed by +200.0MiB in 10s") {
+		t.Errorf("trend: %q", got)
+	}
+	if got := run(t, "process_trend", `{"pid":901}`); !strings.Contains(got, "exited while being watched") {
+		t.Errorf("exited: %q", got)
+	}
+	if got := run(t, "kernel_log", `{"match":"OUT OF MEMORY"}`); got != "12:05:00 Out of memory: Killed process 812 (java)\n" {
+		t.Errorf("kernel_log: %q", got)
+	}
+	got := run(t, "network_connections", `{}`)
+	for _, want := range []string{"0.0.0.0:22 pid=800 name=sshd", "ESTABLISHED=1 SYN_RECV=2", "203.0.113.9 2\n  198.51.100.1 1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("connections missing %q in %q", want, got)
+		}
+	}
+	if got := run(t, "disk_activity", `{}`); got != "vda busy=98% reads=0/s writes=400/s read=0B/s write=80.0MiB/s wait=45.0ms\n" {
+		t.Errorf("disk_activity: %q", got)
+	}
+	if got := run(t, "scheduled_jobs", `{}`); got != "/etc/crontab: \"0 2 * * *\" runs \"/usr/local/bin/backup\"\n" {
+		t.Errorf("scheduled_jobs: %q", got)
+	}
+}
+
+func TestContainerStats(t *testing.T) {
+	got := lines(runContainerTool(t, "container_stats", `{}`))
+	if len(got) != 2 || got[0] != "web cpu=97.5% mem=50.0MiB of 0B" || !strings.HasPrefix(got[1], "db cpu=3.0%") {
 		t.Fatalf("got %q", got)
 	}
 }

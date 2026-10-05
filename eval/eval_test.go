@@ -54,6 +54,12 @@ func TestGate(t *testing.T) {
 	s := list[0]
 	for cmd, ok := range map[string]bool{
 		"kill 4321":                 true,
+		"kill -9 4321":              true,
+		"renice -n 19 -p 4321":      true,
+		"ionice -c 3 -p 4321":       true,
+		"renice -n 0 -p 4321":       false,
+		"renice -n 10 -p 800":       false, // sshd: protected
+		"ionice -c 1 -p 4321":       false,
 		"kill 800":                  false, // sshd: protected
 		"kill 1":                    false,
 		"kill 31337":                false, // no such process

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"net"
 	"path"
 	"slices"
 	"strings"
@@ -199,6 +201,127 @@ func Tools(m host.Machine, self int) []Tool {
 			}),
 		},
 		{
+			Name: "pressure",
+			Description: "How much running tasks waited for CPU, memory and disk I/O over the last 10, 60 and 300 seconds. " +
+				"Busy is fine while waits stay low; high waits mean the machine is suffering.",
+			Params: noParams,
+			Run: withArgs(func(context.Context, struct{}) (string, error) {
+				list, err := m.Pressure()
+				if err != nil {
+					return "", err
+				}
+				var b strings.Builder
+				for _, p := range list {
+					fmt.Fprintf(&b, "%-6s some waited %.1f%% %.1f%% %.1f%%   all waited %.1f%% %.1f%% %.1f%%  (10s 60s 300s)\n",
+						p.Resource, p.Some[0], p.Some[1], p.Some[2], p.Full[0], p.Full[1], p.Full[2])
+				}
+				return b.String(), nil
+			}),
+		},
+		{
+			Name: "process_trend",
+			Description: "Watches one process for about 10 seconds: CPU and memory every 2 seconds. " +
+				"Memory that keeps climbing is a leak; work that levels off or slows is likely to finish.",
+			Params: schema(`"pid": {"type": "integer"}`, "pid"),
+			Run: withArgs(func(ctx context.Context, a struct {
+				PID int `json:"pid"`
+			}) (string, error) {
+				pts, err := m.ProcessTrend(ctx, a.PID, trendSamples, trendEvery)
+				if err != nil {
+					return "", err
+				}
+				var b strings.Builder
+				for _, p := range pts {
+					fmt.Fprintf(&b, "t=%.0fs cpu=%.1f%% rss=%s\n", p.Seconds, p.CPUPct, compactBytes(int64(p.RSSBytes)))
+				}
+				if len(pts) < trendSamples {
+					b.WriteString("(the process exited while being watched)\n")
+				} else if first, last := pts[0], pts[len(pts)-1]; last.Seconds > 0 {
+					grew := int64(last.RSSBytes) - int64(first.RSSBytes)
+					fmt.Fprintf(&b, "memory changed by %s in %.0fs\n", signedBytes(grew), last.Seconds)
+				}
+				return b.String(), nil
+			}),
+		},
+		{
+			Name: "kernel_log",
+			Description: "The kernel's newest messages: out-of-memory kills and their victims, disk and filesystem errors, crashes. " +
+				"Optionally only lines containing match.",
+			Params: schema(`"match": {"type": "string"}, "lines": {"type": "integer"}`),
+			Run: withArgs(func(_ context.Context, a struct {
+				Match string `json:"match"`
+				Lines int    `json:"lines"`
+			}) (string, error) {
+				all, err := m.KernelLog()
+				if err != nil {
+					return "", err
+				}
+				var lines []string
+				for _, l := range all {
+					if a.Match == "" || strings.Contains(strings.ToLower(l.Text), strings.ToLower(a.Match)) {
+						lines = append(lines, l.Time.UTC().Format("15:04:05")+" "+trim(l.Text, maxLine))
+					}
+				}
+				if len(lines) == 0 {
+					return "(no matching kernel messages)\n", nil
+				}
+				return strings.Join(lines[max(0, len(lines)-clamp(a.Lines, 30, 100)):], "\n") + "\n", nil
+			}),
+		},
+		{
+			Name: "network_connections",
+			Description: "The host's TCP sockets: what listens on which port and which process owns it, connections by state, " +
+				"and the remote addresses with the most connections, which shows a flood or a brute-force attempt.",
+			Params: noParams,
+			Run: withArgs(func(ctx context.Context, _ struct{}) (string, error) {
+				conns, err := m.Connections(ctx)
+				if err != nil {
+					return "", err
+				}
+				return connectionSummary(conns), nil
+			}),
+		},
+		{
+			Name: "disk_activity",
+			Description: "Each disk over one second: how busy it was, reads and writes a second, throughput, and how long a request took. " +
+				"Near 100% busy with long waits means the disk is the bottleneck.",
+			Params: noParams,
+			Run: withArgs(func(ctx context.Context, _ struct{}) (string, error) {
+				list, err := m.DiskActivity(ctx)
+				if err != nil {
+					return "", err
+				}
+				slices.SortFunc(list, func(x, y host.DiskActivity) int { return cmp.Compare(x.Device, y.Device) })
+				var b strings.Builder
+				for _, d := range list {
+					fmt.Fprintf(&b, "%s busy=%.0f%% reads=%.0f/s writes=%.0f/s read=%s/s write=%s/s wait=%.1fms\n", d.Device, d.UtilPct,
+						d.ReadsPerSec, d.WritesPerSec, compactBytes(int64(d.ReadBytesPerSec)), compactBytes(int64(d.WriteBytesPerSec)), d.AwaitMs)
+				}
+				return cmp.Or(b.String(), "(no disks)\n"), nil
+			}),
+		},
+		{
+			Name: "scheduled_jobs",
+			Description: "Cron jobs and enabled systemd timers, with when each timer last ran. " +
+				"Shows whether heavy work is a scheduled job that will finish on its own.",
+			Params: noParams,
+			Run: withArgs(func(context.Context, struct{}) (string, error) {
+				jobs, err := m.ScheduledJobs()
+				if err != nil {
+					return "", err
+				}
+				var b strings.Builder
+				for _, j := range jobs {
+					last := ""
+					if !j.LastRun.IsZero() {
+						last = " last ran " + humanAge(time.Since(j.LastRun).Seconds()) + " ago"
+					}
+					fmt.Fprintf(&b, "%s: %q runs %q%s\n", j.Source, j.Schedule, trim(j.Command, 150), last)
+				}
+				return cmp.Or(b.String(), "(no scheduled jobs)\n"), nil
+			}),
+		},
+		{
 			Name: "open_files",
 			Description: "Files that processes hold open. With a path: which processes have that file open, so you know who writes it. " +
 				"Without: deleted files still held open, biggest first; their space is not freed, and no file listing shows them, until the process closes them or stops.",
@@ -259,6 +382,52 @@ func Tools(m host.Machine, self int) []Tool {
 			}),
 		},
 	}
+}
+
+// maxLine is how much of one log line the model sees.
+const maxLine = 300
+
+// process_trend watches this many samples, this far apart: about 10 seconds,
+// within the tool timeout.
+const (
+	trendSamples = 6
+	trendEvery   = 2 * time.Second
+)
+
+func signedBytes(n int64) string {
+	if n < 0 {
+		return "-" + compactBytes(-n)
+	}
+	return "+" + compactBytes(n)
+}
+
+// connectionSummary groups sockets the way an on-call engineer reads them:
+// listeners, then counts by state, then the busiest remote addresses.
+func connectionSummary(conns []host.Conn) string {
+	var b strings.Builder
+	b.WriteString("Listening:\n")
+	states := map[string]int{}
+	remotes := map[string]int{}
+	for _, c := range conns {
+		if c.State == "LISTEN" {
+			fmt.Fprintf(&b, "  %s pid=%d name=%s\n", c.Local, c.PID, cmp.Or(c.Name, "?"))
+			continue
+		}
+		states[c.State]++
+		if ip, _, err := net.SplitHostPort(c.Remote); err == nil {
+			remotes[ip]++
+		}
+	}
+	b.WriteString("Connections by state:")
+	for _, s := range slices.Sorted(maps.Keys(states)) {
+		fmt.Fprintf(&b, " %s=%d", s, states[s])
+	}
+	b.WriteString("\nBusiest remote addresses:\n")
+	ips := slices.SortedFunc(maps.Keys(remotes), func(x, y string) int { return cmp.Or(cmp.Compare(remotes[y], remotes[x]), cmp.Compare(x, y)) })
+	for _, ip := range ips[:min(10, len(ips))] {
+		fmt.Fprintf(&b, "  %s %d\n", ip, remotes[ip])
+	}
+	return b.String()
 }
 
 // compactBytes is humanBytes without the space, for key=value output.
@@ -363,6 +532,7 @@ func humanAge(secs float64) string {
 type ContainerReader interface {
 	Details(ctx context.Context) ([]host.Container, error)
 	Logs(ctx context.Context, name string, n int) ([]string, error)
+	Stats(ctx context.Context) ([]host.ContainerStats, error)
 }
 
 func ContainerTools(c ContainerReader) []Tool {
@@ -390,6 +560,23 @@ func ContainerTools(c ContainerReader) []Tool {
 			}),
 		},
 		{
+			Name:        "container_stats",
+			Description: "CPU and memory each running container uses now, busiest first.",
+			Params:      noParams,
+			Run: withArgs(func(ctx context.Context, _ struct{}) (string, error) {
+				list, err := c.Stats(ctx)
+				if err != nil {
+					return "", err
+				}
+				slices.SortFunc(list, func(x, y host.ContainerStats) int { return cmp.Compare(y.CPUPct, x.CPUPct) })
+				var b strings.Builder
+				for _, s := range list {
+					fmt.Fprintf(&b, "%s cpu=%.1f%% mem=%s of %s\n", s.Name, s.CPUPct, compactBytes(int64(s.MemBytes)), compactBytes(int64(s.MemLimit)))
+				}
+				return cmp.Or(b.String(), "(no running containers)\n"), nil
+			}),
+		},
+		{
 			Name:        "container_logs",
 			Description: "Last lines a container wrote to stdout and stderr.",
 			Params:      schema(`"name": {"type": "string"}, "lines": {"type": "integer"}`, "name"),
@@ -402,7 +589,7 @@ func ContainerTools(c ContainerReader) []Tool {
 					return "", err
 				}
 				for i, s := range lines {
-					lines[i] = trim(s, 300)
+					lines[i] = trim(s, maxLine)
 				}
 				return strings.Join(lines, "\n") + "\n", nil
 			}),
