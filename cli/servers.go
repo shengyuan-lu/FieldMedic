@@ -44,7 +44,7 @@ func runAgent(ctx context.Context, args []string) error {
 		Version:      Version,
 		Every:        interval(),
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
-		Checks:       checks.All(),
+		Checks:       checks.All(os.Getenv("FIELDMEDIC_HOST_ROOT")),
 		Events:       history,
 		Metrics:      events.NewMetrics(),
 		Log:          log,
@@ -58,7 +58,13 @@ func runAgent(ctx context.Context, args []string) error {
 	// developer's laptop.
 	key, root := os.Getenv("GROQ_API_KEY"), os.Getenv("FIELDMEDIC_HOST_ROOT")
 	if key != "" && root != "" {
-		a.Doctor = newDoctor(a, key, root, history, docker)
+		opened := 0 // without a store, numbering starts over
+		if db != nil {
+			if opened, err = db.LastIncident(); err != nil {
+				return err
+			}
+		}
+		a.Doctor = newDoctor(a, key, root, opened, docker)
 	}
 	if *once {
 		a.Tick(ctx)
@@ -90,7 +96,8 @@ const (
 	maxTokens = 60_000
 )
 
-func newDoctor(a *agent.Agent, key, root string, history *events.Log, docker *host.Docker) *agent.Doctor {
+// newDoctor sets up repairs; opened is the last incident number used.
+func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker) *agent.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
 	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: env("FIELDMEDIC_REASONING_EFFORT", defaultEffort)}
 	tools := agent.Tools(&host.Live{Root: root}, os.Getpid())
@@ -104,7 +111,7 @@ func newDoctor(a *agent.Agent, key, root string, history *events.Log, docker *ho
 		Model:   model,
 		Version: a.Version,
 		Record:  a.Record,
-		Opened:  agent.LastIncident(history.Since(0)),
+		Opened:  opened,
 		Investigate: func(ctx context.Context, check, briefing string, record agent.RecordFunc) (agent.Decision, error) {
 			return agent.Investigate(ctx, agent.Investigation{
 				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {

@@ -24,14 +24,16 @@ type Result struct {
 // round1 keeps one decimal: more precision is noise in logs and on the dashboard.
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 
-func All() []Check {
+// All returns every check. root is where the host's filesystem is mounted ("" or
+// "/" outside a container), so disks are measured on the host, not the container.
+func All(root string) []Check {
 	return []Check{
 		CPU{Sample: time.Second},
 		Memory{},
-		Disk{Path: "/"},
+		Disk{Path: "/", Root: root},
 		Load{},
 		Swap{},
-		Inodes{Path: "/"},
+		Inodes{Path: "/", Root: root},
 		&OOM{Window: 10 * time.Minute},
 	}
 }

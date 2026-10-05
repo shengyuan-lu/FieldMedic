@@ -64,6 +64,14 @@ func (s *Store) Incident(id int) ([]Event, error) {
 	return s.query(`SELECT id, time, kind, summary, data FROM events WHERE incident = ? ORDER BY id`, id)
 }
 
+// LastIncident returns the highest incident number stored, so a restarted agent
+// continues the numbering however long ago that incident was.
+func (s *Store) LastIncident() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COALESCE(MAX(incident), 0) FROM events`).Scan(&n)
+	return n, err
+}
+
 // Prune deletes events older than cutoff and reports how many went.
 func (s *Store) Prune(cutoff time.Time) (int64, error) {
 	res, err := s.db.Exec(`DELETE FROM events WHERE time < ?`, cutoff.UTC().Format(time.RFC3339Nano))
