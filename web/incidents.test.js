@@ -2,8 +2,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-  repairTree, anatomy, proofSummary,
+  Kind, Status, Outcome, TREE, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
+  repairTree, layoutTree, proofFor, anatomy, proofSummary,
 } = require("./static/incidents.js");
 
 let nextId = 1;
@@ -178,6 +178,60 @@ test("repairTree marks a decision whose checklist failed, and escalations", () =
   );
   assert.equal(repairTree(s.byId.get(8))[0].nodes[0].passed, false);
   assert.deepEqual(repairTree(s.byId.get(9))[0].nodes.map((n) => n.kind), ["escalate"]);
+});
+
+const alertNode = { kind: "alert", label: "Disk alert", passed: false };
+const step = (kind, label, passed = true) => ({ kind, label, passed });
+
+test("layoutTree puts the alert first and joins steps with edges in order", () => {
+  const t = layoutTree([{ attempt: 1, live: false, nodes: [step("probe", "filesystems"), step("candidate", "truncate -s 0 /var/log/a.log")] }], alertNode);
+  assert.deepEqual(t.nodes.map((n) => [n.node.kind, n.x, n.y, n.order]), [
+    ["alert", TREE.left, TREE.top, 0],
+    ["probe", TREE.left + TREE.w + TREE.gap, TREE.top, 1],
+    ["candidate", TREE.left + 2 * (TREE.w + TREE.gap), TREE.top, 2],
+  ]);
+  assert.deepEqual(t.edges.map((e) => [e.order, e.bad]), [[1, false], [2, false]]);
+  assert.equal(t.edges[0].d, `M${TREE.left + TREE.w},${TREE.top + TREE.h / 2} H${TREE.left + TREE.w + TREE.gap - 2}`);
+  assert.deepEqual(t.labels, [{ x: 8, y: TREE.top + TREE.h / 2 + 4, text: "Attempt 1" }]);
+  assert.equal(t.width, TREE.left + 3 * (TREE.w + TREE.gap) - TREE.gap + 4);
+  assert.equal(t.height, TREE.top * 2 + TREE.h);
+});
+
+test("layoutTree marks the edge after a rejected command and wraps long attempts", () => {
+  const nodes = [step("probe", "a"), step("candidate", "kill 1", false), step("probe", "b"), step("probe", "c"), step("candidate", "kill 42"), step("run", "Run")];
+  const t = layoutTree([{ attempt: 1, live: false, nodes }, { attempt: 2, live: true, nodes: [step("probe", "d")] }], alertNode);
+  // 7 steps in attempt 1: 5 on its first line, 2 on the next; attempt 2 starts a third line.
+  assert.deepEqual(t.nodes.map((n) => (n.y - TREE.top) / TREE.rowH), [0, 0, 0, 0, 0, 1, 1, 2]);
+  assert.deepEqual(t.nodes.slice(5).map((n) => n.x), [TREE.left, TREE.left + TREE.w + TREE.gap, TREE.left]);
+  const bad = t.edges.filter((e) => e.bad);
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].order, 3); // into the node after "kill 1"
+  assert.ok(bad[0].label, "a rejection is labelled");
+  const wrap = t.edges.find((e) => e.d.includes("V")); // from the end of line 1 down to the start of line 2
+  assert.equal(wrap.order, 5);
+  assert.equal(t.edges.length, 6, "no edge between attempts");
+  assert.deepEqual(t.labels.map((l) => l.text), ["Attempt 1", "Attempt 2 …"]);
+  assert.equal(t.width, TREE.left + 5 * (TREE.w + TREE.gap) - TREE.gap + 4);
+  assert.equal(t.height, TREE.top * 2 + 3 * TREE.rowH - (TREE.rowH - TREE.h));
+});
+
+test("layoutTree clips long labels and captions each kind", () => {
+  const t = layoutTree([{ attempt: 1, live: false, nodes: [step("candidate", "truncate -s 0 /var/log/app/runaway.log"), step("probe", "x", false), step("run", "Run", false)] }], alertNode);
+  assert.deepEqual(t.nodes.map((n) => [n.text, n.caption]), [
+    ["⚠ Disk alert", ""],
+    ["✎ truncate -s 0 /var…", "verified ✓"],
+    ["🔍 x", "probe failed"],
+    ["▶ Run", "failed"],
+  ]);
+});
+
+test("proofFor shows the picked command, else the last one", () => {
+  const a = step("candidate", "kill 1", false), b = step("candidate", "kill 42");
+  const rows = [{ attempt: 1, nodes: [step("probe", "p"), a, b] }];
+  assert.deepEqual(proofFor(rows, undefined), { shown: b, many: true });
+  assert.deepEqual(proofFor(rows, a), { shown: a, many: true });
+  assert.deepEqual(proofFor(rows, step("candidate", "gone")), { shown: b, many: true }); // from an older render
+  assert.deepEqual(proofFor([{ attempt: 1, nodes: [step("probe", "p")] }], undefined), { shown: undefined, many: false });
 });
 
 test("anatomy splits a command into action, options and target", () => {
