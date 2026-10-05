@@ -30,13 +30,15 @@ const (
 // InvestigateTimeout bounds one investigation, retries and rate-limit waits included.
 const InvestigateTimeout = 2 * time.Minute
 
-// InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
-type InvestigateFunc func(ctx context.Context, check, briefing string, record RecordFunc) (Decision, error)
+// InvestigateFunc runs one investigation of check's alert with model. record tags
+// events with the incident.
+type InvestigateFunc func(ctx context.Context, model, check, briefing string, record RecordFunc) (Decision, error)
 
 type Doctor struct {
 	Policy safety.Policy
-	// Models are the models FieldMedic may ask, in order of preference;
-	// investigations use the first.
+	// Models are the models FieldMedic may ask, in order of preference. An
+	// investigation uses the first that isn't rate limited or unreachable; each Groq
+	// model has its own quota, so one running out doesn't stop repairs.
 	Models      []string
 	Version     string // of this agent, kept with every incident event
 	Investigate InvestigateFunc
@@ -45,12 +47,12 @@ type Doctor struct {
 	Opened      int              // incidents so far; set from history so numbering continues after a restart
 	Now         func() time.Time // the clock; nil means time.Now
 
-	mu         sync.Mutex
-	wg         sync.WaitGroup
-	modelReady time.Time // no investigation starts before this: the model can't be reached
-	cur        *incident
-	parked     map[string]*incident // escalated, by check: open until it recovers or an operator retries
-	windows    map[string]*window   // by check
+	mu        sync.Mutex
+	wg        sync.WaitGroup
+	downUntil map[string]time.Time // by model: not asked before then, as it was rate limited or unreachable
+	cur       *incident
+	parked    map[string]*incident // escalated, by check: open until it recovers or an operator retries
+	windows   map[string]*window   // by check
 }
 
 // window is when a check last went over its limit and when it last came back
@@ -138,7 +140,8 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		d.escalate(inc, fmt.Sprintf("Still over the limit after %d attempts: %s", maxAttempts, r.Summary), nil)
 		return
 	}
-	if now.Before(d.modelReady) {
+	model, ok := d.available(now)
+	if !ok {
 		return
 	}
 	inc.attempts++
@@ -146,7 +149,27 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	ctx, cancel := context.WithTimeout(ctx, InvestigateTimeout)
 	inc.cancel = cancel
 	d.wg.Add(1)
-	go d.attempt(ctx, cancel, inc, briefing(check, r, limit, now.Sub(w.over), inc.history))
+	go d.attempt(ctx, cancel, inc, model, briefing(check, r, limit, now.Sub(w.over), inc.history))
+}
+
+// available is the first model that may be asked now.
+func (d *Doctor) available(now time.Time) (string, bool) {
+	for _, m := range d.Models {
+		if !now.Before(d.downUntil[m]) {
+			return m, true
+		}
+	}
+	return "", false
+}
+
+// soonest is the model that will be back first, and when.
+func (d *Doctor) soonest() (model string, at time.Time) {
+	for _, m := range d.Models {
+		if model == "" || d.downUntil[m].Before(at) {
+			model, at = m, d.downUntil[m]
+		}
+	}
+	return model, at
 }
 
 func (d *Doctor) now() time.Time {
@@ -207,11 +230,11 @@ func (d *Doctor) close(inc *incident, r checks.Result, fixed time.Time) {
 	}
 }
 
-func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *incident, brief string) {
+func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *incident, model, brief string) {
 	defer d.wg.Done()
 	defer cancel()
 	start := time.Now()
-	dec, err := d.Investigate(ctx, inc.check, brief, func(kind events.Kind, summary string, data map[string]any) {
+	dec, err := d.Investigate(ctx, model, inc.check, brief, func(kind events.Kind, summary string, data map[string]any) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.cur == inc {
@@ -226,7 +249,7 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		return // closed while we were investigating
 	}
 	data := map[string]any{
-		events.KeyModel:        d.Models[0],
+		events.KeyModel:        model,
 		events.KeyInputTokens:  dec.Usage.Input,
 		events.KeyOutputTokens: dec.Usage.Output,
 		events.KeyCommand:      dec.Command,
@@ -245,10 +268,15 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		data[events.KeyFailure] = failure(err)
 		if wait, ok := modelDown(err); ok {
 			// Not the model's judgement, so it costs no attempt and pages no one: the
-			// incident stays open and the first reading after the wait tries again.
+			// incident stays open and the next reading tries the next model, or this
+			// one once it is back.
 			inc.attempts--
-			d.modelReady = d.now().Add(wait)
-			d.record(inc, events.Error, downSummary(d.Models[0], err, wait), data)
+			now := d.now()
+			if d.downUntil == nil {
+				d.downUntil = map[string]time.Time{}
+			}
+			d.downUntil[model] = now.Add(wait)
+			d.record(inc, events.Error, d.downSummary(model, err, wait, now), data)
 			return
 		}
 		summary := failureSummary(err)
@@ -342,11 +370,26 @@ func modelDown(err error) (time.Duration, bool) {
 	return 0, false
 }
 
-func downSummary(model string, err error, wait time.Duration) string {
-	if failure(err) == events.FailureRateLimited {
-		return fmt.Sprintf("No model available: %s is rate limited for another %s", model, wait.Round(time.Second))
+// downSummary says which model is out, for how long, and what happens next: the
+// next model takes over, or nothing runs until the first one is back.
+func (d *Doctor) downSummary(model string, err error, wait time.Duration, now time.Time) string {
+	limited := failure(err) == events.FailureRateLimited
+	what := fmt.Sprintf("%s is rate limited for another %s", model, wait.Round(time.Second))
+	if !limited {
+		what = fmt.Sprintf("%s is unreachable (%v)", model, err)
 	}
-	return fmt.Sprintf("No model available: %s is unreachable (%v); trying again in %s", model, err, wait.Round(time.Second))
+	if next, ok := d.available(now); ok {
+		return what + "; continuing with " + next
+	}
+	next, at := d.soonest()
+	in := at.Sub(now).Round(time.Second)
+	switch {
+	case next == model && limited:
+		return "No model available: " + what
+	case next == model:
+		return fmt.Sprintf("No model available: %s; trying again in %s", what, in)
+	}
+	return fmt.Sprintf("No model available: %s; trying %s again in %s", what, next, in)
 }
 
 // failureSummary says why an investigation that reached the model ended without a decision.

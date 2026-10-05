@@ -25,7 +25,8 @@ type fixture struct {
 	kinds     []events.Kind
 	summaries []string
 	data      []map[string]any
-	calls     int // investigations started
+	calls     int      // investigations started
+	used      []string // the model each failThen investigation was given
 	briefings []string
 	notified  []Escalation
 	start     time.Time
@@ -49,7 +50,7 @@ func newFixture(t *testing.T, decisions ...Decision) *fixture {
 			defer f.mu.Unlock()
 			return f.now
 		},
-		Investigate: func(_ context.Context, _, brief string, record RecordFunc) (Decision, error) {
+		Investigate: func(_ context.Context, _, _, brief string, record RecordFunc) (Decision, error) {
 			f.mu.Lock()
 			f.briefings = append(f.briefings, brief)
 			f.mu.Unlock()
@@ -206,10 +207,11 @@ func TestInvestigationErrorEscalates(t *testing.T) {
 // failThen makes the next investigations fail with errs, in order, and later ones
 // remove big.log.
 func (f *fixture) failThen(errs ...error) {
-	f.d.Investigate = func(context.Context, string, string, RecordFunc) (Decision, error) {
+	f.d.Investigate = func(_ context.Context, model, _, _ string, _ RecordFunc) (Decision, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.calls++
+		f.used = append(f.used, model)
 		if len(errs) > 0 {
 			err := errs[0]
 			errs = errs[1:]
@@ -263,6 +265,48 @@ func TestOutageWaitsAMinute(t *testing.T) {
 	f.want(t, events.Detect, events.Error, events.Propose, events.Execute)
 }
 
+func TestFallsBackToTheNextModel(t *testing.T) {
+	f := newFixture(t)
+	f.d.Models = []string{"a", "b"}
+	f.failThen(&llm.APIError{Status: 429, RetryAfter: time.Hour})
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Error)
+	if s := f.summaries[1]; s != "a is rate limited for another 1h0m0s; continuing with b" {
+		t.Fatalf("summary: %s", s)
+	}
+	f.at(11, "disk", 95)
+	f.want(t, events.Detect, events.Error, events.Propose, events.Execute)
+	if !slices.Equal(f.used, []string{"a", "b"}) || f.data[2][events.KeyModel] != "b" || f.data[2]["attempt"] != 1 {
+		t.Fatalf("used %v, propose %v", f.used, f.data[2])
+	}
+	if len(f.notified) != 0 {
+		t.Fatalf("paged while another model could take over: %v", f.notified)
+	}
+}
+
+func TestWaitsWhenEveryModelIsDown(t *testing.T) {
+	f := newFixture(t)
+	f.d.Models = []string{"a", "b"}
+	f.failThen(&llm.APIError{Status: 429, RetryAfter: 30 * time.Second}, &llm.APIError{Status: 503, Body: "down"})
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95) // a: rate limited until 40s
+	f.at(11, "disk", 95) // b: unreachable until 71s
+	f.want(t, events.Detect, events.Error, events.Error)
+	if s := f.summaries[2]; s != "No model available: b is unreachable (model API 503: down); trying a again in 29s" {
+		t.Fatalf("summary: %s", s)
+	}
+	f.at(39, "disk", 95)
+	if f.calls != 2 {
+		t.Fatalf("asked a model %d times while every model was down", f.calls)
+	}
+	f.at(40, "disk", 95)
+	f.want(t, events.Detect, events.Error, events.Error, events.Propose, events.Execute)
+	if !slices.Equal(f.used, []string{"a", "b", "a"}) {
+		t.Fatalf("used %v", f.used)
+	}
+}
+
 func TestRejectedRequestEscalates(t *testing.T) {
 	f := newFixture(t)
 	f.failThen(&llm.APIError{Status: 401, Body: `{"error":{"message":"Invalid API Key","code":"invalid_api_key"}}`})
@@ -298,7 +342,7 @@ func TestFailureSummaries(t *testing.T) {
 func TestRecoveryCancelsInvestigation(t *testing.T) {
 	started, canceled := make(chan struct{}), make(chan struct{})
 	f := newFixture(t)
-	f.d.Investigate = func(ctx context.Context, _, _ string, record RecordFunc) (Decision, error) {
+	f.d.Investigate = func(ctx context.Context, _, _, _ string, record RecordFunc) (Decision, error) {
 		close(started)
 		<-ctx.Done()
 		close(canceled)
@@ -397,7 +441,7 @@ func TestOneGoodReadingDoesNotClose(t *testing.T) {
 func TestNoCommandOnceBackUnder(t *testing.T) {
 	f := newFixture(t)
 	release := make(chan struct{})
-	f.d.Investigate = func(context.Context, string, string, RecordFunc) (Decision, error) {
+	f.d.Investigate = func(context.Context, string, string, string, RecordFunc) (Decision, error) {
 		<-release
 		return repairWith("rm /var/log/big.log"), nil
 	}

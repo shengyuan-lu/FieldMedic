@@ -121,7 +121,10 @@ func groqChat(key, model, effort string) agent.ChatFunc {
 // newDoctor sets up repairs; opened is the last incident number used.
 func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker) *agent.Doctor {
 	list := models()
-	chat := groqChat(key, list[0], env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
+	chats := map[string]agent.ChatFunc{}
+	for _, m := range list {
+		chats[m] = groqChat(key, m, env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
+	}
 	tools := agent.Tools(&host.Live{Root: root}, os.Getpid())
 	policy := safety.Policy{Root: root}
 	if docker != nil {
@@ -134,9 +137,9 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 		Version: a.Version,
 		Record:  a.Record,
 		Opened:  opened,
-		Investigate: func(ctx context.Context, check, briefing string, record agent.RecordFunc) (agent.Decision, error) {
+		Investigate: func(ctx context.Context, model, check, briefing string, record agent.RecordFunc) (agent.Decision, error) {
 			return agent.Investigate(ctx, agent.Investigation{
-				Chat:      chat,
+				Chat:      chats[model],
 				Tools:     tools,
 				First:     agent.FirstCall(check),
 				Gate:      func(cmd string) error { _, err := policy.Check(cmd); return err },

@@ -130,7 +130,7 @@ func TestOperatorRetry(t *testing.T) {
 		Policy: safety.Policy{Root: t.TempDir()},
 		Models: []string{"m"},
 		Record: a.Record,
-		Investigate: func(context.Context, string, string, agent.RecordFunc) (agent.Decision, error) {
+		Investigate: func(context.Context, string, string, string, agent.RecordFunc) (agent.Decision, error) {
 			return agent.Decision{Escalate: true, Reason: "unclear"}, nil
 		},
 	}
