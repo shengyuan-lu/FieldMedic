@@ -12,6 +12,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
+	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
 func call(id, name, args string) llm.ToolCall {
@@ -124,6 +125,8 @@ func TestRejectedProposalGoesBackToModel(t *testing.T) {
 		calls(call("1", proposeTool, `{"diagnosis":"disk full","command":"rm /etc/passwd","confidence":0.5,"risk":"high","reason":"big"}`)),
 		calls(call("2", escalateTool, `{"diagnosis":"disk full","confidence":0.4,"reason":"nothing safe to delete"}`)),
 	)
+	verdicts := []safety.Verdict{{Rule: safety.RuleChars, Passed: true}, {Rule: safety.RuleFile, Why: "not a regular file"}}
+	cfg.Explain = func(string) []safety.Verdict { return verdicts }
 	d, err := Investigate(context.Background(), cfg, "disk")
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +137,8 @@ func TestRejectedProposalGoesBackToModel(t *testing.T) {
 	if got := lastToolResult(s.seen[1]); !strings.Contains(got, "rejected by the safety check: not a regular file") {
 		t.Fatalf("model wasn't told: %q", got)
 	}
-	if len(*evs) != 1 || (*evs)[0].kind != events.Reject || (*evs)[0].data[events.KeyCommand] != "rm /etc/passwd" {
+	if len(*evs) != 1 || (*evs)[0].kind != events.Reject || (*evs)[0].data[events.KeyCommand] != "rm /etc/passwd" ||
+		!reflect.DeepEqual((*evs)[0].data[events.KeyChecks], verdicts) {
 		t.Fatalf("events: %+v", *evs)
 	}
 }

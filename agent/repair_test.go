@@ -133,6 +133,9 @@ func TestRepairsAndVerifies(t *testing.T) {
 	if p[events.KeyModel] != "m" || p[events.KeyInputTokens] != 100 || p["thinking"] != "big.log is huge" || p["attempt"] != 1 {
 		t.Fatalf("propose data: %v", p)
 	}
+	if checks, _ := p[events.KeyChecks].([]safety.Verdict); len(checks) != 4 || !checks[3].Passed || checks[3].Rule != safety.RuleFile {
+		t.Fatalf("checklist with the decision: %v", p[events.KeyChecks])
+	}
 	if got := f.data[4]["seconds"]; got != 2.0 { // detected at 10s, back under at 12s
 		t.Fatalf("time to repair %v, want 2", got)
 	}
