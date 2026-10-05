@@ -127,7 +127,9 @@ blockquote.thinking p + p { margin-top: 6px; }
 .timeline .step.ran::before, .timeline .step.verified::before { background: var(--ok); }
 .timeline .step.verified { background: var(--ok-bg); }
 .timeline .step.error { background: var(--bad-bg); }
-.decision .diagnosis { font-size: 16px; font-weight: 600; }
+.decision .diagnosis { font-size: 15px; font-weight: 600; }
+.decision .action { margin-top: 10px; }
+.decision .action .label { font-size: 11px; }
 .verdict { margin-top: 8px; padding: 8px 12px; border-radius: 8px; }
 .verdict.good { background: var(--ok-bg); }
 .verdict.bad { background: var(--bad-bg); }
