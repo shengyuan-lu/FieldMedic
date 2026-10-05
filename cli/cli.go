@@ -24,7 +24,7 @@ var commands = []command{
 	{"agent", "[-once]", "run the agent: checks, repairs, dashboard and API", runAgent},
 	{"injector", "", "run the fault injector", runInjector},
 	{"fault", "<cpu|memory>", "be one fault until stopped (the injector starts these)", runFault},
-	{"healthcheck", "", "exit 0 if the local server is healthy", runHealthcheck},
+	{"healthcheck", "[-model]", "exit 0 if the local server (and with -model, the model API) is healthy", runHealthcheck},
 	{"status", "", "show agent health and faults", runStatus},
 	{"events", "[-n 20] [-all]", "show recent decisions (-all adds every reading)", runEvents},
 	{"faults", "", "list faults", runFaults},

@@ -10,6 +10,8 @@ since_inject() {
   "$fm" events -n 40 | awk -v m="Injected $fault fault" 'index($0, m) { out = ""; next } { out = out $0 "\n" } END { printf "%s", out }'
 }
 
+# The repair needs the model; check it first (no quota spent) rather than wait 120s to find out.
+"$fm" healthcheck -model || { echo "e2e $fault failed: the model API is unavailable"; exit 1; }
 "$fm" recover "$fault" >/dev/null
 "$fm" inject "$fault" >/dev/null
 for _ in $(seq 120); do

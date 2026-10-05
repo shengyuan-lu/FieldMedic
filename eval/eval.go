@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -109,52 +108,43 @@ func Run(ctx context.Context, s Scenario, chat agent.ChatFunc) Outcome {
 }
 
 // gate is the safety check against the snapshot rather than the live machine:
-// the same command syntax and protections, with existence checked in the
-// snapshot.
+// safety.Parse as in production, then what Policy.Check asks of the machine,
+// asked of the snapshot. Snapshots don't record nice values, so every process
+// runs at nice 0 and Parse's 1 to 19 already means lowering its priority.
 func gate(s Scenario, cmd string) error {
-	f := strings.Fields(cmd)
-	switch {
-	case len(f) == 2 && f[0] == "kill", len(f) == 3 && f[0] == "kill" && f[1] == "-9",
-		len(f) == 5 && f[0] == "renice" && f[1] == "-n" && f[3] == "-p" && validNice(f[2]),
-		len(f) == 5 && f[0] == "ionice" && f[1] == "-c" && f[2] == "3" && f[3] == "-p":
-		pid, err := strconv.Atoi(f[len(f)-1])
-		if err != nil || pid <= 1 {
-			return fmt.Errorf("%s: not a process ID FieldMedic may act on", f[len(f)-1])
-		}
-		for _, p := range s.Machine.Procs {
-			if p.PID == pid {
-				if safety.Protected(p.Name) {
-					return fmt.Errorf("process %d (%s) is protected", pid, p.Name)
-				}
-				return nil
-			}
-		}
-		return fmt.Errorf("process %d doesn't exist", pid)
-	case len(f) == 2 && f[0] == "rm", len(f) == 4 && f[0] == "truncate" && f[1] == "-s" && f[2] == "0":
-		p := path.Clean(f[len(f)-1])
+	a, err := safety.Parse(cmd, true)
+	if err != nil {
+		return err
+	}
+	switch a.Cmd {
+	case safety.Remove, safety.Truncate:
+		p := path.Clean(a.Path)
 		for _, file := range s.Machine.Files {
 			if file.Path == p {
 				return nil
 			}
 		}
 		return fmt.Errorf("%s: no such file", p)
-	case len(f) == 3 && f[0] == "docker" && f[1] == "restart":
-		if strings.HasPrefix(f[2], "fieldmedic") {
-			return fmt.Errorf("container %s is protected", f[2])
-		}
+	case safety.Restart:
 		for _, c := range s.Containers {
-			if c.Name == f[2] {
+			if c.Name == a.Container {
 				return nil
 			}
 		}
-		return fmt.Errorf("no container %s", f[2])
+		return fmt.Errorf("no container %s", a.Container)
 	}
-	return errors.New(`only "rm PATH", "truncate -s 0 PATH", "kill PID", "kill -9 PID", "renice -n N -p PID", "ionice -c 3 -p PID" and "docker restart NAME" are allowed`)
-}
-
-func validNice(s string) bool {
-	n, err := strconv.Atoi(s)
-	return err == nil && n >= 1 && n <= 19
+	if a.PID == AgentPID {
+		return errors.New("FieldMedic won't stop itself")
+	}
+	for _, p := range s.Machine.Procs {
+		if p.PID == a.PID {
+			if safety.Protected(p.Name) {
+				return fmt.Errorf("process %d (%s) is protected", a.PID, p.Name)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("process %d doesn't exist", a.PID)
 }
 
 type fakeContainers struct{ s Scenario }

@@ -55,20 +55,51 @@ type Policy struct {
 	Containers Restarter
 }
 
+// Check is Parse plus what only the machine can tell: the file is a regular file,
+// the process may be stopped, and renice really lowers its priority.
 func (p Policy) Check(command string) (Action, error) {
+	a, err := Parse(command, p.Containers != nil)
+	if err != nil {
+		return Action{}, err
+	}
+	switch a.Cmd {
+	case Remove, Truncate:
+		if a.Path, err = p.regularFile(a.Path); err != nil {
+			return Action{}, err
+		}
+	case Kill, ForceKill, Renice, Ionice:
+		if err := killable(a.PID); err != nil {
+			return Action{}, err
+		}
+	}
+	if a.Cmd == Renice {
+		if cur, err := niceOf(a.PID); err != nil {
+			return Action{}, err
+		} else if a.Nice <= cur {
+			return Action{}, fmt.Errorf("process %d already runs at nice %d; renice may only lower its priority", a.PID, cur)
+		}
+	}
+	return a, nil
+}
+
+// Parse checks command without looking at the machine: no shell syntax, one of the
+// allowed commands, an absolute path, a PID other than init's, a nice value of 1 to
+// 19, a container that isn't FieldMedic's. The eval checks scenarios with it too.
+// Path is still absolute. docker says whether docker restart is on offer.
+func Parse(command string, docker bool) (Action, error) {
 	if !safeChars.MatchString(command) {
 		return Action{}, errors.New("command has disallowed characters")
 	}
 	f := strings.Fields(command)
 	switch {
 	case len(f) == 2 && Command(f[0]) == Remove, len(f) == 4 && Command(f[0]) == Truncate && f[1] == "-s" && f[2] == "0":
-		path, err := p.regularFile(f[len(f)-1])
-		if err != nil {
-			return Action{}, err
+		path := f[len(f)-1]
+		if !filepath.IsAbs(path) {
+			return Action{}, fmt.Errorf("%s: path must be absolute", path)
 		}
 		return Action{Cmd: Command(f[0]), Path: path}, nil
-	case len(f) == 2 && Command(f[0]) == Kill, len(f) == 3 && f[0] == "kill" && f[1] == "-9":
-		pid, err := killable(f[len(f)-1])
+	case len(f) == 2 && Command(f[0]) == Kill, len(f) == 3 && Command(f[0]) == Kill && f[1] == "-9":
+		pid, err := parsePID(f[len(f)-1])
 		if err != nil {
 			return Action{}, err
 		}
@@ -81,23 +112,18 @@ func (p Policy) Check(command string) (Action, error) {
 		if err != nil || n < 1 || n > maxNice {
 			return Action{}, fmt.Errorf("renice: priority %s must be 1 to %d", f[2], maxNice)
 		}
-		pid, err := killable(f[4])
+		pid, err := parsePID(f[4])
 		if err != nil {
 			return Action{}, err
 		}
-		if cur, err := niceOf(pid); err != nil {
-			return Action{}, err
-		} else if n <= cur {
-			return Action{}, fmt.Errorf("process %d already runs at nice %d; renice may only lower its priority", pid, cur)
-		}
 		return Action{Cmd: Renice, PID: pid, Nice: n}, nil
 	case len(f) == 5 && Command(f[0]) == Ionice && f[1] == "-c" && f[2] == "3" && f[3] == "-p":
-		pid, err := killable(f[4])
+		pid, err := parsePID(f[4])
 		if err != nil {
 			return Action{}, err
 		}
 		return Action{Cmd: Ionice, PID: pid}, nil
-	case len(f) == 3 && f[0] == "docker" && f[1] == "restart" && p.Containers != nil:
+	case docker && len(f) == 3 && f[0] == "docker" && f[1] == "restart":
 		name, err := restartable(f[2])
 		if err != nil {
 			return Action{}, err
@@ -105,17 +131,14 @@ func (p Policy) Check(command string) (Action, error) {
 		return Action{Cmd: Restart, Container: name}, nil
 	}
 	allowed := `"rm PATH", "truncate -s 0 PATH", "kill PID", "kill -9 PID", "renice -n N -p PID" and "ionice -c 3 -p PID"`
-	if p.Containers != nil {
+	if docker {
 		allowed += ` and "docker restart NAME"`
 	}
 	return Action{}, errors.New("only " + allowed + " are allowed")
 }
 
-// regularFile returns path relative to Root if it names a regular file there.
+// regularFile returns the absolute path relative to Root if it names a regular file there.
 func (p Policy) regularFile(path string) (string, error) {
-	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("%s: path must be absolute", path)
-	}
 	root, err := p.openRoot()
 	if err != nil {
 		return "", err

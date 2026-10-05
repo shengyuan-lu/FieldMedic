@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -190,6 +191,42 @@ func (c Client) post(ctx context.Context, body []byte) (Message, Usage, error) {
 		return Message{}, out.Usage, errors.New("model API: reply has no choices")
 	}
 	return out.Choices[0].Message, out.Usage, nil
+}
+
+// CheckModel confirms the key, the network, and that model exists, is active and
+// can call tools, by looking the model up (GET /models/{model}). It generates
+// nothing, so it spends no tokens, and Groq sends no rate-limit headers for it.
+func (c Client) CheckModel(ctx context.Context, model string) error {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.Timeout, 30*time.Second))
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/models/"+model, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return &APIError{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg))}
+	}
+	var m struct {
+		Active   bool     `json:"active"`
+		Features []string `json:"supported_features"` // not in Groq's documented schema, so absent means unknown
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
+		return fmt.Errorf("model API: malformed reply: %w", err)
+	}
+	if !m.Active {
+		return fmt.Errorf("model %s is not active", model)
+	}
+	if len(m.Features) > 0 && !slices.Contains(m.Features, "tools") {
+		return fmt.Errorf("model %s can't call tools", model)
+	}
+	return nil
 }
 
 // tryAgainIn is Groq's hint in a rate-limit message: "Please try again in 7.47s".

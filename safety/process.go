@@ -23,28 +23,33 @@ func Protected(name string) bool {
 	return false
 }
 
-// killable accepts a PID unless it is init, FieldMedic itself, or a protected process.
-// The model decides whether stopping it is the right repair; this only rules out the
-// ones that would take the machine down.
-func killable(s string) (int, error) {
+// parsePID accepts any process ID but init's.
+func parsePID(s string) (int, error) {
 	pid, err := strconv.Atoi(s)
 	if err != nil || pid <= 1 {
 		return 0, fmt.Errorf("%s: not a process ID FieldMedic may stop", s)
 	}
+	return pid, nil
+}
+
+// killable accepts a running process unless it is FieldMedic itself or protected.
+// The model decides whether stopping it is the right repair; this only rules out the
+// ones that would take the machine down.
+func killable(pid int) error {
 	if pid == os.Getpid() {
-		return 0, errors.New("FieldMedic won't stop itself")
+		return errors.New("FieldMedic won't stop itself")
 	}
 	comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, fmt.Errorf("process %d doesn't exist", pid)
+		return fmt.Errorf("process %d doesn't exist", pid)
 	}
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if name := strings.TrimSpace(string(comm)); Protected(name) {
-		return 0, fmt.Errorf("process %d (%s) is protected", pid, name)
+		return fmt.Errorf("process %d (%s) is protected", pid, name)
 	}
-	return pid, nil
+	return nil
 }
 
 var containerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)

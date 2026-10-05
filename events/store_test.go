@@ -111,6 +111,51 @@ func TestIncidentsAndStats(t *testing.T) {
 	}
 }
 
+// TestStatusAfterOperatorRetry keeps the history list in step with the dashboard's
+// incident page (web/static/incidents.js), which follows events in order.
+func TestStatusAfterOperatorRetry(t *testing.T) {
+	retry := func(id int) map[string]any { return inc(id, KeyAction, "retry") }
+	s := open(t)
+	// 1: escalated, cleared on its own: still escalated, nobody retried.
+	add(t, s, 1, 0, Detect, "cpu", inc(1))
+	add(t, s, 2, 1, Escalate, "operator", inc(1))
+	add(t, s, 3, 2, Resolve, "cleared", inc(1))
+	// 2: escalated, retried, cleared on its own.
+	add(t, s, 4, 10, Detect, "cpu", inc(2))
+	add(t, s, 5, 11, Escalate, "operator", inc(2))
+	add(t, s, 6, 12, Operator, "retry", retry(2))
+	add(t, s, 7, 13, Resolve, "cleared", inc(2))
+	// 3: escalated, retried, still being worked on.
+	add(t, s, 8, 20, Detect, "cpu", inc(3))
+	add(t, s, 9, 21, Escalate, "operator", inc(3))
+	add(t, s, 10, 22, Operator, "retry", retry(3))
+	// 4: escalated, retried, fixed.
+	add(t, s, 11, 30, Detect, "cpu", inc(4))
+	add(t, s, 12, 31, Escalate, "operator", inc(4))
+	add(t, s, 13, 32, Operator, "retry", retry(4))
+	add(t, s, 14, 33, Verify, "repaired", inc(4, KeySeconds, 3.0))
+	// 5: escalated, retried, escalated again.
+	add(t, s, 15, 40, Detect, "cpu", inc(5))
+	add(t, s, 16, 41, Escalate, "operator", inc(5))
+	add(t, s, 17, 42, Operator, "retry", retry(5))
+	add(t, s, 18, 43, Escalate, "operator", inc(5))
+	// 6: escalated and acknowledged, which changes nothing.
+	add(t, s, 19, 50, Detect, "cpu", inc(6))
+	add(t, s, 20, 51, Escalate, "operator", inc(6))
+	add(t, s, 21, 52, Operator, "ack", inc(6, KeyAction, "ack"))
+
+	list, err := s.Incidents(10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]Status{1: StatusEscalated, 2: StatusResolved, 3: StatusOpen, 4: StatusRepaired, 5: StatusEscalated, 6: StatusEscalated}
+	for _, i := range list {
+		if i.Status != want[i.ID] {
+			t.Errorf("incident %d: %s, want %s", i.ID, i.Status, want[i.ID])
+		}
+	}
+}
+
 func TestStatsForOneVersion(t *testing.T) {
 	s := open(t)
 	add(t, s, 1, 0, Detect, "disk", inc(1, KeyCheck, "disk", KeyVersion, "new"))

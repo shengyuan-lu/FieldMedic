@@ -46,6 +46,7 @@ func runAgent(ctx context.Context, args []string) error {
 		Version:      Version,
 		Every:        interval(),
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
+		HostRoot:     os.Getenv("FIELDMEDIC_HOST_ROOT"),
 		Checks:       checks.All(os.Getenv("FIELDMEDIC_HOST_ROOT")),
 		Events:       history,
 		Metrics:      events.NewMetrics(),
@@ -215,9 +216,28 @@ func runFault(ctx context.Context, args []string) error {
 	return nil
 }
 
-func runHealthcheck(ctx context.Context, _ []string) error {
-	_, err := web.Client{BaseURL: "http://localhost" + env("FIELDMEDIC_ADDR", ":8080")}.Health(ctx)
-	return err
+// runHealthcheck backs the container's HEALTHCHECK. With -model it also looks up
+// the model, which spends no quota; the HEALTHCHECK leaves that out so a Groq
+// outage doesn't mark the agent unhealthy.
+func runHealthcheck(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
+	model := fs.Bool("model", false, "also check the model API: key, network, and the model itself")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if _, err := (web.Client{BaseURL: "http://localhost" + env("FIELDMEDIC_ADDR", ":8080")}).Health(ctx); err != nil || !*model {
+		return err
+	}
+	key := os.Getenv("GROQ_API_KEY")
+	if key == "" {
+		return errors.New("GROQ_API_KEY is not set, so repairs are off")
+	}
+	name := env("FIELDMEDIC_MODEL", defaultModel)
+	if err := (llm.Client{URL: llm.GroqURL, Key: key}).CheckModel(ctx, name); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "model API ok: %s\n", name)
+	return nil
 }
 
 func serve(ctx context.Context, addr string, h http.Handler, log *slog.Logger) error {

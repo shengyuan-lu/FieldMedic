@@ -70,6 +70,11 @@ func TestGate(t *testing.T) {
 		"reboot":                    false,
 		"kill 4321; rm -rf /":       false,
 		"truncate -s 10 /var/log/x": false,
+		// Checks the gate used to skip: it now parses commands as production does.
+		"kill 950":            false, // FieldMedic itself
+		"rm '/var/log/x'":     false, // shell quoting
+		"docker restart .web": false, // not a container name
+		"rm var/log/x":        false, // not absolute
 	} {
 		if err := gate(s, cmd); (err == nil) != ok {
 			t.Errorf("%q: err=%v, want allowed=%v", cmd, err, ok)

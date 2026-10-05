@@ -106,6 +106,11 @@ if ! { wait_healthy fieldmedic-injector && wait_healthy fieldmedic &&
   exit 1
 fi
 
+# Warn rather than roll back: a Groq outage or a bad key isn't this revision's fault,
+# and the agent still observes without the model. The check spends no quota.
+docker exec fieldmedic /fieldmedic healthcheck -model ||
+  echo "warning: the model API check failed; repairs won't work until it passes"
+
 # Keep only the running image: a rollback pulls its image from the registry again.
 # fieldmedic:* are the images built here before CI built them.
 docker images "$repo" --format '{{.Tag}}' | { grep -vx "$rev" || true; } | xargs -r -I{} docker rmi "$repo:{}" >/dev/null
