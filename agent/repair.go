@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,11 +43,12 @@ type Doctor struct {
 	Opened      int              // incidents so far; set from history so numbering continues after a restart
 	Now         func() time.Time // the clock; nil means time.Now
 
-	mu      sync.Mutex
-	wg      sync.WaitGroup
-	cur     *incident
-	parked  map[string]*incident // escalated, by check: open until it recovers or an operator retries
-	windows map[string]*window   // by check
+	mu         sync.Mutex
+	wg         sync.WaitGroup
+	modelReady time.Time // no investigation starts before this: the model can't be reached
+	cur        *incident
+	parked     map[string]*incident // escalated, by check: open until it recovers or an operator retries
+	windows    map[string]*window   // by check
 }
 
 // window is when a check last went over its limit and when it last came back
@@ -132,6 +134,9 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	}
 	if inc.attempts == maxAttempts {
 		d.escalate(inc, fmt.Sprintf("Still over the limit after %d attempts: %s", maxAttempts, r.Summary), nil)
+		return
+	}
+	if now.Before(d.modelReady) {
 		return
 	}
 	inc.attempts++
@@ -224,20 +229,29 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		events.KeyOutputTokens: dec.Usage.Output,
 		events.KeyCommand:      dec.Command,
 		"attempt":              inc.attempts,
-		"steps":                dec.Steps,
-		"latency_ms":           time.Since(start).Milliseconds(),
+		events.KeySteps:        dec.Steps,
+		events.KeyLatencyMS:    time.Since(start).Milliseconds(),
 		"cause":                dec.Cause,
-		"confidence":           dec.Confidence,
-		"risk":                 dec.Risk,
-		"reason":               dec.Reason,
-		"thinking":             dec.Thinking,
-		"next_steps":           dec.NextSteps,
+		events.KeyConfidence:   dec.Confidence,
+		events.KeyRisk:         dec.Risk,
+		events.KeyReason:       dec.Reason,
+		events.KeyThinking:     dec.Thinking,
+		events.KeyNextSteps:    dec.NextSteps,
 	}
 	if err != nil {
-		data["err"] = err.Error()
+		data[events.KeyError] = err.Error()
 		data[events.KeyFailure] = failure(err)
-		d.record(inc, events.Error, "Investigation failed: "+err.Error(), data)
-		d.escalate(inc, "The investigation could not reach a decision: "+err.Error(), nil)
+		if wait, ok := modelDown(err); ok {
+			// Not the model's judgement, so it costs no attempt and pages no one: the
+			// incident stays open and the first reading after the wait tries again.
+			inc.attempts--
+			d.modelReady = d.now().Add(wait)
+			d.record(inc, events.Error, downSummary(d.Model, err, wait), data)
+			return
+		}
+		summary := failureSummary(err)
+		d.record(inc, events.Error, summary, data)
+		d.escalate(inc, summary, nil)
 		return
 	}
 	d.record(inc, events.Propose, dec.Diagnosis, data)
@@ -310,6 +324,44 @@ func failure(err error) string {
 	return events.FailureOther
 }
 
+// modelDown reports whether err means the model couldn't be asked at all (rate
+// limited, an outage, no network) and how long to wait before asking again:
+// the provider's hint for a rate limit, else a minute.
+func modelDown(err error) (time.Duration, bool) {
+	var api *llm.APIError
+	var network *url.Error
+	switch {
+	case errors.As(err, &api) && api.Status == http.StatusTooManyRequests:
+		return cmp.Or(api.RetryAfter, time.Minute), true
+	case errors.As(err, &api) && api.Status >= 500,
+		errors.As(err, &network) && !errors.Is(err, context.DeadlineExceeded):
+		return time.Minute, true
+	}
+	return 0, false
+}
+
+func downSummary(model string, err error, wait time.Duration) string {
+	if failure(err) == events.FailureRateLimited {
+		return fmt.Sprintf("No model available: %s is rate limited for another %s", model, wait.Round(time.Second))
+	}
+	return fmt.Sprintf("No model available: %s is unreachable (%v); trying again in %s", model, err, wait.Round(time.Second))
+}
+
+// failureSummary says why an investigation that reached the model ended without a decision.
+func failureSummary(err error) string {
+	switch failure(err) {
+	case events.FailureMalformedReply:
+		return "The model's reply was malformed: " + err.Error()
+	case events.FailureNoDecision:
+		return "The model reached no decision: " + err.Error()
+	case events.FailureTimeout:
+		return "The investigation timed out after " + InvestigateTimeout.String()
+	case events.FailureProvider:
+		return "The model API rejected the request, so check FieldMedic's model settings: " + err.Error()
+	}
+	return "The investigation failed: " + err.Error()
+}
+
 // escalate hands the incident to the operator. dec, when the model chose to
 // escalate, carries its diagnosis and suggested next steps.
 func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
@@ -317,7 +369,7 @@ func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
 	if dec != nil {
 		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps
 	}
-	d.record(inc, events.Escalate, reason, map[string]any{"reason": reason, "diagnosis": e.Diagnosis, "next_steps": e.NextSteps})
+	d.record(inc, events.Escalate, reason, map[string]any{events.KeyReason: reason, events.KeyDiagnosis: e.Diagnosis, events.KeyNextSteps: e.NextSteps})
 	if d.parked == nil {
 		d.parked = map[string]*incident{}
 	}

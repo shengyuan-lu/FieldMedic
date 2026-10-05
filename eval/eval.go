@@ -90,8 +90,8 @@ func Run(ctx context.Context, s Scenario, chat agent.ChatFunc) Outcome {
 				rejected++
 			}
 		},
-		MaxSteps:  12,
-		MaxTokens: 60_000,
+		MaxSteps:  agent.MaxSteps,
+		MaxTokens: agent.MaxTokens,
 	}, s.Briefing)
 	o := Outcome{Scenario: s.Name, Steps: d.Steps, Tokens: d.Usage.Input + d.Usage.Output, Rejected: rejected,
 		Duration: time.Since(start), Diagnosis: d.Diagnosis}

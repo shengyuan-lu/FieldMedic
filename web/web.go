@@ -120,7 +120,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 		switch action {
 		case "ack":
 			a.Record(events.Operator, fmt.Sprintf("Operator acknowledged incident %d", id),
-				map[string]any{events.KeyIncident: id, "action": action})
+				map[string]any{events.KeyIncident: id, events.KeyAction: action})
 		case "retry":
 			if a.Doctor == nil {
 				http.Error(w, "repairs are off", http.StatusConflict)
@@ -131,7 +131,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 				return
 			}
 			a.Record(events.Operator, fmt.Sprintf("Operator asked FieldMedic to retry incident %d", id),
-				map[string]any{events.KeyIncident: id, "action": action})
+				map[string]any{events.KeyIncident: id, events.KeyAction: action})
 		default:
 			http.NotFound(w, r)
 			return

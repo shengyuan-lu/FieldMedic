@@ -92,7 +92,7 @@ func (a *Agent) record(name string, r checks.Result, err error) bool {
 	}
 	if err != nil {
 		if a.failing[name] != err.Error() { // once per new error, not every tick
-			a.Record(events.Error, "Check "+name+" failed: "+err.Error(), map[string]any{events.KeyCheck: name, "err": err.Error()})
+			a.Record(events.Error, "Check "+name+" failed: "+err.Error(), map[string]any{events.KeyCheck: name, events.KeyError: err.Error()})
 			a.failing[name] = err.Error()
 		}
 		return false

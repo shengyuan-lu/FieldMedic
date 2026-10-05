@@ -23,7 +23,9 @@ type fixture struct {
 	d         *Doctor
 	mu        sync.Mutex
 	kinds     []events.Kind
+	summaries []string
 	data      []map[string]any
+	calls     int // investigations started
 	briefings []string
 	notified  []Escalation
 	start     time.Time
@@ -60,13 +62,14 @@ func newFixture(t *testing.T, decisions ...Decision) *fixture {
 			dec.Usage = llm.Usage{Input: 100, Output: 20}
 			return dec, nil
 		},
-		Record: func(k events.Kind, _ string, data map[string]any) {
+		Record: func(k events.Kind, summary string, data map[string]any) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			if data[events.KeyIncident] == nil {
 				t.Errorf("%s event without incident", k)
 			}
 			f.kinds = append(f.kinds, k)
+			f.summaries = append(f.summaries, summary)
 			f.data = append(f.data, data)
 		},
 		Notify: func(e Escalation) {
@@ -197,6 +200,98 @@ func TestInvestigationErrorEscalates(t *testing.T) {
 	}
 	if f.data[2][events.KeyFailure] != events.FailureNoDecision || f.data[2][events.KeyCheck] != "disk" {
 		t.Fatalf("failure reason and check go with the event: %v", f.data[2])
+	}
+}
+
+// failThen makes the next investigations fail with errs, in order, and later ones
+// remove big.log.
+func (f *fixture) failThen(errs ...error) {
+	f.d.Investigate = func(context.Context, string, string, RecordFunc) (Decision, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.calls++
+		if len(errs) > 0 {
+			err := errs[0]
+			errs = errs[1:]
+			return Decision{}, err
+		}
+		return repairWith("rm /var/log/big.log"), nil
+	}
+}
+
+func TestRateLimitWaitsWithoutEscalating(t *testing.T) {
+	f := newFixture(t)
+	f.failThen(&llm.APIError{Status: 429, RetryAfter: 30 * time.Second})
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Error)
+	if s := f.summaries[1]; s != "No model available: m is rate limited for another 30s" {
+		t.Fatalf("summary: %s", s)
+	}
+	if f.data[1][events.KeyFailure] != events.FailureRateLimited {
+		t.Fatalf("failure: %v", f.data[1])
+	}
+	f.at(39, "disk", 95) // still rate limited: don't ask
+	if f.calls != 1 {
+		t.Fatalf("asked the model %d times while rate limited", f.calls)
+	}
+	f.at(40, "disk", 95)
+	f.want(t, events.Detect, events.Error, events.Propose, events.Execute)
+	if f.data[2]["attempt"] != 1 {
+		t.Fatalf("a rate limit shouldn't cost an attempt: %v", f.data[2])
+	}
+	if len(f.notified) != 0 {
+		t.Fatalf("paged for a rate limit: %v", f.notified)
+	}
+}
+
+func TestOutageWaitsAMinute(t *testing.T) {
+	f := newFixture(t)
+	f.failThen(&llm.APIError{Status: 503, Body: "over capacity"})
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Error)
+	if s := f.summaries[1]; !strings.HasPrefix(s, "No model available: m is unreachable (model API 503: over capacity)") ||
+		!strings.HasSuffix(s, "trying again in 1m0s") {
+		t.Fatalf("summary: %s", s)
+	}
+	f.at(69, "disk", 95)
+	if f.calls != 1 {
+		t.Fatalf("asked the model %d times during the outage", f.calls)
+	}
+	f.at(70, "disk", 95)
+	f.want(t, events.Detect, events.Error, events.Propose, events.Execute)
+}
+
+func TestRejectedRequestEscalates(t *testing.T) {
+	f := newFixture(t)
+	f.failThen(&llm.APIError{Status: 401, Body: `{"error":{"message":"Invalid API Key","code":"invalid_api_key"}}`})
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Error, events.Escalate)
+	want := "The model API rejected the request, so check FieldMedic's model settings: model API 401 (invalid_api_key): Invalid API Key"
+	if f.summaries[1] != want || len(f.notified) != 1 || f.notified[0].Reason != want {
+		t.Fatalf("summary %q, notified %v", f.summaries[1], f.notified)
+	}
+}
+
+func TestFailureSummaries(t *testing.T) {
+	for err, want := range map[error]string{
+		&llm.APIError{Status: 400, Body: "tool_use_failed"}: "The model's reply was malformed: model API 400: tool_use_failed",
+		fmt.Errorf("%w: 12 steps", ErrNoDecision):           "The model reached no decision: investigation budget exhausted: 12 steps",
+		// A request cut off by the investigation's deadline is a timeout, not an outage.
+		&url.Error{Op: "Post", URL: "x", Err: context.DeadlineExceeded}: "The investigation timed out after 2m0s",
+		errors.New("odd"): "The investigation failed: odd",
+	} {
+		if _, down := modelDown(err); down {
+			t.Errorf("%v: treated as the model being unreachable", err)
+		}
+		if got := failureSummary(err); got != want {
+			t.Errorf("%v:\n got %s\nwant %s", err, got, want)
+		}
+	}
+	if _, down := modelDown(&url.Error{Op: "Post", URL: "x", Err: errors.New("connection refused")}); !down {
+		t.Error("a refused connection should count as the model being unreachable")
 	}
 }
 
