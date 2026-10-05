@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
+	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
@@ -189,7 +192,7 @@ func (d *Doctor) close(inc *incident, r checks.Result, fixed time.Time) {
 	data := map[string]any{checks.UsedPct: r.Data[checks.UsedPct]}
 	if inc.ran != "" {
 		secs := fixed.Sub(inc.start).Round(100 * time.Millisecond).Seconds()
-		data["seconds"] = secs
+		data[events.KeySeconds] = secs
 		d.record(inc, events.Verify, fmt.Sprintf("Fixed in %.1fs: now %s", secs, lowerFirst(r.Summary)), data)
 	} else {
 		d.record(inc, events.Resolve, "Back under the limit without a fix: now "+lowerFirst(r.Summary), data)
@@ -231,6 +234,7 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 	}
 	if err != nil {
 		data["err"] = err.Error()
+		data[events.KeyFailure] = failure(err)
 		d.record(inc, events.Error, "Investigation failed: "+err.Error(), data)
 		d.escalate(inc, "The investigation could not reach a decision: "+err.Error(), nil)
 		return
@@ -275,6 +279,27 @@ func lowerFirst(s string) string {
 	return s
 }
 
+// failure sorts an investigation error into one of events.Failures.
+func failure(err error) string {
+	var api *llm.APIError
+	var network *url.Error
+	switch {
+	case errors.As(err, &api) && api.Status == http.StatusTooManyRequests:
+		return events.FailureRateLimited
+	case errors.As(err, &api) && api.Garbled():
+		return events.FailureMalformedReply
+	case errors.As(err, &api):
+		return events.FailureProvider
+	case errors.Is(err, context.DeadlineExceeded):
+		return events.FailureTimeout
+	case errors.As(err, &network):
+		return events.FailureNetwork
+	case errors.Is(err, ErrNoDecision):
+		return events.FailureNoDecision
+	}
+	return events.FailureOther
+}
+
 // escalate hands the incident to the operator. dec, when the model chose to
 // escalate, carries its diagnosis and suggested next steps.
 func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
@@ -312,6 +337,7 @@ type Escalation struct {
 // record tags every event with its incident so the dashboard can group them.
 func (d *Doctor) record(inc *incident, kind events.Kind, summary string, data map[string]any) {
 	data[events.KeyIncident] = inc.id
+	data[events.KeyCheck] = inc.check
 	if d.Version != "" {
 		data[events.KeyVersion] = d.Version
 	}

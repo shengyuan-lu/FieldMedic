@@ -16,7 +16,7 @@ docker image inspect "$image" &>/dev/null || docker pull -q "$image" >/dev/null
 docker network inspect fieldmedic &>/dev/null || docker network create fieldmedic >/dev/null
 
 # Files the containers read; a change to any of them counts as a config change.
-files_hash=$({ cat deploy/prometheus.yml deploy/grafana/* .env 2>/dev/null || true; } | sha256sum | cut -c1-16) # .env is optional
+files_hash=$({ cat deploy/prometheus.yml deploy/alerts.yml deploy/grafana/* .env 2>/dev/null || true; } | sha256sum | cut -c1-16) # .env is optional
 
 # run NAME ARGS...: (re)create container NAME, attached to the fieldmedic network, logs
 # capped at 30 MB. A running container with the same image and settings is left
@@ -54,9 +54,10 @@ run fieldmedic-docker-proxy --memory 64m --read-only --tmpfs /run --tmpfs /tmp -
 # --pid host lets the agent see host processes; CAP_KILL lets it stop them (safety/ decides which).
 # The host's filesystem is at /host, writable so repairs can delete or empty any file: DAC_OVERRIDE
 # and FOWNER (sticky directories such as /tmp) override file permissions, and SELinux labelling
-# is off for this container since relabelling / is not an option.
+# is off for this container since relabelling / is not an option. SYS_PTRACE lets the read
+# tools see other processes' open files and I/O counters in /proc.
 run fieldmedic "${locked[@]}" --memory 256m --cpus 0.5 --pid host \
-  --cap-add KILL --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt label=disable --entrypoint /fieldmedic-agent \
+  --cap-add KILL --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SYS_PTRACE --security-opt label=disable --entrypoint /fieldmedic-agent \
   -v /:/host:rslave -e FIELDMEDIC_HOST_ROOT=/host \
   -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_DB=/var/log/fieldmedic/fieldmedic.db \
   -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 -e FIELDMEDIC_DOCKER_URL=http://fieldmedic-docker-proxy:2375 \
@@ -69,6 +70,7 @@ run fieldmedic-node-exporter --memory 64m --pid host --security-opt label=disabl
 
 run fieldmedic-prometheus --memory 256m -p 127.0.0.1:9090:9090 \
   -v "$PWD/deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z" \
+  -v "$PWD/deploy/alerts.yml:/etc/prometheus/alerts.yml:ro,z" \
   -v fieldmedic-prometheus:/prometheus prom/prometheus:v3.15.0 \
   --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=1GB
 

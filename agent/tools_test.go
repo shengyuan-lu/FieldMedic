@@ -30,6 +30,15 @@ func machine() *host.Snapshot {
 			{Path: "/var/log/small.log", Size: 10},
 		},
 		Logs: map[string][]string{"/var/log/dnf.log": {"one", "two", "three"}},
+		Open: []host.OpenFile{
+			{PID: 900, Name: "dnf", Path: "/var/log/big.log", Size: 5 << 30},
+			{PID: 901, Name: "rpm", Path: "/var/tmp/old.db", Size: 2 << 30, Deleted: true},
+			{PID: 800, Name: "sshd", Path: "/var/log/secure.1", Size: 3 << 30, Deleted: true},
+		},
+		IO: []host.ProcessIO{
+			{PID: 800, Name: "sshd", WritePerSec: 0, WriteBytes: 1 << 20},
+			{PID: 900, Name: "dnf", WritePerSec: 50 << 20, ReadPerSec: 1 << 20, WriteBytes: 4 << 30},
+		},
 	}
 }
 
@@ -216,6 +225,26 @@ func TestContainerLogs(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 	if got := runContainerTool(t, "container_logs", `{"name":"nope","lines":5}`); !strings.HasPrefix(got, "error: no such container") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestOpenFiles(t *testing.T) {
+	got := lines(run(t, "open_files", `{}`))
+	if len(got) != 2 || !strings.Contains(got[0], "pid=800 ") || !strings.Contains(got[0], "size=3.0GiB deleted") || !strings.Contains(got[1], "pid=901 ") {
+		t.Fatalf("deleted files, biggest first: %q", got)
+	}
+	if got := run(t, "open_files", `{"path":"/var/log/../log/big.log"}`); !strings.Contains(got, "pid=900 name=dnf size=5.0GiB path=") || strings.Contains(got, "deleted") {
+		t.Fatalf("who holds big.log: %q", got)
+	}
+	if got := run(t, "open_files", `{"path":"/nope"}`); !strings.Contains(got, "no process has /nope open") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestProcessIO(t *testing.T) {
+	got := lines(run(t, "process_io", `{"limit":1}`))
+	if len(got) != 1 || got[0] != "pid=900 name=dnf write=50.0MiB/s read=1.0MiB/s written=4.0GiB read_total=0B" {
 		t.Fatalf("got %q", got)
 	}
 }

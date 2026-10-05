@@ -27,6 +27,11 @@ type Machine interface {
 	// toward dir itself. Partial is true when the walk stopped early.
 	DirectorySizes(dir string, n int) (dirs []Dir, partial bool, err error)
 	Tail(path string, n int) ([]string, error)
+	// OpenFiles lists the regular files processes hold open, including deleted
+	// ones, whose space comes back only when they are closed.
+	OpenFiles(ctx context.Context) ([]OpenFile, error)
+	// ProcessIO samples each process's disk reads and writes.
+	ProcessIO(ctx context.Context) ([]ProcessIO, error)
 }
 
 type Process struct {
@@ -41,6 +46,21 @@ type Process struct {
 	RSSBytes   uint64
 	CPUPct     float64 // of one core, so a process can exceed 100
 	AgeSeconds float64
+}
+
+type OpenFile struct {
+	PID     int
+	Name    string // the process's
+	Path    string
+	Size    int64
+	Deleted bool
+}
+
+type ProcessIO struct {
+	PID                     int
+	Name                    string
+	ReadPerSec, WritePerSec float64 // bytes a second over the sample
+	ReadBytes, WriteBytes   uint64  // since the process started
 }
 
 type Filesystem struct {

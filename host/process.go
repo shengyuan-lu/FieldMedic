@@ -24,21 +24,36 @@ type ProcStat struct {
 // Processes lists every process this agent can see. Processes that exit while
 // being read are skipped.
 func Processes() ([]ProcStat, error) {
-	entries, err := os.ReadDir("/proc")
+	ids, err := pids()
 	if err != nil {
 		return nil, err
 	}
 	var out []ProcStat
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
+	for _, pid := range ids {
 		if p, err := readProcess(pid); err == nil {
 			out = append(out, p)
 		}
 	}
 	return out, nil
+}
+
+func pids() ([]int, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for _, e := range entries {
+		if pid, err := strconv.Atoi(e.Name()); err == nil {
+			out = append(out, pid)
+		}
+	}
+	return out, nil
+}
+
+func comm(pid int) string {
+	b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+	return strings.TrimSpace(string(b))
 }
 
 func readProcess(pid int) (ProcStat, error) {

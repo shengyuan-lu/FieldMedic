@@ -30,10 +30,10 @@ func All(root string) []Check {
 	return []Check{
 		CPU{Sample: time.Second},
 		Memory{},
-		Disk{Path: "/", Root: root},
+		Disk{Root: root},
 		Load{},
 		Swap{},
-		Inodes{Path: "/", Root: root},
+		Inodes{Root: root},
 		&OOM{Window: 10 * time.Minute},
 	}
 }

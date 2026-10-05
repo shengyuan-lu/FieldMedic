@@ -19,7 +19,12 @@ type Snapshot struct {
 	OOMKillCount uint64              `json:"oom_kills"`
 	Files        []File              `json:"files,omitempty"` // every file a LargestFiles call may return
 	Logs         map[string][]string `json:"logs,omitempty"`  // path -> lines
+	Open         []OpenFile          `json:"open_files,omitempty"`
+	IO           []ProcessIO         `json:"process_io,omitempty"`
 }
+
+func (s *Snapshot) OpenFiles(context.Context) ([]OpenFile, error)  { return s.Open, nil }
+func (s *Snapshot) ProcessIO(context.Context) ([]ProcessIO, error) { return s.IO, nil }
 
 func (s *Snapshot) Processes(context.Context) ([]Process, error) { return s.Procs, nil }
 func (s *Snapshot) Filesystems() ([]Filesystem, error)           { return s.Disks, nil }

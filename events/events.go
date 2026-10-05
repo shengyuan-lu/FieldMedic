@@ -47,9 +47,24 @@ const (
 	KeyCommand      = "command"
 	KeyModel        = "model"
 	KeyVersion      = "version" // of the agent that handled an incident
+	KeySeconds      = "seconds" // time to repair, on a verify
+	KeyFailure      = "failure" // why an investigation failed, one of Failures
 	KeyInputTokens  = "input_tokens"
 	KeyOutputTokens = "output_tokens"
 )
+
+// Failures are the reasons an investigation fails, for metrics and alerts.
+const (
+	FailureRateLimited    = "rate_limited"
+	FailureMalformedReply = "malformed_reply"
+	FailureProvider       = "provider_error"
+	FailureTimeout        = "timeout"
+	FailureNetwork        = "network"
+	FailureNoDecision     = "no_decision"
+	FailureOther          = "other"
+)
+
+var Failures = []string{FailureRateLimited, FailureMalformedReply, FailureProvider, FailureTimeout, FailureNetwork, FailureNoDecision, FailureOther}
 
 type Event struct {
 	ID      int            `json:"id"`
