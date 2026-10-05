@@ -486,14 +486,15 @@ function resultLine(inc) {
   return null;
 }
 
-// howView is the investigation behind the decisions, folded away by default.
+// howView is the timeline behind the story, folded away by default: each tool
+// call, the decision, the command and the check that verified it.
 function howView(inc) {
   const how = el("details", "how");
   how.dataset.key = `how-${inc.id}`;
   const decision = lastDecision(inc);
   const steps = inc.attempts.reduce((n, a) => n + a.steps.length, inc.pending.steps.length);
   how.append(el("summary", "", [
-    "How the agent decided",
+    "Timeline",
     `${steps} step${steps === 1 ? "" : "s"}`,
     decision?.confidence !== undefined && `${Math.round(decision.confidence * 100)}% confident`,
     decision?.risk && `${decision.risk} risk`,
@@ -503,18 +504,18 @@ function howView(inc) {
   attempts.forEach((a, i) => {
     if (attempts.length > 1) how.append(el("h3", "", `Attempt ${i + 1}`));
     const trail = el("ol", "trail");
-    a.steps.forEach((s, j) => trail.append(stepView(s, `${inc.id}.${i}.${j}`)));
-    a.rejected.forEach((r) => trail.append(rejectView(r)));
+    const probes = [
+      ...a.steps.map((s, j) => ({ time: s.time, li: stepView(s, `${inc.id}.${i}.${j}`) })),
+      ...a.rejected.map((r) => ({ time: r.time, li: rejectView(r) })),
+    ].sort((x, y) => x.time.localeCompare(y.time));
+    trail.append(...probes.map((p) => p.li));
+    if (a.error) trail.append(failedItem(a));
+    else if (a.decision) trail.append(decisionItem(a.decision, a.ran));
+    if (a.ran) trail.append(item("tl-ok", "Ran", a.ranAt, el("code", "inline", a.decision.command)));
+    if (a.runError) trail.append(item("tl-fail", "Command failed", "", a.runError));
+    if (a.outcome === Outcome.FIXED) trail.append(item("tl-ok", "Verified", a.verifiedAt, capitalize(a.verify)));
+    if (a.outcome === Outcome.PERSISTED) trail.append(item("tl-fail", "Didn't help", "", "The check was still over its limit afterwards."));
     how.append(trail);
-    const d = a.decision;
-    if (d?.reason) how.append(el("p", "small", (d.command ? "Why this fix: " : "Why it didn't act: ") + d.reason));
-    if (d?.thinking) how.append(el("p", "thought", d.thinking));
-    const json = a.error && splitError(a.error).json;
-    if (json) {
-      const raw = el("details");
-      raw.append(el("summary", "", "Raw error"), codeBlock(json));
-      how.append(raw);
-    }
   });
   return how;
 }
@@ -528,12 +529,18 @@ function argsText(args) {
   }
 }
 
-function stepView(s, key) {
-  const li = el("li", s.error ? "bad" : "");
+// item is one timeline entry: what happened, details, and when.
+function item(cls, title, time, ...body) {
+  const li = el("li", cls);
   const line = el("div", "step-line");
-  line.append(el("b", "", s.tool), el("span", "muted", s.args && s.args !== "{}" ? argsText(s.args) : ""),
-    el("span", "muted small when", (s.prefetched ? "automatic · " : "") + fmtTime(s.time)));
+  line.append(el("b", "", title), ...body, el("span", "muted small when", time ? fmtTime(time) : ""));
   li.append(line);
+  return li;
+}
+
+function stepView(s, key) {
+  const li = item(s.error ? "tl-fail" : "", s.tool, s.time, el("span", "muted", s.args && s.args !== "{}" ? argsText(s.args) : ""));
+  if (s.prefetched) li.querySelector(".when").prepend("automatic · ");
   if (s.thinking) li.append(el("p", "thought", s.thinking));
   const out = el("details");
   out.dataset.key = key;
@@ -544,9 +551,35 @@ function stepView(s, key) {
 }
 
 function rejectView(r) {
-  const li = el("li", "bad");
-  li.append("Blocked by the safety check: ", el("code", "inline", r.command || ""), " · " + r.reason);
+  const li = item("tl-fail", "Blocked by the safety check", r.time, el("code", "inline", r.command || ""));
+  li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why and kept going."));
   if (r.thinking) li.append(el("p", "thought", r.thinking));
+  return li;
+}
+
+// decisionItem shows the command too when it never ran; otherwise "Ran" does.
+function decisionItem(d, ran) {
+  const li = item("tl-decision", d.command ? "Decided to fix" : "Decided to ask a person", d.time, capitalize(d.summary));
+  if (d.command && !ran) li.append(el("code", "inline", d.command));
+  if (d.reason) li.append(el("p", "small", "Why: " + d.reason));
+  if (d.thinking) li.append(el("p", "thought", d.thinking));
+  li.append(el("p", "muted small", [
+    d.confidence !== undefined && `${Math.round(d.confidence * 100)}% confident`,
+    d.risk && `${d.risk} risk`,
+    d.steps && `${d.steps} model call${d.steps === 1 ? "" : "s"}`,
+    d.latency_ms !== undefined && `${(d.latency_ms / 1000).toFixed(1)}s`,
+  ].filter(Boolean).join(" · ")));
+  return li;
+}
+
+function failedItem(a) {
+  const { text, json } = splitError(a.error.replace(/^Investigation failed: /, ""));
+  const li = item("tl-fail", "Investigation failed", a.decision?.time, text);
+  if (json) {
+    const raw = el("details");
+    raw.append(el("summary", "", "Raw error"), codeBlock(json));
+    li.append(raw);
+  }
   return li;
 }
 

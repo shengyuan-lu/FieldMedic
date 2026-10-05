@@ -115,8 +115,14 @@ a.title:hover { text-decoration: underline; }
 .how { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .how > summary { font-size: 13px; }
 .how h3 { margin: 12px 0 0; font-size: 13px; }
-.trail { margin: 8px 0; padding-left: 20px; font-size: 14px; }
-.trail li { margin-bottom: 8px; }
+.trail { list-style: none; margin: 8px 0 8px 6px; padding: 0 0 0 18px; border-left: 2px solid var(--line); font-size: 14px; }
+.trail > li { position: relative; margin-bottom: 10px; }
+.trail > li::before { content: ""; position: absolute; left: -25px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
+.trail > li.tl-decision::before { background: var(--fg); }
+.trail > li.tl-ok::before { background: var(--ok); }
+.trail > li.tl-fail::before { background: var(--bad); }
+.trail > li.tl-fail > .step-line > b { color: var(--bad); }
+.trail code.inline { margin-right: 4px; }
 .step-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .step-line .when { margin-left: auto; }
 .thought { margin: 2px 0 0; font-size: 13px; color: var(--muted); font-style: italic; white-space: pre-wrap; }
