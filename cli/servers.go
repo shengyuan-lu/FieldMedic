@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
@@ -88,12 +89,26 @@ func runAgent(ctx context.Context, args []string) error {
 	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector, hist), log)
 }
 
-// defaultModel supports tool calling on Groq. Low reasoning effort keeps its
-// thinking, the bulk of its output tokens, short; tune it with FIELDMEDIC_REASONING_EFFORT.
+// defaultModels support tool calling on Groq, in order of preference: 120b for its
+// judgement, 20b as a fast spare, and qwen, untested and the priciest on a paid
+// plan, last. Each has its own free-tier quota. Low reasoning effort keeps their
+// thinking, the bulk of their output tokens, short; tune it with
+// FIELDMEDIC_REASONING_EFFORT.
 const (
-	defaultModel  = "openai/gpt-oss-20b"
+	defaultModels = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
 	defaultEffort = "low"
 )
+
+// models is FIELDMEDIC_MODELS: comma-separated, in order of preference.
+func models() []string {
+	var list []string
+	for _, m := range strings.Split(env("FIELDMEDIC_MODELS", defaultModels), ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			list = append(list, m)
+		}
+	}
+	return list
+}
 
 // groqChat is the model for both the live agent and the eval.
 func groqChat(key, model, effort string) agent.ChatFunc {
@@ -105,8 +120,8 @@ func groqChat(key, model, effort string) agent.ChatFunc {
 
 // newDoctor sets up repairs; opened is the last incident number used.
 func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker) *agent.Doctor {
-	model := env("FIELDMEDIC_MODEL", defaultModel)
-	chat := groqChat(key, model, env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
+	list := models()
+	chat := groqChat(key, list[0], env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
 	tools := agent.Tools(&host.Live{Root: root}, os.Getpid())
 	policy := safety.Policy{Root: root}
 	if docker != nil {
@@ -115,7 +130,7 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 	}
 	d := &agent.Doctor{
 		Policy:  policy,
-		Model:   model,
+		Models:  list,
 		Version: a.Version,
 		Record:  a.Record,
 		Opened:  opened,
@@ -217,11 +232,11 @@ func runFault(ctx context.Context, args []string) error {
 }
 
 // runHealthcheck backs the container's HEALTHCHECK. With -model it also looks up
-// the model, which spends no quota; the HEALTHCHECK leaves that out so a Groq
+// every model, which spends no quota; the HEALTHCHECK leaves that out so a Groq
 // outage doesn't mark the agent unhealthy.
 func runHealthcheck(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
-	model := fs.Bool("model", false, "also check the model API: key, network, and the model itself")
+	model := fs.Bool("model", false, "also check the model API: key, network, and each model")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -232,12 +247,16 @@ func runHealthcheck(ctx context.Context, args []string) error {
 	if key == "" {
 		return errors.New("GROQ_API_KEY is not set, so repairs are off")
 	}
-	name := env("FIELDMEDIC_MODEL", defaultModel)
-	if err := (llm.Client{URL: llm.GroqURL, Key: key}).CheckModel(ctx, name); err != nil {
-		return err
+	// Check them all, so one bad name doesn't hide another.
+	var errs []error
+	for _, name := range models() {
+		if err := (llm.Client{URL: llm.GroqURL, Key: key}).CheckModel(ctx, name); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		fmt.Fprintf(stdout, "model API ok: %s\n", name)
 	}
-	fmt.Fprintf(stdout, "model API ok: %s\n", name)
-	return nil
+	return errors.Join(errs...)
 }
 
 func serve(ctx context.Context, addr string, h http.Handler, log *slog.Logger) error {

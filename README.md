@@ -48,7 +48,7 @@ In `/home/fieldmedic/fieldmedic/.env` on the droplet:
 | Variable | Effect |
 |---|---|
 | `GROQ_API_KEY` | Turns on repairs; without it the agent only observes |
-| `FIELDMEDIC_MODEL` | Model (default `openai/gpt-oss-20b`) |
+| `FIELDMEDIC_MODELS` | Models, comma-separated in order of preference (default `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b`) |
 | `FIELDMEDIC_REASONING_EFFORT` | `low` (default), `medium` or `high` |
 | `FIELDMEDIC_ALERT_WEBHOOK` | Slack, Discord or any URL, told about escalations |
 | `FIELDMEDIC_DASHBOARD_URL` | Linked from those messages |

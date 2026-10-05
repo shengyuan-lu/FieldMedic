@@ -34,8 +34,10 @@ const InvestigateTimeout = 2 * time.Minute
 type InvestigateFunc func(ctx context.Context, check, briefing string, record RecordFunc) (Decision, error)
 
 type Doctor struct {
-	Policy      safety.Policy
-	Model       string
+	Policy safety.Policy
+	// Models are the models FieldMedic may ask, in order of preference;
+	// investigations use the first.
+	Models      []string
 	Version     string // of this agent, kept with every incident event
 	Investigate InvestigateFunc
 	Record      RecordFunc
@@ -224,7 +226,7 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		return // closed while we were investigating
 	}
 	data := map[string]any{
-		events.KeyModel:        d.Model,
+		events.KeyModel:        d.Models[0],
 		events.KeyInputTokens:  dec.Usage.Input,
 		events.KeyOutputTokens: dec.Usage.Output,
 		events.KeyCommand:      dec.Command,
@@ -246,7 +248,7 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 			// incident stays open and the first reading after the wait tries again.
 			inc.attempts--
 			d.modelReady = d.now().Add(wait)
-			d.record(inc, events.Error, downSummary(d.Model, err, wait), data)
+			d.record(inc, events.Error, downSummary(d.Models[0], err, wait), data)
 			return
 		}
 		summary := failureSummary(err)

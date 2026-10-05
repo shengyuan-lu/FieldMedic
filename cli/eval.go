@@ -20,7 +20,7 @@ func runEval(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	runs := fs.Int("runs", 3, "runs per scenario")
 	only := fs.String("scenario", "", "run only scenarios whose name contains this")
-	model := fs.String("model", env("FIELDMEDIC_MODEL", defaultModel), "model to evaluate")
+	model := fs.String("model", models()[0], "model to evaluate")
 	effort := fs.String("effort", env("FIELDMEDIC_REASONING_EFFORT", defaultEffort), "reasoning effort: low, medium or high")
 	if err := fs.Parse(args); err != nil {
 		return err

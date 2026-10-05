@@ -42,7 +42,7 @@ func newFixture(t *testing.T, decisions ...Decision) *fixture {
 	os.WriteFile(filepath.Join(root, "var/log/big.log"), make([]byte, 4096), 0o644)
 	f.d = &Doctor{
 		Policy:  safety.Policy{Root: root},
-		Model:   "m",
+		Models:  []string{"m"},
 		Version: "v1",
 		Now: func() time.Time {
 			f.mu.Lock()

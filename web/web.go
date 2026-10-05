@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
@@ -24,7 +25,7 @@ type Health struct {
 	Status   string    `json:"status"`
 	Version  string    `json:"version"`
 	LastTick time.Time `json:"last_tick"`
-	Model    string    `json:"model,omitempty"` // empty when repairs are off
+	Model    string    `json:"model,omitempty"` // the models, in order; empty when repairs are off
 	Problems []string  `json:"problems,omitempty"`
 	// LastEvent lets the dashboard notice an agent restart that reset event IDs.
 	LastEvent int `json:"last_event"`
@@ -59,7 +60,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 		last, problems := a.Health()
 		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems, LastEvent: a.Events.LastID()}
 		if a.Doctor != nil {
-			h.Model = a.Doctor.Model
+			h.Model = strings.Join(a.Doctor.Models, ", ") // in the order they are tried
 		}
 		code := http.StatusOK
 		if len(problems) > 0 {
