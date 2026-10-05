@@ -121,6 +121,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 blockquote.thinking { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-bg); border-radius: 0 6px 6px 0; }
 blockquote.thinking .label { font-size: 11px; color: var(--accent); }
 blockquote.thinking p { margin: 2px 0 0; font-size: 14px; white-space: pre-wrap; }
+blockquote.thinking p + p { margin-top: 6px; }
 .timeline .step.decision { background: var(--bg); border: 1px solid var(--accent); }
 .timeline .step.decision::before { background: var(--fg); }
 .timeline .step.ran::before, .timeline .step.verified::before { background: var(--ok); }
