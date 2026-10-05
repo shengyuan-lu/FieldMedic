@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -281,5 +282,37 @@ func TestChatDoesNotRetryOtherBadRequests(t *testing.T) {
 	})
 	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err == nil || n.Load() != 1 {
 		t.Fatalf("got %v after %d requests", err, n.Load())
+	}
+}
+
+func TestCheckModel(t *testing.T) {
+	// Replies as recorded from Groq, trimmed.
+	for name, tc := range map[string]struct {
+		code int
+		body string
+		want string // error substring; empty for success
+	}{
+		"ok":        {200, `{"id":"openai/gpt-oss-20b","active":true,"supported_features":["tools","json_mode","reasoning"]}`, ""},
+		"no list":   {200, `{"id":"openai/gpt-oss-20b","active":true}`, ""},
+		"inactive":  {200, `{"id":"openai/gpt-oss-20b","active":false}`, "is not active"},
+		"no tools":  {200, `{"id":"openai/gpt-oss-20b","active":true,"supported_features":["json_mode"]}`, "can't call tools"},
+		"bad key":   {401, `{"error":{"message":"Invalid API Key","type":"invalid_request_error","code":"invalid_api_key"}}`, "model API 401 (invalid_api_key): Invalid API Key"},
+		"no model":  {404, `{"error":{"message":"The model ` + "`openai/nope`" + ` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}`, "model API 404 (model_not_found)"},
+		"malformed": {200, `<html>`, "malformed reply"},
+		"outage":    {503, `upstream down`, "model API 503: upstream down"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// A lookup, never a completion: that is what keeps it free of quota.
+			if r.Method != http.MethodGet || r.URL.Path != "/models/openai/gpt-oss-20b" || r.Header.Get("Authorization") != "Bearer k" {
+				t.Errorf("%s: %s %s, auth %q", name, r.Method, r.URL.Path, r.Header.Get("Authorization"))
+			}
+			w.WriteHeader(tc.code)
+			w.Write([]byte(tc.body))
+		}))
+		err := Client{URL: srv.URL, Key: "k"}.CheckModel(context.Background(), "openai/gpt-oss-20b")
+		srv.Close()
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: err %v, want %q", name, err, tc.want)
+		}
 	}
 }
