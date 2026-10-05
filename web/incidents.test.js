@@ -1,7 +1,10 @@
 // Run with: node --test web/*.test.js
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident } = require("./static/incidents.js");
+const {
+  Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
+  repairTree,
+} = require("./static/incidents.js");
 
 let nextId = 1;
 const ev = (kind, data = {}, summary = kind, time = "2026-10-03T12:00:00Z") => ({ id: nextId++, time, kind, summary, data });
@@ -136,4 +139,43 @@ test("foldIncident builds one incident from history", () => {
   assert.equal(inc.id, 10);
   assert.equal(inc.status, Status.RESOLVED);
   assert.equal(foldIncident([]), null);
+});
+
+test("repairTree lays out the generate-and-verify loop", () => {
+  const t = (s) => `2026-10-03T12:00:${String(s).padStart(2, "0")}Z`;
+  const fail = [{ rule: "No shell syntax", passed: true }, { rule: "An existing regular file", passed: false, why: "not a regular file" }];
+  const pass = [{ rule: "No shell syntax", passed: true }, { rule: "An existing regular file", passed: true }];
+  const s = fold(
+    ev(Kind.DETECT, { incident: 7, check: "disk" }, "Disk 95%", t(0)),
+    ev(Kind.TOOL, { incident: 7, tool: "filesystems", args: "{}" }, "", t(1)),
+    ev(Kind.REJECT, { incident: 7, command: "rm /var/lib/app", reason: "not a regular file", checks: fail }, "", t(2)),
+    ev(Kind.TOOL, { incident: 7, tool: "largest_files", args: "{}", error: "timeout" }, "", t(3)),
+    ev(Kind.PROPOSE, { incident: 7, model: "m", command: "truncate -s 0 /var/log/app.log", checks: pass }, "Runaway log", t(4)),
+    ev(Kind.EXECUTE, { incident: 7, command: "truncate -s 0 /var/log/app.log" }, "", t(5)),
+    ev(Kind.TOOL, { incident: 7, tool: "list_processes", args: "{}" }, "", t(6)), // a second attempt, still investigating
+  );
+  const rows = repairTree(s.byId.get(7));
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].nodes.map((n) => [n.kind, n.label, n.passed]), [
+    ["probe", "filesystems", true],
+    ["candidate", "rm /var/lib/app", false],
+    ["probe", "largest_files", false],
+    ["candidate", "truncate -s 0 /var/log/app.log", true],
+    ["run", "Run", true],
+    ["check", "Still over", false], // the next attempt began, so the first didn't fix it
+  ]);
+  assert.deepEqual(rows[0].nodes[1].checks, fail);
+  assert.equal(rows[1].live, true);
+  assert.deepEqual(rows[1].nodes.map((n) => n.label), ["list_processes"]);
+});
+
+test("repairTree marks a decision whose checklist failed, and escalations", () => {
+  const s = fold(
+    ev(Kind.DETECT, { incident: 8 }),
+    ev(Kind.PROPOSE, { incident: 8, model: "m", command: "kill 42", checks: [{ rule: "Not FieldMedic or a protected process", passed: false }] }),
+    ev(Kind.DETECT, { incident: 9 }),
+    ev(Kind.PROPOSE, { incident: 9, model: "m", reason: "unclear" }),
+  );
+  assert.equal(repairTree(s.byId.get(8))[0].nodes[0].passed, false);
+  assert.deepEqual(repairTree(s.byId.get(9))[0].nodes.map((n) => n.kind), ["escalate"]);
 });

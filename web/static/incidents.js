@@ -1,5 +1,5 @@
-// Folds repair events (those carrying data.incident) into incidents. No DOM here,
-// so it runs under node for tests.
+// Folds repair events (those carrying data.incident) into incidents, and lays an
+// incident out as a repair tree. No DOM here, so it runs under node for tests.
 const STEPS = ["Detected", "Investigated", "Safety check", "Executed", "Verified"];
 
 // Mirrors the event kinds in events/events.go.
@@ -62,7 +62,7 @@ function addEvent(state, e) {
       break;
     case Kind.REJECT:
       settle(inc);
-      inc.pending.rejected.push({ time: e.time, command: d.command, reason: d.reason, diagnosis: d.diagnosis, thinking: d.thinking });
+      inc.pending.rejected.push({ time: e.time, command: d.command, reason: d.reason, diagnosis: d.diagnosis, thinking: d.thinking, checks: d.checks });
       break;
     case Kind.PROPOSE:
       settle(inc);
@@ -160,6 +160,33 @@ function stats(state) {
   };
 }
 
+// passedChecks says whether a command passed every rule it was checked against;
+// events from before checklists were recorded count as passing.
+const passedChecks = (checks) => !checks || checks.every((c) => c.passed);
+
+// repairTree lays an incident out as the generate-and-verify loop it ran: for each
+// attempt, a row of the probes the model ran and each command it generated with the
+// verifier's verdict, in order, then the run and the check that followed.
+function repairTree(inc) {
+  const attempts = [...inc.attempts];
+  if (inc.pending.steps.length || inc.pending.rejected.length) attempts.push(inc.pending);
+  return attempts.map((a, i) => {
+    const nodes = [
+      ...a.steps.map((s) => ({ time: s.time, kind: "probe", label: s.tool, detail: s.args, passed: !s.error })),
+      ...a.rejected.map((r) => ({ time: r.time, kind: "candidate", label: r.command, detail: r.reason, checks: r.checks, passed: false })),
+    ].sort((x, y) => x.time.localeCompare(y.time));
+    const d = a.decision;
+    if (a.error) nodes.push({ kind: "failed", label: "No decision", detail: a.error, passed: false });
+    else if (d?.command) nodes.push({ kind: "candidate", label: d.command, detail: d.summary, checks: d.checks, passed: passedChecks(d.checks) });
+    else if (d) nodes.push({ kind: "escalate", label: "Ask a person", detail: d.reason || d.summary, passed: true });
+    if (a.runError) nodes.push({ kind: "run", label: "Run", detail: a.runError, passed: false });
+    else if (a.ran) nodes.push({ kind: "run", label: "Run", passed: true });
+    if (a.outcome === Outcome.FIXED) nodes.push({ kind: "check", label: "Fixed", detail: a.verify, passed: true });
+    if (a.outcome === Outcome.PERSISTED) nodes.push({ kind: "check", label: "Still over", passed: false });
+    return { attempt: i + 1, live: a === inc.pending, nodes };
+  });
+}
+
 // Folds a whole incident's events, e.g. one loaded from history.
 function foldIncident(evs) {
   const state = newIncidents();
@@ -168,5 +195,8 @@ function foldIncident(evs) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { STEPS, Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident };
+  module.exports = {
+    STEPS, Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
+    repairTree,
+  };
 }
