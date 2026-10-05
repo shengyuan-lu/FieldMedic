@@ -9,11 +9,14 @@ rev=$(git rev-parse HEAD)
 version=${rev:0:7}
 repo=ghcr.io/shengyuan-lu/fieldmedic
 image="$repo:$rev"
+# The revision running now, to go back to if this one never becomes healthy.
+running=$(docker inspect -f '{{.Config.Image}}' fieldmedic 2>/dev/null || true)
+prev=${running##*:}
 docker image inspect "$image" &>/dev/null || docker pull -q "$image" >/dev/null
 docker network inspect fieldmedic &>/dev/null || docker network create fieldmedic >/dev/null
 
 # Files the containers read; a change to any of them counts as a config change.
-files_hash=$(cat deploy/prometheus.yml deploy/grafana/* .env 2>/dev/null | sha256sum | cut -c1-16)
+files_hash=$({ cat deploy/prometheus.yml deploy/grafana/* .env 2>/dev/null || true; } | sha256sum | cut -c1-16) # .env is optional
 
 # run NAME ARGS...: (re)create container NAME, attached to the fieldmedic network, logs
 # capped at 30 MB. A running container with the same image and settings is left
@@ -86,11 +89,18 @@ wait_healthy() {
     [[ $status == starting ]] || break
     sleep 2
   done
-  [[ $status == healthy ]] || { docker logs --tail 20 "$1"; echo "$1 is $status"; exit 1; }
+  [[ $status == healthy ]] || { docker logs --tail 20 "$1"; echo "$1 is $status"; return 1; }
 }
-wait_healthy fieldmedic-injector
-wait_healthy fieldmedic
-curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$version\""
+# One compound command, so bash has read all of it before the rollback rewrites this file.
+if ! { wait_healthy fieldmedic-injector && wait_healthy fieldmedic &&
+  curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$version\""; }; then
+  if [[ -n $prev && $prev != "$rev" && -z ${FIELDMEDIC_ROLLBACK:-} ]]; then
+    echo "$version is unhealthy; rolling back to ${prev:0:7}"
+    git reset -q --hard "$prev"
+    FIELDMEDIC_ROLLBACK=1 bash scripts/deploy.sh || echo "rollback failed too"
+  fi
+  exit 1
+fi
 
 # Keep only the running image: a rollback pulls its image from the registry again.
 # fieldmedic:* are the images built here before CI built them.
