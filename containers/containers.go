@@ -45,13 +45,13 @@ func (c Container) Problem() string {
 	return ""
 }
 
-type Client struct {
+type Docker struct {
 	URL string // e.g. http://fieldmedic-docker-proxy:2375
 }
 
 // List returns every container, running or not, from one API call: enough for a
 // health check that runs every second. Restarts and Started need Details.
-func (c Client) List(ctx context.Context) ([]Container, error) {
+func (c Docker) List(ctx context.Context) ([]Container, error) {
 	var list []struct {
 		Names  []string
 		Image  string
@@ -88,7 +88,7 @@ func healthOf(status string) string {
 
 // Details is List plus each container's restart count and start time, one more
 // call per container.
-func (c Client) Details(ctx context.Context) ([]Container, error) {
+func (c Docker) Details(ctx context.Context) ([]Container, error) {
 	var ids []struct{ ID string }
 	if err := jsonhttp.Call(ctx, http.MethodGet, c.URL+"/containers/json?all=1", nil, &ids); err != nil {
 		return nil, err
@@ -122,7 +122,7 @@ func (c Client) Details(ctx context.Context) ([]Container, error) {
 }
 
 // Logs returns the last n lines a container wrote to stdout and stderr.
-func (c Client) Logs(ctx context.Context, name string, n int) ([]string, error) {
+func (c Docker) Logs(ctx context.Context, name string, n int) ([]string, error) {
 	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(n)}}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -147,7 +147,7 @@ func (c Client) Logs(ctx context.Context, name string, n int) ([]string, error) 
 	return strings.Split(strings.TrimRight(text, "\n"), "\n"), nil
 }
 
-func (c Client) Restart(ctx context.Context, name string) error {
+func (c Docker) Restart(ctx context.Context, name string) error {
 	return jsonhttp.Call(ctx, http.MethodPost, c.URL+"/containers/"+url.PathEscape(name)+"/restart?t=10", nil, nil)
 }
 

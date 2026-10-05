@@ -58,7 +58,7 @@ func (a *Agent) Tick(ctx context.Context) {
 	errs := make([]error, len(a.Checks))
 	var wg sync.WaitGroup
 	for i, c := range a.Checks {
-		wg.Go(func() { results[i], errs[i] = run(ctx, c) })
+		wg.Go(func() { results[i], errs[i] = runCheck(ctx, c) })
 	}
 	wg.Wait()
 	for i, c := range a.Checks {
@@ -69,8 +69,8 @@ func (a *Agent) Tick(ctx context.Context) {
 	a.heartbeat(ctx)
 }
 
-// run turns a panicking check into an error so one bad probe can't stop the loop.
-func run(ctx context.Context, c checks.Check) (r checks.Result, err error) {
+// runCheck turns a panicking check into an error so one bad probe can't stop the loop.
+func runCheck(ctx context.Context, c checks.Check) (r checks.Result, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v", p)

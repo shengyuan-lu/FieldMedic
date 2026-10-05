@@ -18,7 +18,7 @@ type Metrics struct {
 	tokens *prometheus.CounterVec
 }
 
-func New() *Metrics {
+func NewMetrics() *Metrics {
 	m := &Metrics{
 		reg: prometheus.NewRegistry(),
 		value: prometheus.NewGaugeVec(prometheus.GaugeOpts{

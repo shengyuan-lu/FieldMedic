@@ -11,7 +11,7 @@ import (
 
 func open(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "fm.db"))
+	s, err := OpenStore(filepath.Join(t.TempDir(), "fm.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,13 +158,13 @@ func TestImport(t *testing.T) {
 
 func TestReopenKeepsData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fm.db")
-	s, err := Open(path)
+	s, err := OpenStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	add(t, s, 1, 0, events.Alert, "kept", nil)
 	s.Close()
-	s, err = Open(path)
+	s, err = OpenStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}

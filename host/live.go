@@ -98,7 +98,7 @@ func (l *Live) sample(ctx context.Context) ([]Process, error) {
 func (l *Live) Filesystems() ([]Filesystem, error) {
 	list, err := sysinfo.Filesystems()
 	if err != nil || len(list) == 0 {
-		list = []sysinfo.Filesystem{{Path: "/"}} // no host table (not on Linux, or no host PID namespace)
+		list = []sysinfo.DiskFS{{Path: "/"}} // no host table (not on Linux, or no host PID namespace)
 	}
 	var out []Filesystem
 	for _, f := range list {

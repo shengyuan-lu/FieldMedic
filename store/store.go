@@ -32,7 +32,7 @@ type Store struct {
 	db *sql.DB
 }
 
-func Open(path string) (*Store, error) {
+func OpenStore(path string) (*Store, error) {
 	// WAL lets the dashboard read while the agent writes; busy_timeout rides out
 	// the brief locks that remain.
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)")

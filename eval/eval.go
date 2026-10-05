@@ -79,7 +79,7 @@ func Run(ctx context.Context, s Scenario, chat harness.ChatFunc) Outcome {
 	start := time.Now()
 	rejected := 0
 	tools := append(harness.Tools(&s.Machine, AgentPID), harness.ContainerTools(fakeContainers{s})...)
-	d, err := harness.Run(ctx, harness.Config{
+	d, err := harness.Investigate(ctx, harness.Investigation{
 		Chat:    chat,
 		Tools:   tools,
 		First:   harness.FirstCall(s.Check),

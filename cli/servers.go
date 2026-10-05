@@ -54,12 +54,12 @@ func runAgent(ctx context.Context, args []string) error {
 		Sandbox:      os.Getenv("FIELDMEDIC_SANDBOX"),
 		Checks:       checks.All(),
 		Events:       history,
-		Metrics:      metrics.New(),
+		Metrics:      metrics.NewMetrics(),
 		Log:          log,
 	}
-	var docker *containers.Client // nil: containers aren't watched
+	var docker *containers.Docker // nil: containers aren't watched
 	if url := os.Getenv("FIELDMEDIC_DOCKER_URL"); url != "" {
-		docker = &containers.Client{URL: url}
+		docker = &containers.Docker{URL: url}
 		a.Checks = append(a.Checks, checks.Containers{List: docker.List})
 	}
 	if key := os.Getenv("GROQ_API_KEY"); key != "" && a.Sandbox != "" {
@@ -88,7 +88,7 @@ const (
 	maxTokens = 60_000
 )
 
-func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Client) *repair.Doctor {
+func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Docker) *repair.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
 	groq := llm.Client{URL: llm.GroqURL, Key: key}
 	machine := &host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox, HostSandbox: os.Getenv("FIELDMEDIC_HOST_SANDBOX")}
@@ -104,7 +104,7 @@ func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containe
 		Record: a.Record,
 		Opened: repair.LastIncident(history.Since(0)),
 		Investigate: func(ctx context.Context, check, briefing string, record harness.RecordFunc) (harness.Decision, error) {
-			return harness.Run(ctx, harness.Config{
+			return harness.Investigate(ctx, harness.Investigation{
 				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
 					return groq.Chat(ctx, model, msgs, tools)
 				},
@@ -143,7 +143,7 @@ func openStore(log *slog.Logger) (*store.Store, error) {
 	if path == "" {
 		return nil, nil
 	}
-	db, err := store.Open(path)
+	db, err := store.OpenStore(path)
 	if err != nil {
 		return nil, err
 	}

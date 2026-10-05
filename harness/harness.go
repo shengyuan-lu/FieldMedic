@@ -39,7 +39,7 @@ type ChatFunc func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (l
 
 type RecordFunc func(kind events.Kind, summary string, data map[string]any)
 
-type Config struct {
+type Investigation struct {
 	Chat      ChatFunc
 	Tools     []Tool
 	First     *Call                      // collected before the first model call; optional
@@ -89,7 +89,7 @@ type Decision struct {
 // repair or escalating.
 var ErrNoDecision = errors.New("investigation budget exhausted")
 
-func Run(ctx context.Context, cfg Config, briefing string) (Decision, error) {
+func Investigate(ctx context.Context, cfg Investigation, briefing string) (Decision, error) {
 	tools := map[string]Tool{}
 	defs := []llm.Tool{proposeDef, escalateDef}
 	for _, t := range cfg.Tools {
@@ -135,7 +135,7 @@ func Run(ctx context.Context, cfg Config, briefing string) (Decision, error) {
 
 // handle runs one tool call. done means the model decided, and d holds the decision.
 // thinking is the model's reasoning for the call, kept in its event.
-func handle(ctx context.Context, cfg Config, tools map[string]Tool, call llm.ToolCall, thinking string) (result string, done bool, d Decision) {
+func handle(ctx context.Context, cfg Investigation, tools map[string]Tool, call llm.ToolCall, thinking string) (result string, done bool, d Decision) {
 	name, args := call.Function.Name, json.RawMessage(call.Function.Arguments)
 	switch name {
 	case proposeTool, escalateTool:
@@ -163,7 +163,7 @@ func handle(ctx context.Context, cfg Config, tools map[string]Tool, call llm.Too
 // runAndRecord runs one investigation tool and records it. Errors become the result, so
 // the model sees them and can adapt. prefetched marks the step FieldMedic took itself
 // before the first model call.
-func runAndRecord(ctx context.Context, cfg Config, t Tool, args json.RawMessage, thinking string, prefetched bool) string {
+func runAndRecord(ctx context.Context, cfg Investigation, t Tool, args json.RawMessage, thinking string, prefetched bool) string {
 	start := time.Now()
 	out, err := runTool(ctx, t, args)
 	data := map[string]any{"tool": t.Name, "args": string(args), "latency_ms": time.Since(start).Milliseconds(), "thinking": thinking}

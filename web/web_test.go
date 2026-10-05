@@ -33,7 +33,7 @@ func (f *fakeFaults) Start(_ context.Context, name string) error {
 func (f *fakeFaults) Stop(context.Context, string) error { return nil }
 
 func setup(t *testing.T) (*agent.Agent, *fakeFaults, Client) {
-	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: metrics.New(), Log: slog.New(slog.DiscardHandler)}
+	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: metrics.NewMetrics(), Log: slog.New(slog.DiscardHandler)}
 	fc := &fakeFaults{}
 	srv := httptest.NewServer(Handler(a, fc, nil))
 	t.Cleanup(srv.Close)
@@ -169,7 +169,7 @@ func getJSON(t *testing.T, url string, out any) int {
 }
 
 func TestHistoryEndpoints(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "fm.db"))
+	db, err := store.OpenStore(filepath.Join(t.TempDir(), "fm.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
