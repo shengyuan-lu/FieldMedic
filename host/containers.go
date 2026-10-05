@@ -1,7 +1,4 @@
-// Package containers reads container health from the Docker Engine API and
-// restarts containers. FieldMedic reaches the API through a socket proxy that
-// allows only these calls, never the raw socket, which is root on the host.
-package containers
+package host
 
 import (
 	"bytes"
@@ -45,6 +42,8 @@ func (c Container) Problem() string {
 	return ""
 }
 
+// Docker talks to the Docker Engine API through a socket proxy that allows only
+// these calls, never the raw socket, which is root on the host.
 type Docker struct {
 	URL string // e.g. http://fieldmedic-docker-proxy:2375
 }

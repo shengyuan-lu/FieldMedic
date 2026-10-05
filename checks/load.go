@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // Load is the one-minute load average as a share of the cores. Over 100% means
@@ -21,7 +21,7 @@ func cores(n int) string {
 func (Load) Name() string { return "load" }
 
 func (Load) Run(context.Context) (Result, error) {
-	l, err := sysinfo.ReadLoad()
+	l, err := host.ReadLoad()
 	if err != nil {
 		return Result{}, err
 	}

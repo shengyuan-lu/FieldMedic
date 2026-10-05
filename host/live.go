@@ -16,8 +16,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
 const (
@@ -59,7 +57,7 @@ func (l *Live) Processes(ctx context.Context) ([]Process, error) {
 }
 
 func (l *Live) sample(ctx context.Context) ([]Process, error) {
-	before, err := sysinfo.Processes()
+	before, err := Processes()
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +66,11 @@ func (l *Live) sample(ctx context.Context) ([]Process, error) {
 		return nil, ctx.Err()
 	case <-time.After(cpuSample):
 	}
-	after, err := sysinfo.Processes()
+	after, err := Processes()
 	if err != nil {
 		return nil, err
 	}
-	up, err := sysinfo.Uptime()
+	up, err := Uptime()
 	if err != nil {
 		return nil, err
 	}
@@ -96,13 +94,13 @@ func (l *Live) sample(ctx context.Context) ([]Process, error) {
 }
 
 func (l *Live) Filesystems() ([]Filesystem, error) {
-	list, err := sysinfo.Filesystems()
+	list, err := Filesystems()
 	if err != nil || len(list) == 0 {
-		list = []sysinfo.DiskFS{{Path: "/"}} // no host table (not on Linux, or no host PID namespace)
+		list = []DiskFS{{Path: "/"}} // no host table (not on Linux, or no host PID namespace)
 	}
 	var out []Filesystem
 	for _, f := range list {
-		d, err := sysinfo.ReadDisk(filepath.Join(l.Root, f.Path))
+		d, err := ReadDisk(filepath.Join(l.Root, f.Path))
 		if err != nil {
 			continue // not visible from here
 		}
@@ -115,9 +113,9 @@ func (l *Live) Filesystems() ([]Filesystem, error) {
 	return out, nil
 }
 
-func (*Live) Memory() (sysinfo.Memory, error) { return sysinfo.ReadMemory() }
-func (*Live) Load() (sysinfo.Load, error)     { return sysinfo.ReadLoad() }
-func (*Live) OOMKills() (uint64, error)       { return sysinfo.OOMKills() }
+func (*Live) Memory() (Memory, error)   { return ReadMemory() }
+func (*Live) Load() (Load, error)       { return ReadLoad() }
+func (*Live) OOMKills() (uint64, error) { return OOMKills() }
 
 func (l *Live) LargestFiles(dir string, n int) ([]File, bool, error) {
 	var files []File

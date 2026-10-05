@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 type Swap struct{}
@@ -12,7 +12,7 @@ type Swap struct{}
 func (Swap) Name() string { return "swap" }
 
 func (Swap) Run(context.Context) (Result, error) {
-	m, err := sysinfo.ReadMemory()
+	m, err := host.ReadMemory()
 	if err != nil {
 		return Result{}, err
 	}

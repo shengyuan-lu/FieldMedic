@@ -1,8 +1,4 @@
-// Package harness runs the model as an agent: it investigates the machine with
-// read-only tools, then ends by proposing one repair command or escalating.
-// Proposals go through the safety check inside the loop, so a rejected command
-// comes back to the model as a tool result instead of ending the attempt.
-package harness
+package agent
 
 import (
 	"bytes"
@@ -89,6 +85,9 @@ type Decision struct {
 // repair or escalating.
 var ErrNoDecision = errors.New("investigation budget exhausted")
 
+// Investigate runs the model until it proposes a repair or escalates. A proposal
+// goes through the safety check inside the loop, so a rejected command comes back
+// to the model as a tool result instead of ending the attempt.
 func Investigate(ctx context.Context, cfg Investigation, briefing string) (Decision, error) {
 	tools := map[string]Tool{}
 	defs := []llm.Tool{proposeDef, escalateDef}

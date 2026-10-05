@@ -1,5 +1,7 @@
-// Package agent runs the FieldMedic loop: run every check, record what it saw, and
-// hand each reading to the doctor.
+// Package agent is the doctor. Each tick it runs every check and records the
+// readings. A check that stays over its limit opens an incident: the model
+// investigates with read-only tools and proposes one command or escalates, the
+// command runs if the safety check allows it, and the next readings verify it.
 package agent
 
 import (
@@ -16,8 +18,6 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
-	"github.com/shengyuan-lu/fieldmedic/metrics"
-	"github.com/shengyuan-lu/fieldmedic/repair"
 )
 
 type Agent struct {
@@ -27,8 +27,8 @@ type Agent struct {
 	Sandbox      string // directory the agent may act on; must stay readable
 	Checks       []checks.Check
 	Events       *events.Log
-	Metrics      *metrics.Metrics // optional
-	Doctor       *repair.Doctor   // optional; nil means observe only
+	Metrics      *events.Metrics // optional
+	Doctor       *Doctor         // optional; nil means observe only
 	Log          *slog.Logger
 
 	lastTick atomic.Int64      // unix nanos

@@ -1,4 +1,4 @@
-package metrics
+package events
 
 import (
 	"io"

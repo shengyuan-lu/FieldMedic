@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 type Memory struct{}
@@ -12,7 +12,7 @@ type Memory struct{}
 func (Memory) Name() string { return "memory" }
 
 func (Memory) Run(context.Context) (Result, error) {
-	m, err := sysinfo.ReadMemory()
+	m, err := host.ReadMemory()
 	if err != nil {
 		return Result{}, err
 	}

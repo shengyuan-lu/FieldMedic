@@ -1,7 +1,4 @@
-// Package repair turns a sustained alert into an incident: investigate with the
-// model, run the command it proposes, and verify that the check stays back under
-// its limit. After two failed attempts, escalate.
-package repair
+package agent
 
 import (
 	"context"
@@ -14,7 +11,6 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
-	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
@@ -29,13 +25,13 @@ const (
 )
 
 // InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
-type InvestigateFunc func(ctx context.Context, check, briefing string, record harness.RecordFunc) (harness.Decision, error)
+type InvestigateFunc func(ctx context.Context, check, briefing string, record RecordFunc) (Decision, error)
 
 type Doctor struct {
 	Policy      safety.Policy
 	Model       string
 	Investigate InvestigateFunc
-	Record      harness.RecordFunc
+	Record      RecordFunc
 	Notify      func(Escalation) // optional; runs in the background
 	Opened      int              // incidents so far; set from history so numbering continues after a restart
 	Now         func() time.Time // the clock; nil means time.Now
@@ -278,7 +274,7 @@ func LastIncident(evs []events.Event) int {
 
 // escalate hands the incident to the operator. dec, when the model chose to
 // escalate, carries its diagnosis and suggested next steps.
-func (d *Doctor) escalate(inc *incident, reason string, dec *harness.Decision) {
+func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
 	e := Escalation{Incident: inc.id, Check: inc.check, Reason: reason, History: inc.history}
 	if dec != nil {
 		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps

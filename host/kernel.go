@@ -1,4 +1,4 @@
-package sysinfo
+package host
 
 import (
 	"bufio"

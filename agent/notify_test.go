@@ -1,4 +1,4 @@
-package notify
+package agent
 
 import (
 	"context"
@@ -9,18 +9,16 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/shengyuan-lu/fieldmedic/repair"
 )
 
-var esc = repair.Escalation{
+var esc = Escalation{
 	Incident: 7, Check: "cpu", Reason: "The model requested operator review: dnf finishes on its own",
 	Diagnosis: "dnf makecache is refreshing metadata", NextSteps: []string{"Wait 5 minutes", "Check /var/log/dnf.log"},
 	History: []string{`attempt 1 ran "kill 42", but the alert persists`},
 }
 
 func TestMessage(t *testing.T) {
-	got := Message(esc, "http://localhost:8080/")
+	got := escalationText(esc, "http://localhost:8080/")
 	want := `FieldMedic incident 7 (cpu) needs an operator.
 The model requested operator review: dnf finishes on its own
 Diagnosis: dnf makecache is refreshing metadata
@@ -33,7 +31,7 @@ Dashboard: http://localhost:8080/#incident-7
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
-	if short := Message(repair.Escalation{Incident: 1, Check: "disk", Reason: "r"}, ""); short != "FieldMedic incident 1 (disk) needs an operator.\nr\n" {
+	if short := escalationText(Escalation{Incident: 1, Check: "disk", Reason: "r"}, ""); short != "FieldMedic incident 1 (disk) needs an operator.\nr\n" {
 		t.Fatalf("minimal message: %q", short)
 	}
 }
@@ -75,7 +73,7 @@ func TestSendGivesUp(t *testing.T) {
 	}))
 	defer srv.Close()
 	err := (Webhook{URL: srv.URL, Backoff: time.Millisecond}).Send(context.Background(), esc)
-	if err == nil || !strings.Contains(err.Error(), "410") || n.Load() != attempts {
+	if err == nil || !strings.Contains(err.Error(), "410") || n.Load() != webhookAttempts {
 		t.Fatalf("got %v after %d requests", err, n.Load())
 	}
 }

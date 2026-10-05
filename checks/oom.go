@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // RecentKills is the OOM check's metric: kills inside the window.
@@ -28,7 +28,7 @@ func (*OOM) Name() string { return "oom" }
 func (o *OOM) Run(context.Context) (Result, error) {
 	count := o.Count
 	if count == nil {
-		count = sysinfo.OOMKills
+		count = host.OOMKills
 	}
 	n, err := count()
 	if err != nil {

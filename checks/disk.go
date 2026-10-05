@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 type Disk struct{ Path string }
@@ -12,7 +12,7 @@ type Disk struct{ Path string }
 func (Disk) Name() string { return "disk" }
 
 func (d Disk) Run(context.Context) (Result, error) {
-	info, err := sysinfo.ReadDisk(d.Path)
+	info, err := host.ReadDisk(d.Path)
 	if err != nil {
 		return Result{}, err
 	}

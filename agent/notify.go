@@ -1,7 +1,4 @@
-// Package notify tells an operator when FieldMedic escalates, by posting to a
-// webhook. The body works for Slack ("text") and Discord ("content") as is, and
-// carries the escalation as structured JSON for anything else.
-package notify
+package agent
 
 import (
 	"bytes"
@@ -13,19 +10,21 @@ import (
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
-	"github.com/shengyuan-lu/fieldmedic/repair"
 )
 
-const attempts = 3
+const webhookAttempts = 3
 
+// Webhook tells an operator when FieldMedic escalates. The body works for Slack
+// ("text") and Discord ("content") as is, and carries the escalation as JSON for
+// anything else.
 type Webhook struct {
 	URL       string
 	Dashboard string        // linked from the message; optional
 	Backoff   time.Duration // before the first retry, doubling; 0 means 2s
 }
 
-func (w Webhook) Send(ctx context.Context, e repair.Escalation) error {
-	text := Message(e, w.Dashboard)
+func (w Webhook) Send(ctx context.Context, e Escalation) error {
+	text := escalationText(e, w.Dashboard)
 	body, err := json.Marshal(map[string]any{"text": text, "content": text, "escalation": e})
 	if err != nil {
 		return err
@@ -36,7 +35,7 @@ func (w Webhook) Send(ctx context.Context, e repair.Escalation) error {
 	}
 	for try := 1; ; try++ {
 		err = w.post(ctx, body)
-		if err == nil || try == attempts {
+		if err == nil || try == webhookAttempts {
 			return err
 		}
 		select {
@@ -59,8 +58,8 @@ func (w Webhook) post(ctx context.Context, body []byte) error {
 	return jsonhttp.Do(req, nil)
 }
 
-// Message is the escalation as text an operator can act on.
-func Message(e repair.Escalation, dashboard string) string {
+// escalationText is the escalation as text an operator can act on.
+func escalationText(e Escalation, dashboard string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "FieldMedic incident %d (%s) needs an operator.\n%s\n", e.Incident, e.Check, e.Reason)
 	if e.Diagnosis != "" {

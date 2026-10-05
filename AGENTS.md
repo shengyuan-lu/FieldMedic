@@ -5,23 +5,16 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 ## Layout
 
 - `cli/`: subcommands
+- `agent/`: the doctor. `agent.go` tick loop (checks run concurrently); `repair.go` incidents: one at a time, opened once a check stays over its limit for its window and closed after 15s back under, two attempts then escalate, operator retry; `harness.go` model loop with step and token limits and the system prompt; `tools.go` read-only investigation tools; `notify.go` operator webhook
 - `checks/`: one probe per file; register in `checks.All`; alert limits and windows in `checks/thresholds.go`
-- `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
-- `sysinfo/`: /proc and disk stats parsers (fixture-tested)
-- `host/`: the machine the model investigates, behind an interface: `Live` (/proc, host filesystem read-only at `/host`) and `Snapshot` (evals, tests)
-- `containers/`: Docker Engine API client (list, logs, restart) used through the socket proxy
-- `agent/`: tick loop; runs checks concurrently, hands every reading to `repair`
-- `repair/`: one incident at a time, opened once a check stays over its limit for its window (`checks/thresholds.go`) and closed after 15s back under; investigations run in the background; two attempts then escalate; operator retry
-- `harness/`: the agent loop: investigation tools (one per probe), `propose_repair` / `escalate`, step and token limits, system prompt
+- `host/`: the machine: /proc and disk parsers (fixture-tested), Docker API client (through the socket proxy), and the `Machine` interface the tools read: `Live` (host filesystem read-only at `/host`) or `Snapshot` (evals, tests)
+- `safety/`: `Policy`: `rm PATH`, `truncate -s 0 PATH` in the sandbox; `kill PID` and `docker restart NAME` unless protected; runs allowed commands. Kept apart from `agent/` as the independent check
 - `llm/`: OpenAI-compatible chat with tool calling (Groq), retries with backoff
-- `safety/`: `Policy`: `rm PATH`, `truncate -s 0 PATH` in the sandbox; `kill PID` and `docker restart NAME` unless protected; runs allowed commands
-- `notify/`: webhook to the operator on escalation
-- `events/`: activity feed and event kinds; decisions go to a sink (readings stay out)
-- `store/`: SQLite history of decisions, incidents and stats (`/var/log/fieldmedic/fieldmedic.db` on the droplet)
-- `eval/`: recorded scenarios that score the model through the real harness (`make eval`)
-- `metrics/`: Prometheus `/metrics`
-- `jsonhttp/`: JSON-over-HTTP helpers shared by the servers and clients
+- `events/`: activity feed and event kinds, SQLite history of decisions and incidents (`/var/log/fieldmedic/fieldmedic.db` on the droplet), Prometheus `/metrics`
 - `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders pages; light theme for projectors; `web/*.test.js` run under node), API client
+- `jsonhttp/`: JSON-over-HTTP helpers shared by the servers and clients
+- `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
+- `eval/`: recorded scenarios that score the model through the real harness (`make eval`)
 - `deploy/`: Prometheus and Grafana config
 - `scripts/`: deploy, bootstrap, uninstall (keeps the history database), smoke (CI end-to-end), e2e (live repair check), `fieldmedic` (laptop CLI over SSH)
 

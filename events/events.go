@@ -59,7 +59,7 @@ type Event struct {
 	Data    map[string]any `json:"data,omitempty"`
 }
 
-// Sink stores decisions durably; store.Store is one.
+// Sink stores decisions durably; Store is one.
 type Sink interface {
 	Append(Event) error
 }

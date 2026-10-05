@@ -12,17 +12,11 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/checks"
-	"github.com/shengyuan-lu/fieldmedic/containers"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
-	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
-	"github.com/shengyuan-lu/fieldmedic/metrics"
-	"github.com/shengyuan-lu/fieldmedic/notify"
-	"github.com/shengyuan-lu/fieldmedic/repair"
 	"github.com/shengyuan-lu/fieldmedic/safety"
-	"github.com/shengyuan-lu/fieldmedic/store"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -54,12 +48,12 @@ func runAgent(ctx context.Context, args []string) error {
 		Sandbox:      os.Getenv("FIELDMEDIC_SANDBOX"),
 		Checks:       checks.All(),
 		Events:       history,
-		Metrics:      metrics.NewMetrics(),
+		Metrics:      events.NewMetrics(),
 		Log:          log,
 	}
-	var docker *containers.Docker // nil: containers aren't watched
+	var docker *host.Docker // nil: containers aren't watched
 	if url := os.Getenv("FIELDMEDIC_DOCKER_URL"); url != "" {
-		docker = &containers.Docker{URL: url}
+		docker = &host.Docker{URL: url}
 		a.Checks = append(a.Checks, checks.Containers{List: docker.List})
 	}
 	if key := os.Getenv("GROQ_API_KEY"); key != "" && a.Sandbox != "" {
@@ -88,28 +82,28 @@ const (
 	maxTokens = 60_000
 )
 
-func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Docker) *repair.Doctor {
+func newDoctor(a *agent.Agent, key string, history *events.Log, docker *host.Docker) *agent.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
 	groq := llm.Client{URL: llm.GroqURL, Key: key}
 	machine := &host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox, HostSandbox: os.Getenv("FIELDMEDIC_HOST_SANDBOX")}
-	tools := harness.Tools(machine, os.Getpid())
+	tools := agent.Tools(machine, os.Getpid())
 	policy := safety.Policy{Sandbox: a.Sandbox}
 	if docker != nil {
-		tools = append(tools, harness.ContainerTools(docker)...)
+		tools = append(tools, agent.ContainerTools(docker)...)
 		policy.Containers = docker
 	}
-	d := &repair.Doctor{
+	d := &agent.Doctor{
 		Policy: policy,
 		Model:  model,
 		Record: a.Record,
-		Opened: repair.LastIncident(history.Since(0)),
-		Investigate: func(ctx context.Context, check, briefing string, record harness.RecordFunc) (harness.Decision, error) {
-			return harness.Investigate(ctx, harness.Investigation{
+		Opened: agent.LastIncident(history.Since(0)),
+		Investigate: func(ctx context.Context, check, briefing string, record agent.RecordFunc) (agent.Decision, error) {
+			return agent.Investigate(ctx, agent.Investigation{
 				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
 					return groq.Chat(ctx, model, msgs, tools)
 				},
 				Tools:     tools,
-				First:     harness.FirstCall(check),
+				First:     agent.FirstCall(check),
 				Gate:      func(cmd string) error { _, err := policy.Check(cmd); return err },
 				Restart:   docker != nil,
 				Record:    record,
@@ -119,8 +113,8 @@ func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containe
 		},
 	}
 	if url := os.Getenv("FIELDMEDIC_ALERT_WEBHOOK"); url != "" {
-		hook := notify.Webhook{URL: url, Dashboard: os.Getenv("FIELDMEDIC_DASHBOARD_URL")}
-		d.Notify = func(e repair.Escalation) {
+		hook := agent.Webhook{URL: url, Dashboard: os.Getenv("FIELDMEDIC_DASHBOARD_URL")}
+		d.Notify = func(e agent.Escalation) {
 			data := map[string]any{events.KeyIncident: e.Incident}
 			if err := hook.Send(context.Background(), e); err != nil {
 				data["err"] = err.Error()
@@ -138,12 +132,12 @@ const retention = 90 * 24 * time.Hour
 
 // openStore opens the database named by FIELDMEDIC_DB, if any. On first use it
 // imports events.jsonl from the same directory, the audit log before the store.
-func openStore(log *slog.Logger) (*store.Store, error) {
+func openStore(log *slog.Logger) (*events.Store, error) {
 	path := os.Getenv("FIELDMEDIC_DB")
 	if path == "" {
 		return nil, nil
 	}
-	db, err := store.OpenStore(path)
+	db, err := events.OpenStore(path)
 	if err != nil {
 		return nil, err
 	}

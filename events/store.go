@@ -1,6 +1,4 @@
-// Package store keeps every decision the agent makes in SQLite, so history
-// survives restarts and can be queried: incidents, time to repair, model cost.
-package store
+package events
 
 import (
 	"database/sql"
@@ -11,8 +9,6 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go, so the binary stays static
-
-	"github.com/shengyuan-lu/fieldmedic/events"
 )
 
 const schema = `
@@ -28,6 +24,7 @@ CREATE INDEX IF NOT EXISTS events_incident ON events (incident);
 CREATE INDEX IF NOT EXISTS events_time ON events (time);
 `
 
+// Store keeps every decision in SQLite, so history survives restarts.
 type Store struct {
 	db *sql.DB
 }
@@ -49,7 +46,7 @@ func OpenStore(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) Append(e events.Event) error {
+func (s *Store) Append(e Event) error {
 	data, err := json.Marshal(e.Data)
 	if err != nil {
 		return err
@@ -60,12 +57,12 @@ func (s *Store) Append(e events.Event) error {
 }
 
 // Recent returns the newest n events, oldest first.
-func (s *Store) Recent(n int) ([]events.Event, error) {
+func (s *Store) Recent(n int) ([]Event, error) {
 	return s.query(`SELECT * FROM (SELECT id, time, kind, summary, data FROM events ORDER BY id DESC LIMIT ?) ORDER BY id`, n)
 }
 
 // Incident returns every event of one incident, oldest first.
-func (s *Store) Incident(id int) ([]events.Event, error) {
+func (s *Store) Incident(id int) ([]Event, error) {
 	return s.query(`SELECT id, time, kind, summary, data FROM events WHERE incident = ? ORDER BY id`, id)
 }
 
@@ -95,13 +92,13 @@ func (s *Store) Import(r io.Reader) (int, error) {
 	defer tx.Rollback()
 	dec := json.NewDecoder(r)
 	for {
-		var e events.Event
+		var e Event
 		if err := dec.Decode(&e); err == io.EOF {
 			break
 		} else if err != nil {
 			return 0, fmt.Errorf("store: import line %d: %w", n+1, err)
 		}
-		if e.Kind == events.Observe { // older logs kept readings
+		if e.Kind == Observe { // older logs kept readings
 			continue
 		}
 		n++
@@ -114,15 +111,15 @@ func (s *Store) Import(r io.Reader) (int, error) {
 	return n, tx.Commit()
 }
 
-func (s *Store) query(q string, args ...any) ([]events.Event, error) {
+func (s *Store) query(q string, args ...any) ([]Event, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []events.Event{}
+	out := []Event{}
 	for rows.Next() {
-		var e events.Event
+		var e Event
 		var ts, data string
 		if err := rows.Scan(&e.ID, &ts, &e.Kind, &e.Summary, &data); err != nil {
 			return nil, err
@@ -138,8 +135,8 @@ func (s *Store) query(q string, args ...any) ([]events.Event, error) {
 	return out, rows.Err()
 }
 
-func incidentOf(e events.Event) any {
-	switch id := e.Data[events.KeyIncident].(type) {
+func incidentOf(e Event) any {
+	switch id := e.Data[KeyIncident].(type) {
 	case int:
 		return id
 	case float64:
