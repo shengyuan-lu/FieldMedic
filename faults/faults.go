@@ -15,11 +15,21 @@ type Fault interface {
 	Stop() error
 }
 
-// Defaults are the faults the injector offers. The disk fault writes in dir.
-func Defaults(dir string) []Fault {
+// MemoryTargetPct is how full the memory fault makes the host; MemoryMaxBytes
+// keeps it under the injector container's memory limit.
+const (
+	MemoryTargetPct = 90
+	MemoryMaxBytes  = 1 << 30
+)
+
+// Defaults are the faults the injector offers. self is the fieldmedic binary,
+// run as "fieldmedic fault NAME" for the faults that are processes; the disk
+// fault writes in dir.
+func Defaults(dir, self string) []Fault {
 	return []Fault{
-		&CPUBurn{},
-		&MemoryHog{TargetPct: 90, MaxBytes: 1 << 30},
+		&Process{name: "cpu", desc: "Spin every CPU core at 100%", Command: []string{self, "fault", "cpu"}},
+		&Process{name: "memory", desc: fmt.Sprintf("Hold memory until host usage reaches %d%%", MemoryTargetPct),
+			Command: []string{self, "fault", "memory"}},
 		&DiskFill{Dir: dir, TargetPct: 90},
 	}
 }

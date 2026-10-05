@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -186,12 +188,32 @@ func prune(db *events.Store, log *slog.Logger) {
 
 func runInjector(ctx context.Context, _ []string) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	in := faults.NewInjector(faults.Defaults(env("FIELDMEDIC_FAULT_DIR", "/faults"))...)
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	in := faults.NewInjector(faults.Defaults(env("FIELDMEDIC_FAULT_DIR", "/faults"), self)...)
 	if err := in.StopAll(); err != nil {
 		log.Warn("cleanup failed", "err", err)
 	}
 	defer in.StopAll()
 	return serve(ctx, env("FIELDMEDIC_ADDR", ":8081"), faults.Handler(in, Version), log)
+}
+
+// runFault is one fault process: it runs until the injector or the agent stops it.
+func runFault(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: fieldmedic fault <cpu|memory>")
+	}
+	switch args[0] {
+	case "cpu":
+		faults.BurnCPU(ctx)
+	case "memory":
+		faults.HoldMemory(ctx, faults.MemoryTargetPct, faults.MemoryMaxBytes)
+	default:
+		return fmt.Errorf("%w: %s", faults.ErrUnknown, args[0])
+	}
+	return nil
 }
 
 func runHealthcheck(ctx context.Context, _ []string) error {
