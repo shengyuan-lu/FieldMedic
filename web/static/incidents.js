@@ -31,7 +31,7 @@ function newIncident(id, e) {
 // An attempt is one investigation: tool steps and turned-back proposals, then a
 // decision (or an error), then maybe a command run and its outcome.
 function newAttempt() {
-  return { steps: [], rejected: [], decision: null, error: "", ran: false, runError: "", outcome: null, verify: "" };
+  return { steps: [], rejected: [], decision: null, error: "", ran: false, ranAt: "", runError: "", outcome: null, verify: "", verifiedAt: "" };
 }
 
 const tokensOf = (d) => (d.input_tokens || 0) + (d.output_tokens || 0);
@@ -66,7 +66,7 @@ function addEvent(state, e) {
       break;
     case Kind.PROPOSE:
       settle(inc);
-      inc.pending.decision = { summary: e.summary, ...d, tokens: tokensOf(d) };
+      inc.pending.decision = { summary: e.summary, time: e.time, ...d, tokens: tokensOf(d) };
       inc.attempts.push(inc.pending);
       inc.pending = newAttempt();
       break;
@@ -74,7 +74,7 @@ function addEvent(state, e) {
       if (d.model) { // the investigation itself failed
         settle(inc);
         inc.pending.error = e.summary;
-        inc.pending.decision = { summary: "No decision", ...d, tokens: tokensOf(d) };
+        inc.pending.decision = { summary: "No decision", time: e.time, ...d, tokens: tokensOf(d) };
         inc.attempts.push(inc.pending);
         inc.pending = newAttempt();
       } else if (last) {
@@ -82,13 +82,13 @@ function addEvent(state, e) {
       }
       break;
     case Kind.EXECUTE:
-      if (last) last.ran = true;
+      if (last) { last.ran = true; last.ranAt = e.time; }
       break;
     case Kind.VERIFY:
       inc.status = Status.REPAIRED;
       inc.seconds = d.seconds;
       inc.detail = e.summary;
-      if (last) { last.outcome = Outcome.FIXED; last.verify = e.summary; }
+      if (last) { last.outcome = Outcome.FIXED; last.verify = e.summary; last.verifiedAt = e.time; }
       break;
     case Kind.ESCALATE:
       settle(inc);

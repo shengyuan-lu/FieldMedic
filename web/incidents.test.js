@@ -32,9 +32,9 @@ test("investigation, repair and verification", () => {
     ev(Kind.DETECT, { incident: 1, check: "disk" }, "Disk 95%"),
     ev(Kind.TOOL, { incident: 1, tool: "filesystems", args: "{}", output: "/ 95%", latency_ms: 3, prefetched: true }),
     ev(Kind.TOOL, { incident: 1, tool: "largest_files", args: '{"dir":"/var/log"}', output: "big.log" }),
-    ev(Kind.PROPOSE, { incident: 1, command: "rm /var/log/big.log", reason: "it is the log", steps: 3, input_tokens: 900, output_tokens: 60 }, "Log filled the disk"),
-    ev(Kind.EXECUTE, { incident: 1, command: "rm /var/log/big.log" }),
-    ev(Kind.VERIFY, { incident: 1, seconds: 4.2 }, "Disk 40%, repaired in 4.2s"),
+    ev(Kind.PROPOSE, { incident: 1, command: "rm /var/log/big.log", reason: "it is the log", steps: 3, input_tokens: 900, output_tokens: 60 }, "Log filled the disk", "2026-10-03T12:00:03Z"),
+    ev(Kind.EXECUTE, { incident: 1, command: "rm /var/log/big.log" }, "execute", "2026-10-03T12:00:04Z"),
+    ev(Kind.VERIFY, { incident: 1, seconds: 4.2 }, "Disk 40%, repaired in 4.2s", "2026-10-03T12:00:20Z"),
   );
   const inc = s.list[0];
   assert.equal(inc.status, Status.REPAIRED);
@@ -50,6 +50,8 @@ test("investigation, repair and verification", () => {
   assert.equal(a.decision.tokens, 960);
   assert.equal(a.ran, true);
   assert.equal(a.outcome, Outcome.FIXED);
+  assert.deepEqual([a.decision.time, a.ranAt, a.verifiedAt], ["2026-10-03T12:00:03Z", "2026-10-03T12:00:04Z", "2026-10-03T12:00:20Z"],
+    "the timeline places the decision, the command and the verification");
   assert.deepEqual(progress(inc), { step: 4, failed: false });
   const st = stats(s);
   assert.equal(st.repaired, 1);
