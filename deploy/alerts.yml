@@ -1,0 +1,31 @@
+# Alerts Prometheus evaluates; see them at :9090/alerts (make dashboard) and in Grafana.
+groups:
+  - name: fieldmedic
+    rules:
+      - alert: FieldMedicDown
+        expr: up{job="fieldmedic"} == 0
+        for: 2m
+        annotations:
+          summary: The FieldMedic agent has not answered Prometheus for 2 minutes.
+
+      - alert: IncidentEscalated
+        expr: increase(fieldmedic_incident_outcomes_total{outcome="escalated"}[10m]) > 0
+        annotations:
+          summary: FieldMedic handed a {{ $labels.check }} incident to a person.
+
+      - alert: InvestigationsFailing
+        expr: sum by (reason) (increase(fieldmedic_investigation_failures_total[30m])) >= 3
+        annotations:
+          summary: "{{ $value | humanize }} investigations failed in 30 minutes: {{ $labels.reason }}."
+
+      - alert: DiskFillingUp
+        expr: predict_linear(node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs"}[1h], 4 * 3600) < 0
+        for: 15m
+        annotations:
+          summary: "{{ $labels.mountpoint }} will be full within 4 hours at its current rate."
+
+      - alert: NodeExporterDown
+        expr: up{job="node"} == 0
+        for: 2m
+        annotations:
+          summary: Node Exporter is down, so host metrics and DiskFillingUp are blind.

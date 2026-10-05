@@ -54,6 +54,9 @@ func runAgent(ctx context.Context, args []string) error {
 		docker = &host.Docker{URL: url}
 		a.Checks = append(a.Checks, checks.Containers{List: docker.List})
 	}
+	for _, c := range a.Checks {
+		a.Metrics.Watch(c.Name())
+	}
 	// Repairs only where the host's filesystem is mounted for them, never on a
 	// developer's laptop.
 	key, root := os.Getenv("GROQ_API_KEY"), os.Getenv("FIELDMEDIC_HOST_ROOT")

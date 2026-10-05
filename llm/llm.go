@@ -97,12 +97,13 @@ const (
 // writes the same broken tool call again, so a retry needs some variety.
 const retryTemperature = 0.6
 
-func (e *APIError) garbled() bool {
+// Garbled reports a reply the model garbled, which a retry may fix.
+func (e *APIError) Garbled() bool {
 	return e.Status == http.StatusBadRequest && (strings.Contains(e.Body, parseFailed) || strings.Contains(e.Body, toolUseFailed))
 }
 
 func (e *APIError) retryable() bool {
-	return e.Status == http.StatusTooManyRequests || e.Status >= 500 || e.garbled()
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500 || e.Garbled()
 }
 
 type Client struct {
@@ -138,7 +139,7 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		if err == nil || !retry || try == attempts || ctx.Err() != nil {
 			return msg, usage, err
 		}
-		if apiErr != nil && apiErr.garbled() {
+		if apiErr != nil && apiErr.Garbled() {
 			req["temperature"] = retryTemperature
 		}
 		d := wait

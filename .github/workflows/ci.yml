@@ -43,6 +43,12 @@ jobs:
           docker buildx build --load -t fieldmedic:ci --build-arg VERSION="${GITHUB_SHA::7}" \
             --cache-from type=registry,ref=$IMAGE:buildcache \
             --cache-to type=registry,ref=$IMAGE:buildcache,mode=max .
+      - name: Check the Prometheus config and alert rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/deploy/alerts.yml:/etc/prometheus/alerts.yml:ro" \
+            prom/prometheus:v3.15.0 check config /etc/prometheus/prometheus.yml
       - run: scripts/smoke.sh fieldmedic:ci
       - name: Push
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

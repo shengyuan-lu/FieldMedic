@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -194,6 +195,9 @@ func TestInvestigationErrorEscalates(t *testing.T) {
 	if f.data[2][events.KeyInputTokens] != 5 {
 		t.Fatalf("tokens of a failed investigation should still count: %v", f.data[2])
 	}
+	if f.data[2][events.KeyFailure] != events.FailureNoDecision || f.data[2][events.KeyCheck] != "disk" {
+		t.Fatalf("failure reason and check go with the event: %v", f.data[2])
+	}
 }
 
 func TestRecoveryCancelsInvestigation(t *testing.T) {
@@ -377,5 +381,21 @@ func TestEscalationDoesNotBlindOtherChecks(t *testing.T) {
 	}
 	if err := f.d.Retry(1); !errors.Is(err, ErrNotEscalated) {
 		t.Fatalf("retry after it closed: %v", err)
+	}
+}
+
+func TestFailureReasons(t *testing.T) {
+	for err, want := range map[error]string{
+		&llm.APIError{Status: 429}:                                   events.FailureRateLimited,
+		&llm.APIError{Status: 400, Body: "tool_use_failed"}:          events.FailureMalformedReply,
+		&llm.APIError{Status: 503}:                                   events.FailureProvider,
+		fmt.Errorf("chat: %w", context.DeadlineExceeded):             events.FailureTimeout,
+		&url.Error{Op: "Post", URL: "x", Err: errors.New("refused")}: events.FailureNetwork,
+		fmt.Errorf("%w: 12 steps", ErrNoDecision):                    events.FailureNoDecision,
+		errors.New("odd"):                                            events.FailureOther,
+	} {
+		if got := failure(err); got != want {
+			t.Errorf("%v: %s, want %s", err, got, want)
+		}
 	}
 }

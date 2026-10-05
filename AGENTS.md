@@ -10,12 +10,12 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 - `host/`: the machine: /proc and disk parsers (fixture-tested), Docker API client (through the socket proxy), and the `Machine` interface the tools read: `Live` (host filesystem at `/host`) or `Snapshot` (evals, tests)
 - `safety/`: `Policy`: `rm PATH` and `truncate -s 0 PATH` on any regular file; `kill PID` and `docker restart NAME` unless protected; runs allowed commands. Kept apart from `agent/` as the independent check
 - `llm/`: OpenAI-compatible chat with tool calling (Groq), retries with backoff
-- `events/`: activity feed and event kinds, SQLite history of decisions and incidents (`/var/log/fieldmedic/fieldmedic.db` on the droplet), Prometheus `/metrics`
+- `events/`: activity feed and event kinds, SQLite history of decisions and incidents (`/var/log/fieldmedic/fieldmedic.db` on the droplet), Prometheus `/metrics` (incident outcomes, repair time, investigation failures)
 - `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders pages; light theme for projectors; `web/*.test.js` run under node), API client
 - `jsonhttp/`: JSON-over-HTTP helpers shared by the servers and clients
 - `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
 - `eval/`: recorded scenarios that score the model through the real harness (`make eval`)
-- `deploy/`: Prometheus and Grafana config
+- `deploy/`: Prometheus config and alert rules (`alerts.yml`, checked by `promtool` in CI), Grafana config
 - `scripts/`: provision (new droplet, from a laptop), deploy, bootstrap, uninstall (keeps the history database), smoke (CI end-to-end), e2e (live repair check), `fieldmedic` (laptop CLI over SSH)
 
 Tests sit next to the code (`foo_test.go`). Test new code thoroughly, including failure paths.
