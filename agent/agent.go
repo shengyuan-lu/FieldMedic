@@ -22,7 +22,7 @@ import (
 type Agent struct {
 	Version      string
 	Every        time.Duration
-	HeartbeatURL string // pinged each tick so an off-box monitor notices if we stop
+	HeartbeatURL string // pinged while healthy so an off-box monitor notices if we stop
 	Checks       []checks.Check
 	Events       *events.Log
 	Metrics      *events.Metrics // optional
@@ -32,6 +32,7 @@ type Agent struct {
 	lastTick atomic.Int64      // unix nanos
 	breached map[string]bool   // check/metric pairs over their limit; only Tick touches it
 	failing  map[string]string // check -> its current error; only Tick touches it
+	lastBeat time.Time         // only Tick touches it
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -64,8 +65,14 @@ func (a *Agent) Tick(ctx context.Context) {
 			a.Doctor.Step(ctx, c.Name(), results[i])
 		}
 	}
-	a.heartbeat(ctx)
+	if _, problems := a.Health(); a.HeartbeatURL != "" && len(problems) == 0 && time.Since(a.lastBeat) >= heartbeatEvery {
+		a.lastBeat = time.Now()
+		go a.heartbeat(ctx) // a slow monitor must not hold up the checks
+	}
 }
+
+// heartbeatEvery spaces out pings: monitors expect one every few minutes, not one per tick.
+const heartbeatEvery = time.Minute
 
 // runCheck turns a panicking check into an error so one bad probe can't stop the loop.
 func runCheck(ctx context.Context, c checks.Check) (r checks.Result, err error) {
@@ -145,9 +152,6 @@ func (a *Agent) Record(kind events.Kind, summary string, data map[string]any) {
 }
 
 func (a *Agent) heartbeat(ctx context.Context) {
-	if a.HeartbeatURL == "" {
-		return
-	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.HeartbeatURL, nil)

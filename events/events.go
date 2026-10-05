@@ -19,12 +19,11 @@ const (
 	Inject  Kind = "inject"
 	Recover Kind = "recover"
 
-	// Repair: detect → propose → allow or reject → execute → verify or escalate.
+	// Repair: detect → propose (or reject, then propose again) → execute → verify or escalate.
 	// Resolve closes an incident that cleared without FieldMedic's fix.
 	Detect   Kind = "detect"
 	Resolve  Kind = "resolve"
 	Propose  Kind = "propose"
-	Allow    Kind = "allow"
 	Reject   Kind = "reject"
 	Execute  Kind = "execute"
 	Verify   Kind = "verify"
@@ -47,6 +46,7 @@ const (
 	KeyIncident     = "incident"
 	KeyCommand      = "command"
 	KeyModel        = "model"
+	KeyVersion      = "version" // of the agent that handled an incident
 	KeyInputTokens  = "input_tokens"
 	KeyOutputTokens = "output_tokens"
 )

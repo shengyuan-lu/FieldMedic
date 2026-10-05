@@ -193,6 +193,12 @@ func (l *Live) Tail(name string, n int) ([]string, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New(name + ": not a regular file")
 	}
+	// The agent may override file permissions to repair, and what it reads goes to
+	// the model provider, so it reads only what any user could: never a password
+	// hash, private key or secrets file, however the path was reached.
+	if info.Mode().Perm()&0o004 == 0 {
+		return nil, errors.New(name + ": not readable by every user, so FieldMedic won't read it")
+	}
 	off := max(0, info.Size()-tailBytes)
 	buf, err := io.ReadAll(io.NewSectionReader(f, off, info.Size()-off))
 	if err != nil {

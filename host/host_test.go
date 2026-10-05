@@ -16,6 +16,8 @@ func TestLiveFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "var/log/app.log"), []byte(strings.Repeat("x", 100)+"\nfirst\nsecond\nthird\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "var/log/.hidden"), make([]byte, 500), 0o644)
 	os.Symlink("/etc/passwd", filepath.Join(root, "var/log/escape"))
+	os.WriteFile(filepath.Join(root, "var/log/secret"), []byte("hash\n"), 0o600)
+	os.Symlink("secret", filepath.Join(root, "var/log/link"))
 	l := &Live{Root: root}
 
 	files, partial, err := l.LargestFiles("/var/log", 10)
@@ -26,7 +28,7 @@ func TestLiveFiles(t *testing.T) {
 	for _, f := range files {
 		paths = append(paths, f.Path)
 	}
-	if !slices.Equal(paths, []string{"/var/log/.hidden", "/var/log/app.log"}) {
+	if !slices.Equal(paths, []string{"/var/log/.hidden", "/var/log/app.log", "/var/log/secret"}) {
 		t.Fatalf("got %v", paths)
 	}
 
@@ -34,7 +36,7 @@ func TestLiveFiles(t *testing.T) {
 	if err != nil || !slices.Equal(lines, []string{"second", "third"}) {
 		t.Fatalf("tail: %q, %v", lines, err)
 	}
-	for _, p := range []string{"/var/log/escape", "/var/log/../../../etc/passwd", "var/log/app.log", "/var/log/.hidden"} {
+	for _, p := range []string{"/var/log/escape", "/var/log/../../../etc/passwd", "var/log/app.log", "/var/log/.hidden", "/var/log/secret", "/var/log/link"} {
 		if _, err := l.Tail(p, 5); err == nil {
 			t.Errorf("Tail(%q) succeeded", p)
 		}

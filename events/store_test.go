@@ -64,13 +64,13 @@ func TestAppendAndRead(t *testing.T) {
 func TestIncidentsAndStats(t *testing.T) {
 	s := open(t)
 	// 1: repaired in 12s after one rejection.
-	add(t, s, 1, 0, Detect, "disk", inc(1, KeyCheck, "disk"))
+	add(t, s, 1, 0, Detect, "disk", inc(1, KeyCheck, "disk", KeyVersion, "new"))
 	add(t, s, 2, 1, Reject, "blocked", inc(1))
 	add(t, s, 3, 2, Propose, "log filled the disk", inc(1, KeyInputTokens, 1000, KeyOutputTokens, 50))
 	add(t, s, 4, 3, Execute, "ran", inc(1))
 	add(t, s, 5, 12, Verify, "repaired", inc(1, "seconds", 12.0))
 	// 2: escalated.
-	add(t, s, 6, 20, Detect, "cpu", inc(2, KeyCheck, "cpu"))
+	add(t, s, 6, 20, Detect, "cpu", inc(2, KeyCheck, "cpu", KeyVersion, "old"))
 	add(t, s, 7, 21, Propose, "dnf refresh", inc(2, KeyInputTokens, 500, KeyOutputTokens, 20))
 	add(t, s, 8, 22, Escalate, "operator", inc(2))
 	// 3: cleared on its own. 4: still open.
@@ -93,7 +93,7 @@ func TestIncidentsAndStats(t *testing.T) {
 		}
 	}
 	one := list[3]
-	if one.Check != "disk" || one.Diagnosis != "log filled the disk" || one.Attempts != 1 || one.Tokens != 1050 ||
+	if one.Check != "disk" || one.Diagnosis != "log filled the disk" || one.Attempts != 1 || one.Rejected != 1 || one.Version != "new" || one.Tokens != 1050 ||
 		one.Seconds == nil || *one.Seconds != 12 || !one.End.Equal(t0.Add(12*time.Second)) {
 		t.Fatalf("incident 1 %+v", one)
 	}
@@ -101,18 +101,35 @@ func TestIncidentsAndStats(t *testing.T) {
 		t.Fatalf("page %+v", page)
 	}
 
-	st, err := s.Stats()
+	st, err := s.Stats("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if st.Incidents != 4 || st.Repaired != 1 || st.Escalated != 1 || st.Resolved != 1 || st.Open != 1 ||
-		st.Rejected != 1 || st.ModelCalls != 2 || st.Tokens != 1570 || st.MedianSeconds == nil || *st.MedianSeconds != 12 {
+		st.Rejected != 1 || st.Decisions != 2 || st.Tokens != 1570 || st.MedianSeconds == nil || *st.MedianSeconds != 12 {
 		t.Fatalf("stats %+v", st)
 	}
 }
 
+func TestStatsForOneVersion(t *testing.T) {
+	s := open(t)
+	add(t, s, 1, 0, Detect, "disk", inc(1, KeyCheck, "disk", KeyVersion, "new"))
+	add(t, s, 2, 1, Reject, "blocked", inc(1, KeyVersion, "new"))
+	add(t, s, 3, 5, Verify, "repaired", inc(1, "seconds", 5.0, KeyVersion, "new"))
+	add(t, s, 4, 10, Detect, "cpu", inc(2, KeyCheck, "cpu", KeyVersion, "old"))
+	add(t, s, 5, 11, Reject, "blocked", inc(2, KeyVersion, "old"))
+	add(t, s, 6, 12, Escalate, "operator", inc(2, KeyVersion, "old"))
+	st, err := s.Stats("new")
+	if err != nil || st.Incidents != 1 || st.Repaired != 1 || st.Escalated != 0 || st.Rejected != 1 {
+		t.Fatalf("%+v, %v", st, err)
+	}
+	if st, _ := s.Stats("missing"); st.Incidents != 0 {
+		t.Fatalf("unknown version: %+v", st)
+	}
+}
+
 func TestEmptyStats(t *testing.T) {
-	st, err := open(t).Stats()
+	st, err := open(t).Stats("")
 	if err != nil || st.Incidents != 0 || st.MedianSeconds != nil {
 		t.Fatalf("%+v, %v", st, err)
 	}
