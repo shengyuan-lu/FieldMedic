@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/shengyuan-lu/fieldmedic/host"
 )
@@ -135,7 +136,7 @@ func TestProcessDetails(t *testing.T) {
 
 func TestMachineSummaries(t *testing.T) {
 	for _, tc := range []struct{ tool, want string }{
-		{"filesystems", "90.0% used, 10 B free, inodes 25.0% used (/dev/vda1)"},
+		{"filesystems", "/ type=xfs used=90.0% free=10B inodes_used=25.0% device=/dev/vda1\n"},
 		{"memory", "RAM 2.0 GiB total, 1.0 GiB available (50.0% used)\nSwap 1.0 GiB total, 50.0% used\nOOM kills since boot: 4"},
 		{"load", "load 3.00 2.00 1.00 (1/5/15 min) on 2 CPU(s); 150% of capacity over 1 min"},
 	} {
@@ -158,6 +159,51 @@ func TestLargestFilesAndTail(t *testing.T) {
 	}
 	if got := run(t, "tail_file", `{"path":"/nope"}`); !strings.HasPrefix(got, "error:") {
 		t.Errorf("missing file: %q", got)
+	}
+}
+
+func TestNewestLines(t *testing.T) {
+	if got := newestLines([]string{"a", "b"}); got != "a\nb\n" {
+		t.Errorf("fits: %q", got)
+	}
+	long := strings.Repeat("x", maxLine)
+	var log []string
+	for i := range 20 {
+		log = append(log, fmt.Sprintf("%02d %s", i, long))
+	}
+	got := newestLines(log)
+	if len(got) > maxOutput {
+		t.Errorf("%d bytes, over the %d the model sees", len(got), maxOutput)
+	}
+	if !strings.HasPrefix(got, "(11 older lines left out)\n11 ") || !strings.HasSuffix(got, "19 "+long+"\n") {
+		t.Errorf("want the newest lines and a note, got %q…%q", got[:40], got[len(got)-10:])
+	}
+}
+
+func TestTrimKeepsCharactersWhole(t *testing.T) {
+	if got := trim("héllo", 2); got != "h…" {
+		t.Errorf("got %q", got)
+	}
+	if got := trim("héllo", 3); got != "hé…" {
+		t.Errorf("got %q", got)
+	}
+	if got := trim("hi", 2); got != "hi" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestTailFileTrimsLongLines(t *testing.T) {
+	m := machine()
+	m.Logs["/var/log/wide.log"] = []string{strings.Repeat("é", maxLine)}
+	var tail Tool
+	for _, tl := range Tools(m, 950) {
+		if tl.Name == "tail_file" {
+			tail = tl
+		}
+	}
+	got, err := tail.Run(context.Background(), json.RawMessage(`{"path":"/var/log/wide.log"}`))
+	if err != nil || !strings.HasSuffix(got, "…\n") || len(got) > maxLine+len("…\n") || !utf8.ValidString(got) {
+		t.Errorf("got %d bytes, err %v: %q", len(got), err, got)
 	}
 }
 
@@ -231,13 +277,11 @@ func TestListContainers(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %q", got)
 	}
-	for _, want := range []string{"web", "health unhealthy", "restarts 2", "up 3h", "image nginx:1"} {
-		if !strings.Contains(got[0], want) {
-			t.Errorf("web row %q lacks %q", got[0], want)
-		}
+	if want := `web state=running health=unhealthy exit=0 restarts=2 up=3h problem="unhealthy" image=nginx:1`; got[0] != want {
+		t.Errorf("web row:\n got %s\nwant %s", got[0], want)
 	}
-	if !strings.Contains(got[0], " unhealthy ") || !strings.Contains(got[1], " ok ") {
-		t.Errorf("problem column: %q", got)
+	if !strings.Contains(got[1], `problem="none"`) {
+		t.Errorf("healthy row: %q", got[1])
 	}
 }
 
@@ -272,7 +316,7 @@ func TestProcessIO(t *testing.T) {
 }
 
 func TestSignalTools(t *testing.T) {
-	if got := run(t, "pressure", `{}`); !strings.Contains(got, "cpu    some waited 80.0% 60.0% 20.0%") {
+	if got := run(t, "pressure", `{}`); !strings.Contains(got, "cpu some waited 80.0% 60.0% 20.0%, all waited 0.0% 0.0% 0.0% (10s 60s 300s)") {
 		t.Errorf("pressure: %q", got)
 	}
 	if got := run(t, "process_trend", `{"pid":900}`); !strings.Contains(got, "t=10s cpu=95.0% rss=500.0MiB") || !strings.Contains(got, "memory changed by +200.0MiB in 10s") {

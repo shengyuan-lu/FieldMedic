@@ -744,7 +744,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("hashchange", show);
 setInterval(() => {
-  if (route().page === "overview") loadFaults();
+  if (!document.hidden && route().page === "overview") loadFaults();
 }, 3000);
 setInterval(() => { // keeps the reconnect countdown moving
   if (state.failures > 0) {
