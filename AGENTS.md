@@ -16,13 +16,13 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 - `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
 - `eval/`: recorded scenarios that score the model through the real harness (`make eval`)
 - `deploy/`: Prometheus and Grafana config
-- `scripts/`: deploy, bootstrap, uninstall (keeps the history database), smoke (CI end-to-end), e2e (live repair check), `fieldmedic` (laptop CLI over SSH)
+- `scripts/`: provision (new droplet, from a laptop), deploy, bootstrap, uninstall (keeps the history database), smoke (CI end-to-end), e2e (live repair check), `fieldmedic` (laptop CLI over SSH)
 
 Tests sit next to the code (`foo_test.go`). Test new code thoroughly, including failure paths.
 
 ## Commands
 
-`make test`, `make run`, `make smoke`, `make e2e [FAULT=cpu]` (live repair on the droplet), `make eval` (needs `GROQ_API_KEY`), `make ship` (rebase → PR → merge → deploy), `make dashboard`, `make install` (then `fieldmedic status|events|faults|inject cpu|recover cpu|ack N|retry N`), `make logs`, `make rollback SHA=…`.
+`make test`, `make run`, `make smoke`, `make e2e [FAULT=cpu]` (live repair on the droplet), `make eval` (needs `GROQ_API_KEY`), `make ship` (rebase → PR → merge → deploy), `make provision IP=…` (new droplet, needs `GROQ_API_KEY`), `make dashboard`, `make install` (then `fieldmedic status|events|faults|inject cpu|recover cpu|ack N|retry N`), `make logs`, `make rollback SHA=…`.
 
 ## Rules
 
@@ -33,4 +33,4 @@ Tests sit next to the code (`foo_test.go`). Test new code thoroughly, including 
 - Everything the agent does becomes an event, so the dashboard shows it.
 - The agent may delete or empty any regular file on the host, stop processes that aren't protected (systemd, sshd, Docker), and restart containers that aren't FieldMedic's own; the model judges whether an action is worth it and which files are safe to lose. Its investigation tools only read. Every proposed command must pass the safety check first.
 - The prompt and tools stay general: never tune them to the injector's faults. `make eval` is a manual check, not a deploy gate; run it from a laptop, never on the droplet, since it spends the same Groq quota as the live agent.
-- Droplet: `ssh lus20@157.230.175.5` (sudo + docker via `developers`). Never commit secrets; runtime config is in `/home/fieldmedic/fieldmedic/.env`.
+- Droplet: address in `deploy/host` (`make ssh`; sudo + docker via `developers`). Never commit secrets; runtime config is in `/home/fieldmedic/fieldmedic/.env`.
