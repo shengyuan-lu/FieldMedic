@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 type fakeFault struct {
@@ -84,12 +86,61 @@ func TestBytesToReach(t *testing.T) {
 	}
 }
 
-func TestCPUBurnStops(t *testing.T) {
-	c := &CPUBurn{}
-	c.Start()
-	time.Sleep(10 * time.Millisecond)
-	c.Stop()
-	c.Stop() // second stop is a no-op
+func TestBurnCPUStops(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	BurnCPU(ctx) // returns once ctx ends
+}
+
+// The agent may stop a fault's process itself; the injector must notice, and
+// start it again on request.
+func TestProcessFault(t *testing.T) {
+	p := &Process{name: "sleep", Command: []string{"sleep", "30"}}
+	in := NewInjector(p)
+	if err := in.Start("sleep"); err != nil || !in.List()[0].Active {
+		t.Fatalf("start: %v %+v", err, in.List())
+	}
+	p.cmd.Process.Kill() // what the agent does
+	deadline := time.Now().Add(5 * time.Second)
+	for in.List()[0].Active && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if in.List()[0].Active {
+		t.Fatal("still active after its process was killed")
+	}
+	if err := in.Start("sleep"); err != nil || !in.List()[0].Active {
+		t.Fatalf("restart: %v", err)
+	}
+	if err := in.Stop("sleep"); err != nil || in.List()[0].Active {
+		t.Fatalf("stop: %v", err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+}
+
+// The hog tops up to the target as usage drifts, and never past its limit.
+func TestHogTopsUpWithinLimit(t *testing.T) {
+	const chunk = 4096
+	other := uint64(50 * chunk) // used by everything else on a 100-chunk host
+	h := &hog{target: 90, max: 30 * chunk, chunk: chunk}
+	h.read = func() (host.Memory, error) {
+		return host.Memory{TotalBytes: 100 * chunk, AvailableBytes: 100*chunk - other - h.size}, nil
+	}
+	h.step()
+	if h.size != 30*chunk {
+		t.Fatalf("held %d chunks, want the 30-chunk limit", h.size/chunk)
+	}
+	h.max = 100 * chunk
+	other = 30 * chunk // something else freed memory: top up to 90% again
+	h.step()
+	if h.size != 60*chunk {
+		t.Fatalf("held %d chunks, want 60", h.size/chunk)
+	}
+	h.step() // at the target: nothing more
+	if h.size != 60*chunk {
+		t.Fatalf("held %d chunks after reaching the target", h.size/chunk)
+	}
 }
 
 func TestDiskFillStopWithoutStart(t *testing.T) {
