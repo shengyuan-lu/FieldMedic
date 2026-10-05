@@ -34,7 +34,9 @@ func (s *Store) Incidents(limit, offset int) ([]Incident, error) {
 	rows, err := s.db.Query(`
 SELECT incident, MIN(time), MAX(time),
 	COALESCE(MAX(CASE WHEN kind = 'detect' THEN json_extract(data, '$.check') END), ''),
-	MAX(kind = 'verify'), MAX(kind = 'escalate'), MAX(kind = 'resolve'),
+	MAX(CASE WHEN kind = 'verify' THEN id END), MAX(CASE WHEN kind = 'escalate' THEN id END),
+	MAX(CASE WHEN kind = 'operator' AND json_extract(data, '$.action') = 'retry' THEN id END),
+	MAX(CASE WHEN kind = 'resolve' THEN id END),
 	MAX(CASE WHEN kind = 'verify' THEN json_extract(data, '$.seconds') END),
 	SUM(kind = 'propose'), SUM(kind = 'reject'),
 	COALESCE(MAX(CASE WHEN kind = 'detect' THEN json_extract(data, '$.version') END), ''),
@@ -53,9 +55,9 @@ LIMIT ? OFFSET ?`, limit, offset)
 	for rows.Next() {
 		var inc Incident
 		var start, end string
-		var verified, escalated, resolved bool
+		var verified, escalated, retried, resolved sql.NullInt64 // latest event IDs
 		var secs sql.NullFloat64
-		if err := rows.Scan(&inc.ID, &start, &end, &inc.Check, &verified, &escalated, &resolved, &secs,
+		if err := rows.Scan(&inc.ID, &start, &end, &inc.Check, &verified, &escalated, &retried, &resolved, &secs,
 			&inc.Attempts, &inc.Rejected, &inc.Version, &inc.Tokens, &inc.Diagnosis); err != nil {
 			return nil, err
 		}
@@ -65,22 +67,29 @@ LIMIT ? OFFSET ?`, limit, offset)
 		if inc.End, err = time.Parse(time.RFC3339Nano, end); err != nil {
 			return nil, err
 		}
-		switch {
-		case verified:
-			inc.Status = StatusRepaired
-		case escalated:
-			inc.Status = StatusEscalated
-		case resolved:
-			inc.Status = StatusResolved
-		default:
-			inc.Status = StatusOpen
-		}
+		inc.Status = status(verified.Int64, escalated.Int64, retried.Int64, resolved.Int64)
 		if secs.Valid {
 			inc.Seconds = &secs.Float64
 		}
 		out = append(out, inc)
 	}
 	return out, rows.Err()
+}
+
+// status decides as the dashboard does (web/static/incidents.js): the latest of a
+// fix, an escalation and an operator's retry wins, and clearing on its own counts
+// only after the latest of them. Arguments are event IDs, 0 for none.
+func status(verified, escalated, retried, resolved int64) Status {
+	last := max(verified, escalated, retried)
+	switch {
+	case last > 0 && last == verified:
+		return StatusRepaired
+	case last > 0 && last == escalated:
+		return StatusEscalated
+	case resolved > last:
+		return StatusResolved
+	}
+	return StatusOpen
 }
 
 type Stats struct {
