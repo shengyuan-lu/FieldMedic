@@ -177,9 +177,10 @@ func TestHistoryEndpoints(t *testing.T) {
 		a.Record(events.Detect, "disk full", map[string]any{events.KeyIncident: i, events.KeyCheck: "disk"})
 	}
 	a.Record(events.Verify, "repaired", map[string]any{events.KeyIncident: 2, "seconds": 4.5})
+	a.Record(events.Detect, "cpu busy", map[string]any{events.KeyIncident: 4, events.KeyCheck: "cpu", events.KeyVersion: "abc1234"})
 
 	var list []events.Incident
-	if code := getJSON(t, srv.URL+"/api/incidents?limit=2&offset=1", &list); code != 200 || len(list) != 2 || list[0].ID != 2 || list[0].Status != events.StatusRepaired {
+	if code := getJSON(t, srv.URL+"/api/incidents?limit=2&offset=2", &list); code != 200 || len(list) != 2 || list[0].ID != 2 || list[0].Status != events.StatusRepaired {
 		t.Fatalf("%d %+v", code, list)
 	}
 	var evs []events.Event
@@ -187,8 +188,11 @@ func TestHistoryEndpoints(t *testing.T) {
 		t.Fatalf("%d %+v", code, evs)
 	}
 	var st events.Stats
-	if code := getJSON(t, srv.URL+"/api/stats", &st); code != 200 || st.Incidents != 3 || st.Repaired != 1 || *st.MedianSeconds != 4.5 {
+	if code := getJSON(t, srv.URL+"/api/stats", &st); code != 200 || st.Incidents != 4 || st.Repaired != 1 || *st.MedianSeconds != 4.5 {
 		t.Fatalf("%d %+v", code, st)
+	}
+	if code := getJSON(t, srv.URL+"/api/stats?version=abc1234", &st); code != 200 || st.Incidents != 1 || st.Repaired != 0 {
+		t.Fatalf("one version: %d %+v", code, st)
 	}
 	if code := getJSON(t, srv.URL+"/api/incidents/x", nil); code != http.StatusBadRequest {
 		t.Fatalf("bad id: %d", code)

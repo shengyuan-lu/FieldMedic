@@ -41,7 +41,7 @@ type Faults interface {
 type History interface {
 	Incidents(limit, offset int) ([]events.Incident, error)
 	Incident(id int) ([]events.Event, error)
-	Stats() (events.Stats, error)
+	Stats(version string) (events.Stats, error)
 }
 
 // csrfHeader must be set on POSTs. Browsers can't add it cross-origin without a
@@ -103,7 +103,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 			reply(w, func() (any, error) { return hist.Incident(id) })
 		})
 		mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
-			reply(w, func() (any, error) { return hist.Stats() })
+			reply(w, func() (any, error) { return hist.Stats(r.URL.Query().Get("version")) })
 		})
 	}
 

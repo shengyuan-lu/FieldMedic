@@ -24,7 +24,9 @@ type Incident struct {
 	Diagnosis string    `json:"diagnosis"`
 	Seconds   *float64  `json:"seconds,omitempty"` // time to repair
 	Attempts  int       `json:"attempts"`
+	Rejected  int       `json:"rejected"` // commands the safety check blocked
 	Tokens    int       `json:"tokens"`
+	Version   string    `json:"version,omitempty"` // of the agent that handled it
 }
 
 // Incidents returns incidents newest first, limit at a time from offset.
@@ -34,7 +36,8 @@ SELECT incident, MIN(time), MAX(time),
 	COALESCE(MAX(CASE WHEN kind = 'detect' THEN json_extract(data, '$.check') END), ''),
 	MAX(kind = 'verify'), MAX(kind = 'escalate'), MAX(kind = 'resolve'),
 	MAX(CASE WHEN kind = 'verify' THEN json_extract(data, '$.seconds') END),
-	SUM(kind = 'propose'),
+	SUM(kind = 'propose'), SUM(kind = 'reject'),
+	COALESCE(MAX(CASE WHEN kind = 'detect' THEN json_extract(data, '$.version') END), ''),
 	SUM(COALESCE(json_extract(data, '$.input_tokens'), 0) + COALESCE(json_extract(data, '$.output_tokens'), 0)),
 	COALESCE((SELECT summary FROM events p WHERE p.incident = e.incident AND p.kind = 'propose' ORDER BY p.id DESC LIMIT 1), '')
 FROM events e
@@ -53,7 +56,7 @@ LIMIT ? OFFSET ?`, limit, offset)
 		var verified, escalated, resolved bool
 		var secs sql.NullFloat64
 		if err := rows.Scan(&inc.ID, &start, &end, &inc.Check, &verified, &escalated, &resolved, &secs,
-			&inc.Attempts, &inc.Tokens, &inc.Diagnosis); err != nil {
+			&inc.Attempts, &inc.Rejected, &inc.Version, &inc.Tokens, &inc.Diagnosis); err != nil {
 			return nil, err
 		}
 		if inc.Start, err = time.Parse(time.RFC3339Nano, start); err != nil {
@@ -86,26 +89,28 @@ type Stats struct {
 	Escalated     int      `json:"escalated"`
 	Resolved      int      `json:"resolved"`
 	Open          int      `json:"open"`
-	Rejected      int      `json:"rejected"` // commands the safety check blocked
-	ModelCalls    int      `json:"model_calls"`
+	Rejected      int      `json:"rejected"`  // commands the safety check blocked
+	Decisions     int      `json:"decisions"` // repairs proposed or escalations chosen by the model
 	Tokens        int      `json:"tokens"`
 	MedianSeconds *float64 `json:"median_seconds,omitempty"`
 }
 
-// Stats summarizes every incident in the store.
-func (s *Store) Stats() (Stats, error) {
+// Stats summarizes the incidents in the store: every one, or with version set,
+// only those that agent version handled, so a change can be measured on its own.
+func (s *Store) Stats(version string) (Stats, error) {
 	var st Stats
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM events WHERE kind = 'reject'`).Scan(&st.Rejected); err != nil {
-		return st, err
-	}
 	all, err := s.Incidents(-1, 0) // SQLite: a negative limit means none
 	if err != nil {
 		return st, err
 	}
 	var times []float64
 	for _, inc := range all {
+		if version != "" && inc.Version != version {
+			continue
+		}
 		st.Incidents++
-		st.ModelCalls += inc.Attempts
+		st.Rejected += inc.Rejected
+		st.Decisions += inc.Attempts
 		st.Tokens += inc.Tokens
 		switch inc.Status {
 		case StatusRepaired:

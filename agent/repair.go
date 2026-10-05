@@ -32,6 +32,7 @@ type InvestigateFunc func(ctx context.Context, check, briefing string, record Re
 type Doctor struct {
 	Policy      safety.Policy
 	Model       string
+	Version     string // of this agent, kept with every incident event
 	Investigate InvestigateFunc
 	Record      RecordFunc
 	Notify      func(Escalation) // optional; runs in the background
@@ -302,5 +303,8 @@ type Escalation struct {
 // record tags every event with its incident so the dashboard can group them.
 func (d *Doctor) record(inc *incident, kind events.Kind, summary string, data map[string]any) {
 	data[events.KeyIncident] = inc.id
+	if d.Version != "" {
+		data[events.KeyVersion] = d.Version
+	}
 	d.Record(kind, summary, data)
 }

@@ -38,8 +38,9 @@ func newFixture(t *testing.T, decisions ...Decision) *fixture {
 	os.MkdirAll(filepath.Join(root, "var/log"), 0o755)
 	os.WriteFile(filepath.Join(root, "var/log/big.log"), make([]byte, 4096), 0o644)
 	f.d = &Doctor{
-		Policy: safety.Policy{Root: root},
-		Model:  "m",
+		Policy:  safety.Policy{Root: root},
+		Model:   "m",
+		Version: "v1",
 		Now: func() time.Time {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -129,6 +130,11 @@ func TestRepairsAndVerifies(t *testing.T) {
 	}
 	if got := f.data[4]["seconds"]; got != 2.0 { // detected at 10s, back under at 12s
 		t.Fatalf("time to repair %v, want 2", got)
+	}
+	for i, d := range f.data {
+		if d[events.KeyVersion] != "v1" {
+			t.Errorf("event %d has no version: %v", i, d)
+		}
 	}
 }
 

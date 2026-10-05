@@ -64,6 +64,9 @@ func runAgent(ctx context.Context, args []string) error {
 		a.Tick(ctx)
 		return nil
 	}
+	if db != nil {
+		go pruneDaily(ctx, db, log)
+	}
 	go a.Run(ctx)
 	injector := faults.Client{BaseURL: env("FIELDMEDIC_INJECTOR_URL", "http://localhost:8081")}
 	var hist web.History
@@ -97,10 +100,11 @@ func newDoctor(a *agent.Agent, key, root string, history *events.Log, docker *ho
 		policy.Containers = docker
 	}
 	d := &agent.Doctor{
-		Policy: policy,
-		Model:  model,
-		Record: a.Record,
-		Opened: agent.LastIncident(history.Since(0)),
+		Policy:  policy,
+		Model:   model,
+		Version: a.Version,
+		Record:  a.Record,
+		Opened:  agent.LastIncident(history.Since(0)),
 		Investigate: func(ctx context.Context, check, briefing string, record agent.RecordFunc) (agent.Decision, error) {
 			return agent.Investigate(ctx, agent.Investigation{
 				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
@@ -144,12 +148,30 @@ func openStore(log *slog.Logger) (*events.Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	prune(db, log)
+	return db, nil
+}
+
+// pruneDaily keeps a long-running agent's store within retention.
+func pruneDaily(ctx context.Context, db *events.Store, log *slog.Logger) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			prune(db, log)
+		}
+	}
+}
+
+func prune(db *events.Store, log *slog.Logger) {
 	if n, err := db.Prune(time.Now().Add(-retention)); err != nil {
 		log.Warn("pruning the store failed", "err", err)
 	} else if n > 0 {
 		log.Info("pruned old events", "events", n)
 	}
-	return db, nil
 }
 
 func runInjector(ctx context.Context, _ []string) error {
