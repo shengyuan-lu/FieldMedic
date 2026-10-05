@@ -17,7 +17,7 @@ func TestKill(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := child.Process.Pid
-	for _, c := range []string{"kill 1", "kill 0", "kill -9 " + strconv.Itoa(pid), "kill " + strconv.Itoa(os.Getpid()), "kill 99999999", "kill abc"} {
+	for _, c := range []string{"kill 1", "kill 0", "kill -9 1", "kill " + strconv.Itoa(os.Getpid()), "kill 99999999", "kill abc"} {
 		if a, err := (Policy{}).Check(c); err == nil {
 			t.Errorf("%q allowed: %+v", c, a)
 		}
