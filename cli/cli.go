@@ -31,7 +31,7 @@ var commands = []command{
 	{"recover", "<fault>", "stop a fault", runRecover},
 	{"ack", "<incident>", "acknowledge an escalated incident", runAck},
 	{"retry", "<incident>", "give an escalated incident another try", runRetry},
-	{"eval", "[-runs 3] [-scenario s]", "score the model on recorded incidents (needs GROQ_API_KEY)", runEval},
+	{"eval", "[-runs 3] [-scenario s] [-model m] [-effort low]", "score the model on recorded incidents (needs GROQ_API_KEY)", runEval},
 }
 
 func Run(args []string) int {

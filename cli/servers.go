@@ -71,8 +71,12 @@ func runAgent(ctx context.Context, args []string) error {
 	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector, hist), log)
 }
 
-// defaultModel supports tool calling on Groq.
-const defaultModel = "openai/gpt-oss-20b"
+// defaultModel supports tool calling on Groq. Low reasoning effort keeps its
+// thinking, the bulk of its output tokens, short; tune it with FIELDMEDIC_REASONING_EFFORT.
+const (
+	defaultModel  = "openai/gpt-oss-20b"
+	defaultEffort = "low"
+)
 
 // Investigation limits: enough steps to look at processes, files and logs, and a
 // token cap so a confused model can't run up a bill.
@@ -83,7 +87,7 @@ const (
 
 func newDoctor(a *agent.Agent, key string, history *events.Log, docker *host.Docker) *agent.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
-	groq := llm.Client{URL: llm.GroqURL, Key: key}
+	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: env("FIELDMEDIC_REASONING_EFFORT", defaultEffort)}
 	machine := &host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox, HostSandbox: os.Getenv("FIELDMEDIC_HOST_SANDBOX")}
 	tools := agent.Tools(machine, os.Getpid())
 	policy := safety.Policy{Sandbox: a.Sandbox}

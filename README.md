@@ -18,7 +18,7 @@ make rollback SHA=abc1234
 
 Config lives in `/home/fieldmedic/fieldmedic/.env` on the droplet:
 
-- `GROQ_API_KEY` turns on repairs; `FIELDMEDIC_MODEL` defaults to `openai/gpt-oss-20b`
+- `GROQ_API_KEY` turns on repairs; `FIELDMEDIC_MODEL` defaults to `openai/gpt-oss-20b`, `FIELDMEDIC_REASONING_EFFORT` (`low`, `medium`, `high`) to `low`
 - `FIELDMEDIC_ALERT_WEBHOOK` (Slack, Discord or any URL) is told about escalations; `FIELDMEDIC_DASHBOARD_URL` is linked from those messages
 - `FIELDMEDIC_HEARTBEAT_URL`, `FIELDMEDIC_INTERVAL_SECONDS`
 

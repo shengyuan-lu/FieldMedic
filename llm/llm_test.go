@@ -250,6 +250,23 @@ func TestChatKeepsTemperatureForOtherRetries(t *testing.T) {
 	}
 }
 
+func TestChatSendsReasoningEffort(t *testing.T) {
+	for _, effort := range []string{"low", ""} {
+		var got map[string]any
+		c, _ := server(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewDecoder(r.Body).Decode(&got)
+			reply(`{"role":"assistant","content":"ok"}`)(w, r)
+		})
+		c.ReasoningEffort = effort
+		if _, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := got["reasoning_effort"]; effort == "" && ok || effort != "" && v != effort {
+			t.Errorf("effort %q: sent %v", effort, got["reasoning_effort"])
+		}
+	}
+}
+
 func temperature(t *testing.T, r *http.Request) float64 {
 	var req struct{ Temperature float64 }
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
