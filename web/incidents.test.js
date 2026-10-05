@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-  repairTree,
+  repairTree, anatomy, proofSummary,
 } = require("./static/incidents.js");
 
 let nextId = 1;
@@ -178,4 +178,18 @@ test("repairTree marks a decision whose checklist failed, and escalations", () =
   );
   assert.equal(repairTree(s.byId.get(8))[0].nodes[0].passed, false);
   assert.deepEqual(repairTree(s.byId.get(9))[0].nodes.map((n) => n.kind), ["escalate"]);
+});
+
+test("anatomy splits a command into action, options and target", () => {
+  assert.deepEqual(anatomy("truncate -s 0 /var/log/a.log"), { verb: "truncate", flags: "-s 0", target: "/var/log/a.log" });
+  assert.deepEqual(anatomy("kill -9 4321"), { verb: "kill", flags: "-9", target: "4321" });
+  assert.deepEqual(anatomy("rm /tmp/x"), { verb: "rm", flags: "", target: "/tmp/x" });
+  assert.deepEqual(anatomy("docker restart shop-api"), { verb: "docker restart", flags: "", target: "shop-api" });
+  assert.deepEqual(anatomy("reboot"), { verb: "reboot", flags: "", target: "" });
+});
+
+test("proofSummary says whether the command was allowed", () => {
+  assert.match(proofSummary([{ passed: true }, { passed: true }]), /allowed to run/);
+  assert.match(proofSummary([{ passed: true }, { passed: false }]), /never ran/);
+  assert.match(proofSummary(undefined), /No checklist/);
 });

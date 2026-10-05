@@ -187,6 +187,23 @@ function repairTree(inc) {
   });
 }
 
+// ---- A command's proof: what it is, and what the safety check found.
+
+// anatomy splits a command into what it does, its options, and what it acts on.
+function anatomy(cmd) {
+  const f = cmd.trim().split(/\s+/);
+  const verbs = f[0] === "docker" ? 2 : 1;
+  return { verb: f.slice(0, verbs).join(" "), flags: f.slice(verbs, -1).join(" "), target: f.length > verbs ? f.at(-1) : "" };
+}
+
+// proofSummary says what the safety check's verdicts on a command add up to.
+function proofSummary(checks) {
+  if (!checks) return "No checklist was recorded for this command (from before checklists were kept).";
+  return checks.every((c) => c.passed)
+    ? "Every rule held, so the command was allowed to run."
+    : "The check stopped at the first broken rule; the command never ran.";
+}
+
 // Folds a whole incident's events, e.g. one loaded from history.
 function foldIncident(evs) {
   const state = newIncidents();
@@ -197,6 +214,6 @@ function foldIncident(evs) {
 if (typeof module !== "undefined") {
   module.exports = {
     STEPS, Kind, Status, Outcome, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-    repairTree,
+    repairTree, anatomy, proofSummary,
   };
 }

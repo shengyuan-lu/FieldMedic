@@ -174,3 +174,17 @@ a.btn.primary { background: var(--accent); border-color: var(--accent); color: #
 .card-foot { margin-top: 16px; }
 pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line); margin-top: 6px; }
 .auto { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+
+/* Proof: a command and the safety check's verdict on each rule. */
+.proof code.anatomy .verb { color: #93c5fd; font-weight: 700; }
+.proof code.anatomy .flags { color: #cbd5e1; }
+.proof code.anatomy .target { color: #fcd34d; }
+.proof .parts b.verb { color: var(--accent); }
+.proof .parts b.target { color: var(--busy); }
+.proof ul.checks { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 4px; }
+.proof ul.checks li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.proof ul.checks .mark { width: 18px; height: 18px; flex: none; border-radius: 50%; text-align: center; line-height: 18px; font-size: 11px; font-weight: 700; color: #fff; }
+.proof ul.checks li.pass .mark { background: var(--ok); }
+.proof ul.checks li.fail .mark { background: var(--bad); }
+.proof ul.checks li.fail { color: var(--bad); font-weight: 600; }
+.proof ul.checks .why { color: var(--muted); font-weight: 400; }

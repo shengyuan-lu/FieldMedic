@@ -452,6 +452,31 @@ function incidentView(inc, onOverview) {
   return view;
 }
 
+// proofView is a command next to the safety check's verdict on each rule it went
+// through, in order: what was verified before anything ran.
+function proofView(cmd, checks) {
+  const box = el("div", "proof");
+  const { verb, flags, target } = anatomy(cmd);
+  const code = el("code", "anatomy");
+  code.append(el("span", "verb", verb), flags && " ", flags && el("span", "flags", flags), target && " ", target && el("span", "target", target));
+  const parts = el("div", "parts small muted");
+  parts.append(el("span", "", "action: "), el("b", "verb", verb), flags ? el("span", "", " · options: ") : "", flags ? el("b", "flags", flags) : "",
+    target ? el("span", "", " · target: ") : "", target ? el("b", "target", target) : "");
+  box.append(code, parts);
+  if (checks) {
+    const ul = el("ul", "checks");
+    for (const c of checks) {
+      const li = el("li", c.passed ? "pass" : "fail");
+      li.append(el("span", "mark", c.passed ? "✓" : "✗"), el("span", "", c.rule));
+      if (c.why) li.append(el("span", "why", " — " + c.why));
+      ul.append(li);
+    }
+    box.append(ul);
+  }
+  box.append(el("p", "muted small", proofSummary(checks)));
+  return box;
+}
+
 function closedNote(inc) {
   const p = el("p", "verdict small muted");
   p.textContent = inc.status === Status.RESOLVED || inc.escalation
@@ -527,7 +552,7 @@ function stepView(s, n, key) {
 function rejectView(r) {
   const li = el("li", "step rejected");
   li.append(el("b", "bad", "Blocked by the safety check"));
-  li.append(codeBlock(r.command || "", "args"));
+  li.append(proofView(r.command || "", r.checks));
   li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why and kept going."));
   if (r.thinking) li.append(thought(r.thinking));
   return li;
@@ -560,7 +585,7 @@ function decisionView(a) {
   why.querySelector(".label").after(el("p", "diagnosis", capitalize(d.summary)));
   const action = el("div", "action");
   action.append(el("span", "label", "Action"),
-    d.command ? el("code", "", d.command) : el("p", "", "Escalate to a person"));
+    d.command ? proofView(d.command, d.checks) : el("p", "", "Escalate to a person"));
   box.append(why, action);
   const chips = el("div", "chips");
   for (const t of [
