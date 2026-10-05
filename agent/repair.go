@@ -42,7 +42,8 @@ type Doctor struct {
 	mu      sync.Mutex
 	wg      sync.WaitGroup
 	cur     *incident
-	windows map[string]*window // by check
+	parked  map[string]*incident // escalated, by check: open until it recovers or an operator retries
+	windows map[string]*window   // by check
 }
 
 // window is when a check last went over its limit and when it last came back
@@ -59,11 +60,11 @@ type incident struct {
 	ranAt    time.Time // when it ran
 	busy     bool      // an investigation is running
 	cancel   context.CancelFunc
-	gaveUp   bool
 }
 
 // Step handles one check result without blocking: investigations run in the
-// background while readings keep coming. One incident runs at a time.
+// background while readings keep coming. One incident runs at a time; an
+// escalated one is parked, so it doesn't hold up the others.
 func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -86,7 +87,12 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		}
 		w.over = time.Time{}
 		if d.cur != nil && d.cur.check == check {
-			d.close(r, w.under)
+			d.close(d.cur, r, w.under)
+			d.cur = nil
+		}
+		if inc := d.parked[check]; inc != nil {
+			d.close(inc, r, w.under)
+			delete(d.parked, check)
 		}
 		return
 	}
@@ -94,7 +100,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	if w.over.IsZero() {
 		w.over = now
 	}
-	if d.cur != nil && d.cur.check != check {
+	if d.parked[check] != nil || d.cur != nil && d.cur.check != check {
 		return
 	}
 	limit := breaches[0].Threshold
@@ -108,7 +114,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 			map[string]any{events.KeyCheck: check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit.Max})
 	}
 	inc := d.cur
-	if inc.busy || inc.gaveUp {
+	if inc.busy {
 		return
 	}
 	if inc.ran != "" {
@@ -141,7 +147,10 @@ func (d *Doctor) now() time.Time {
 
 func (d *Doctor) Wait() { d.wg.Wait() }
 
-var ErrNotEscalated = errors.New("incident is not open and escalated")
+var (
+	ErrNotEscalated = errors.New("incident is not open and escalated")
+	ErrBusy         = errors.New("another incident is being handled")
+)
 
 // errRecovered: the model can finish deciding during the clearFor wait, when its
 // problem may already be gone.
@@ -152,18 +161,28 @@ var errRecovered = errors.New("not run: the check went back under its limit whil
 func (d *Doctor) Retry(id int) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.cur == nil || d.cur.id != id || !d.cur.gaveUp {
+	var inc *incident
+	for _, p := range d.parked {
+		if p.id == id {
+			inc = p
+		}
+	}
+	if inc == nil {
 		return fmt.Errorf("%w: %d", ErrNotEscalated, id)
 	}
-	d.cur.gaveUp, d.cur.attempts = false, 0
-	d.cur.history = append(d.cur.history, "the incident was escalated and an operator asked for another try")
+	if d.cur != nil {
+		return fmt.Errorf("%w: incident %d", ErrBusy, d.cur.id)
+	}
+	delete(d.parked, inc.check)
+	inc.attempts = 0
+	inc.history = append(inc.history, "the incident was escalated and an operator asked for another try")
+	d.cur = inc
 	return nil
 }
 
-// close ends the incident and abandons any investigation still running. fixed is
-// when the check went back under the limit.
-func (d *Doctor) close(r checks.Result, fixed time.Time) {
-	inc := d.cur
+// close ends inc and abandons any investigation still running. fixed is when the
+// check went back under the limit. The caller forgets inc.
+func (d *Doctor) close(inc *incident, r checks.Result, fixed time.Time) {
 	if inc.cancel != nil {
 		inc.cancel()
 	}
@@ -175,7 +194,6 @@ func (d *Doctor) close(r checks.Result, fixed time.Time) {
 	} else {
 		d.record(inc, events.Resolve, "Back under the limit without a fix: now "+lowerFirst(r.Summary), data)
 	}
-	d.cur = nil
 }
 
 func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *incident, brief string) {
@@ -257,21 +275,6 @@ func lowerFirst(s string) string {
 	return s
 }
 
-// LastIncident returns the highest incident number in evs, so a restarted agent
-// continues the numbering.
-func LastIncident(evs []events.Event) int {
-	n := 0
-	for _, e := range evs {
-		switch id := e.Data[events.KeyIncident].(type) {
-		case int:
-			n = max(n, id)
-		case float64: // replayed from JSON
-			n = max(n, int(id))
-		}
-	}
-	return n
-}
-
 // escalate hands the incident to the operator. dec, when the model chose to
 // escalate, carries its diagnosis and suggested next steps.
 func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
@@ -280,7 +283,13 @@ func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
 		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps
 	}
 	d.record(inc, events.Escalate, reason, map[string]any{"reason": reason, "diagnosis": e.Diagnosis, "next_steps": e.NextSteps})
-	inc.gaveUp = true
+	if d.parked == nil {
+		d.parked = map[string]*incident{}
+	}
+	d.parked[inc.check] = inc
+	if d.cur == inc {
+		d.cur = nil
+	}
 	if d.Notify != nil {
 		d.wg.Add(1)
 		go func() {
