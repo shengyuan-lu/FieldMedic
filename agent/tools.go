@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -197,8 +198,71 @@ func Tools(m host.Machine, self int) []Tool {
 				return strings.Join(lines, "\n") + "\n", nil
 			}),
 		},
+		{
+			Name: "open_files",
+			Description: "Files that processes hold open. With a path: which processes have that file open, so you know who writes it. " +
+				"Without: deleted files still held open, biggest first; their space is not freed, and no file listing shows them, until the process closes them or stops.",
+			Params: schema(`"path": {"type": "string"}, "limit": {"type": "integer"}`),
+			Run: withArgs(func(ctx context.Context, a struct {
+				Path  string `json:"path"`
+				Limit int    `json:"limit"`
+			}) (string, error) {
+				all, err := m.OpenFiles(ctx)
+				if err != nil {
+					return "", err
+				}
+				var files []host.OpenFile
+				for _, f := range all {
+					if a.Path == "" && f.Deleted || a.Path != "" && f.Path == path.Clean(a.Path) {
+						files = append(files, f)
+					}
+				}
+				if len(files) == 0 {
+					if a.Path == "" {
+						return "(no deleted files held open)\n", nil
+					}
+					return "(no process has " + a.Path + " open)\n", nil
+				}
+				slices.SortFunc(files, func(x, y host.OpenFile) int { return cmp.Compare(y.Size, x.Size) })
+				var b strings.Builder
+				for _, f := range files[:min(clamp(a.Limit, 20, 50), len(files))] {
+					deleted := ""
+					if f.Deleted {
+						deleted = " deleted"
+					}
+					fmt.Fprintf(&b, "pid=%d name=%s size=%s%s path=%q\n", f.PID, f.Name, compactBytes(f.Size), deleted, f.Path)
+				}
+				return b.String(), nil
+			}),
+		},
+		{
+			Name: "process_io",
+			Description: "Disk reads and writes per process over one second, busiest first, with totals since each started. " +
+				"Use it to find what is filling a disk right now or keeping it busy.",
+			Params: schema(`"limit": {"type": "integer"}`),
+			Run: withArgs(func(ctx context.Context, a struct {
+				Limit int `json:"limit"`
+			}) (string, error) {
+				list, err := m.ProcessIO(ctx)
+				if err != nil {
+					return "", err
+				}
+				slices.SortFunc(list, func(x, y host.ProcessIO) int {
+					return cmp.Or(cmp.Compare(y.WritePerSec+y.ReadPerSec, x.WritePerSec+x.ReadPerSec), cmp.Compare(y.WriteBytes, x.WriteBytes))
+				})
+				var b strings.Builder
+				for _, p := range list[:min(clamp(a.Limit, 10, 30), len(list))] {
+					fmt.Fprintf(&b, "pid=%d name=%s write=%s/s read=%s/s written=%s read_total=%s\n", p.PID, p.Name,
+						compactBytes(int64(p.WritePerSec)), compactBytes(int64(p.ReadPerSec)), compactBytes(int64(p.WriteBytes)), compactBytes(int64(p.ReadBytes)))
+				}
+				return b.String(), nil
+			}),
+		},
 	}
 }
+
+// compactBytes is humanBytes without the space, for key=value output.
+func compactBytes(n int64) string { return strings.ReplaceAll(humanBytes(n), " ", "") }
 
 func processNames(ps []host.Process) map[int]string {
 	names := make(map[int]string, len(ps))
@@ -228,7 +292,7 @@ func processTable(ps []host.Process, names map[int]string, self int) string {
 		// key=value without padding: every token the model reads costs on each later call.
 		parent := cmp.Or(names[p.PPID], "?")
 		fmt.Fprintf(&b, "pid=%d ppid=%d parent=%s user=%s state=%s cpu=%.1f%% rss=%s age=%s threads=%d %s cmd=%q\n",
-			p.PID, p.PPID, parent, user, p.State, p.CPUPct, strings.ReplaceAll(humanBytes(int64(p.RSSBytes)), " ", ""),
+			p.PID, p.PPID, parent, user, p.State, p.CPUPct, compactBytes(int64(p.RSSBytes)),
 			humanAge(p.AgeSeconds), p.Threads, stop, trim(p.Command, 100))
 	}
 	return b.String()
