@@ -101,7 +101,7 @@ func TestContainers(t *testing.T) {
 }
 
 func TestEveryCheckHasThresholds(t *testing.T) {
-	for _, c := range append(All(), Containers{}) {
+	for _, c := range append(All(""), Containers{}) {
 		if len(Thresholds[c.Name()]) == 0 {
 			t.Errorf("%s has no threshold", c.Name())
 		}
@@ -114,5 +114,21 @@ func TestThresholdString(t *testing.T) {
 	}
 	if s := (Threshold{Metric: RecentKills, Max: 1}).String(); s != "1" {
 		t.Fatal(s)
+	}
+}
+
+// Inside a container the host is mounted elsewhere; the checks must read it there
+// and still report the host's path.
+func TestDiskChecksReadThroughRoot(t *testing.T) {
+	root := t.TempDir()
+	for _, c := range []Check{Disk{Path: "/", Root: root}, Inodes{Path: "/", Root: root}} {
+		if r, err := c.Run(context.Background()); err != nil || r.Data["path"] != "/" {
+			t.Errorf("%s: %+v, %v", c.Name(), r, err)
+		}
+	}
+	for _, c := range []Check{Disk{Path: "/", Root: root + "/missing"}, Inodes{Path: "/", Root: root + "/missing"}} {
+		if _, err := c.Run(context.Background()); err == nil {
+			t.Errorf("%s ignored its root", c.Name())
+		}
 	}
 }

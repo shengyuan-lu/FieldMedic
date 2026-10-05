@@ -327,13 +327,6 @@ func TestOneIncidentAtATime(t *testing.T) {
 	}
 }
 
-func TestLastIncident(t *testing.T) {
-	evs := []events.Event{{Data: map[string]any{events.KeyIncident: 2.0}}, {}, {Data: map[string]any{events.KeyIncident: 5}}}
-	if got := LastIncident(evs); got != 5 {
-		t.Fatalf("got %d", got)
-	}
-}
-
 func TestOperatorRetry(t *testing.T) {
 	f := newFixture(t, Decision{Escalate: true}, repairWith("rm /var/log/big.log"))
 	if err := f.d.Retry(1); !errors.Is(err, ErrNotEscalated) {
@@ -362,5 +355,27 @@ func TestLowerFirst(t *testing.T) {
 		if got := lowerFirst(in); got != want {
 			t.Errorf("lowerFirst(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestEscalationDoesNotBlindOtherChecks(t *testing.T) {
+	f := newFixture(t, Decision{Escalate: true}, repairWith("rm /var/log/big.log"))
+	f.at(0, "memory", 95)
+	f.at(30, "memory", 95) // opens incident 1, which the model escalates and stays over
+	f.at(31, "disk", 95)
+	f.at(41, "disk", 95)
+	f.at(42, "memory", 95)
+	f.want(t, events.Detect, events.Tool, events.Propose, events.Escalate,
+		events.Detect, events.Tool, events.Propose, events.Execute)
+	if err := f.d.Retry(1); !errors.Is(err, ErrBusy) {
+		t.Fatalf("retry while incident 2 runs: %v", err)
+	}
+	f.at(43, "memory", 40)
+	f.at(58, "memory", 40) // the parked incident closes once its check recovers
+	if k := f.kinds[len(f.kinds)-1]; k != events.Resolve || f.data[len(f.data)-1][events.KeyIncident] != 1 {
+		t.Fatalf("last event %s for incident %v", k, f.data[len(f.data)-1][events.KeyIncident])
+	}
+	if err := f.d.Retry(1); !errors.Is(err, ErrNotEscalated) {
+		t.Fatalf("retry after it closed: %v", err)
 	}
 }

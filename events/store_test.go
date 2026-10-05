@@ -165,3 +165,16 @@ func TestReopenKeepsData(t *testing.T) {
 		t.Fatalf("got %+v", evs)
 	}
 }
+
+func TestLastIncident(t *testing.T) {
+	s := open(t)
+	if n, err := s.LastIncident(); err != nil || n != 0 {
+		t.Fatalf("empty store: %d, %v", n, err)
+	}
+	add(t, s, 1, 0, Detect, "disk", inc(7))
+	add(t, s, 2, 1, Detect, "cpu", inc(3))
+	add(t, s, 3, 2, Alert, "load", nil)
+	if n, err := s.LastIncident(); err != nil || n != 7 {
+		t.Fatalf("got %d, %v", n, err)
+	}
+}
