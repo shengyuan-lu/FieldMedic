@@ -127,7 +127,7 @@ func TestOperatorActions(t *testing.T) {
 func TestOperatorRetry(t *testing.T) {
 	a, _, c := setup(t)
 	a.Doctor = &agent.Doctor{
-		Policy: safety.Policy{Sandbox: t.TempDir()},
+		Policy: safety.Policy{Root: t.TempDir()},
 		Record: a.Record,
 		Investigate: func(context.Context, string, string, agent.RecordFunc) (agent.Decision, error) {
 			return agent.Decision{Escalate: true, Reason: "unclear"}, nil

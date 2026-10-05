@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,7 +23,6 @@ type Agent struct {
 	Version      string
 	Every        time.Duration
 	HeartbeatURL string // pinged each tick so an off-box monitor notices if we stop
-	Sandbox      string // directory the agent may act on; must stay readable
 	Checks       []checks.Check
 	Events       *events.Log
 	Metrics      *events.Metrics // optional
@@ -129,11 +127,6 @@ func (a *Agent) Health() (time.Time, []string) {
 	}
 	if err := a.Events.Err(); err != nil {
 		problems = append(problems, "event store: "+err.Error())
-	}
-	if a.Sandbox != "" {
-		if _, err := os.ReadDir(a.Sandbox); err != nil {
-			problems = append(problems, "sandbox: "+err.Error())
-		}
 	}
 	return last, problems
 }

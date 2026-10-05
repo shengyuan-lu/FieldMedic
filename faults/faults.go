@@ -15,11 +15,12 @@ type Fault interface {
 	Stop() error
 }
 
-func Defaults(sandbox string) []Fault {
+// Defaults are the faults the injector offers. The disk fault writes in dir.
+func Defaults(dir string) []Fault {
 	return []Fault{
 		&CPUBurn{},
 		&MemoryHog{TargetPct: 90, MaxBytes: 1 << 30},
-		&DiskFill{Dir: sandbox, TargetPct: 90},
+		&DiskFill{Dir: dir, TargetPct: 90},
 	}
 }
 

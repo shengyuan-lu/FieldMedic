@@ -70,8 +70,8 @@ chown -R fieldmedic:fieldmedic $ssh_dir
 chmod 600 $ssh_dir/config $ssh_dir/known_hosts
 restorecon -R /home
 
-# Sandbox (the only directory the agent may modify) and history database; containers run as uid 65532.
-install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/sandbox /var/log/fieldmedic
+# Where the injector fills the disk, and the history database; containers run as uid 65532.
+install -d -m 755 -o 65532 -g 65532 /var/lib/fieldmedic/faults /var/log/fieldmedic
 
 # Host CLI: `fieldmedic status` runs the CLI inside the agent container.
 printf '#!/bin/sh\nexec docker exec fieldmedic /fieldmedic "$@"\n' > /usr/local/bin/fieldmedic

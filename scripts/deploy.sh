@@ -35,13 +35,12 @@ run() {
 }
 
 locked=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 100)
-sandbox=(-v /var/lib/fieldmedic/sandbox:/sandbox:z -e FIELDMEDIC_SANDBOX=/sandbox -e FIELDMEDIC_HOST_SANDBOX=/var/lib/fieldmedic/sandbox)
 env_args=()
 [[ -f .env ]] && env_args=(--env-file .env)
 
 # The injector's job is to make the machine sick, so it gets far more room than the agent.
-run fieldmedic-injector "${locked[@]}" "${sandbox[@]}" --memory 1200m --cpus 0.95 \
-  -e FIELDMEDIC_ADDR=:8081 "$image" injector
+run fieldmedic-injector "${locked[@]}" --memory 1200m --cpus 0.95 \
+  -v /var/lib/fieldmedic/faults:/faults:z -e FIELDMEDIC_ADDR=:8081 "$image" injector
 
 # The Docker socket is root on the host, so the agent never gets it. This proxy passes
 # on only container reads (list, inspect, logs) and restarts, inside the fieldmedic network.
@@ -50,10 +49,12 @@ run fieldmedic-docker-proxy --memory 64m --read-only --tmpfs /run --tmpfs /tmp -
   tecnativa/docker-socket-proxy:v0.5.0
 
 # --pid host lets the agent see host processes; CAP_KILL lets it stop them (safety/ decides which).
-# The host's filesystem is visible read-only at /host so investigations can read logs and find big files.
-run fieldmedic "${locked[@]}" "${sandbox[@]}" --memory 256m --cpus 0.5 --pid host \
-  --cap-add KILL --entrypoint /fieldmedic-agent \
-  -v /:/host:ro,rslave -e FIELDMEDIC_HOST_ROOT=/host \
+# The host's filesystem is at /host, writable so repairs can delete or empty any file: DAC_OVERRIDE
+# and FOWNER (sticky directories such as /tmp) override file permissions, and SELinux labelling
+# is off for this container since relabelling / is not an option.
+run fieldmedic "${locked[@]}" --memory 256m --cpus 0.5 --pid host \
+  --cap-add KILL --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt label=disable --entrypoint /fieldmedic-agent \
+  -v /:/host:rslave -e FIELDMEDIC_HOST_ROOT=/host \
   -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_DB=/var/log/fieldmedic/fieldmedic.db \
   -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 -e FIELDMEDIC_DOCKER_URL=http://fieldmedic-docker-proxy:2375 \
   "${env_args[@]}" \

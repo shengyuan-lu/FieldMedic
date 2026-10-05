@@ -1,9 +1,10 @@
 // Package safety checks commands proposed by the model and runs the allowed ones.
-// The model may touch files in the sandbox, stop processes and restart containers
-// that aren't protected, nothing else.
+// The model may delete or empty regular files, stop processes and restart
+// containers that aren't protected, nothing else.
 package safety
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,7 +29,7 @@ const (
 
 type Action struct {
 	Cmd       Command
-	Path      string // rm and truncate: relative to the sandbox
+	Path      string // rm and truncate: relative to Policy.Root
 	PID       int    // kill
 	Container string // docker restart
 }
@@ -38,22 +39,22 @@ type Restarter interface {
 	Restart(ctx context.Context, name string) error
 }
 
-// Policy is what the agent may do on this machine. A nil Containers rules out
+// Policy is what the agent may do on this machine. Root is where the host's
+// filesystem is mounted ("/" outside a container). A nil Containers rules out
 // docker restart.
 type Policy struct {
-	Sandbox    string
+	Root       string
 	Containers Restarter
 }
 
 func (p Policy) Check(command string) (Action, error) {
-	sandbox := p.Sandbox
 	if !safeChars.MatchString(command) {
 		return Action{}, errors.New("command has disallowed characters")
 	}
 	f := strings.Fields(command)
 	switch {
 	case len(f) == 2 && Command(f[0]) == Remove, len(f) == 4 && Command(f[0]) == Truncate && f[1] == "-s" && f[2] == "0":
-		path, err := inSandbox(f[len(f)-1], sandbox)
+		path, err := p.regularFile(f[len(f)-1])
 		if err != nil {
 			return Action{}, err
 		}
@@ -78,31 +79,37 @@ func (p Policy) Check(command string) (Action, error) {
 	return Action{}, errors.New("only " + allowed + " are allowed")
 }
 
-// inSandbox resolves symlinks so a link inside the sandbox can't point outside it.
-func inSandbox(path, sandbox string) (string, error) {
+// regularFile returns path relative to Root if it names a regular file there.
+func (p Policy) regularFile(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%s: path must be absolute", path)
 	}
-	real, err := filepath.EvalSymlinks(path)
+	root, err := p.openRoot()
 	if err != nil {
 		return "", err
 	}
-	root, err := filepath.EvalSymlinks(sandbox)
+	defer root.Close()
+	rel := strings.TrimPrefix(filepath.Clean(path), "/")
+	fi, err := root.Stat(cmp.Or(rel, "."))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("%s: no such file", path)
+	}
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%s: %w", path, errors.Unwrap(err))
 	}
-	rel, err := filepath.Rel(root, real)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return "", fmt.Errorf("%s: outside the sandbox", path)
-	}
-	if fi, err := os.Stat(real); err != nil || !fi.Mode().IsRegular() {
+	if !fi.Mode().IsRegular() {
 		return "", fmt.Errorf("%s: not a regular file", path)
 	}
 	return rel, nil
 }
 
-// Run performs a checked action. File commands go through the sandbox opened as a
-// root, so a symlink swapped in after Check still can't escape.
+// openRoot opens Root so symlinks and ".." can't lead outside it: inside a
+// container, out of the host's filesystem.
+func (p Policy) openRoot() (*os.Root, error) {
+	return os.OpenRoot(cmp.Or(p.Root, "/"))
+}
+
+// Run performs a checked action.
 func (p Policy) Run(ctx context.Context, a Action) error {
 	switch a.Cmd {
 	case Kill:
@@ -110,7 +117,7 @@ func (p Policy) Run(ctx context.Context, a Action) error {
 	case Restart:
 		return p.Containers.Restart(ctx, a.Container)
 	}
-	root, err := os.OpenRoot(p.Sandbox)
+	root, err := p.openRoot()
 	if err != nil {
 		return err
 	}

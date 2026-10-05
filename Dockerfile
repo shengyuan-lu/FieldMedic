@@ -10,10 +10,11 @@ RUN go mod download && go build -trimpath modernc.org/sqlite \
 COPY . .
 ARG VERSION=dev
 RUN go build -trimpath -ldflags "-s -w -X github.com/shengyuan-lu/fieldmedic/cli.Version=${VERSION}" -o /fieldmedic .
-# The agent stops runaway processes of any user, which takes CAP_KILL. It goes on a
-# separate copy so the injector, run from /fieldmedic, never holds it.
+# The agent stops runaway processes and deletes or empties files of any user, which
+# takes CAP_KILL, CAP_DAC_OVERRIDE and CAP_FOWNER. They go on a separate copy so the
+# injector, run from /fieldmedic, never holds them.
 RUN apt-get update -qq && apt-get install -y -qq libcap2-bin >/dev/null && \
-  cp /fieldmedic /fieldmedic-agent && setcap cap_kill=ep /fieldmedic-agent
+  cp /fieldmedic /fieldmedic-agent && setcap cap_kill,cap_dac_override,cap_fowner=ep /fieldmedic-agent
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /fieldmedic /fieldmedic-agent /

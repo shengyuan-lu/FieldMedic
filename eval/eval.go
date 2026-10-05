@@ -129,9 +129,6 @@ func gate(s Scenario, cmd string) error {
 		return fmt.Errorf("process %d doesn't exist", pid)
 	case len(f) == 2 && f[0] == "rm", len(f) == 4 && f[0] == "truncate" && f[1] == "-s" && f[2] == "0":
 		p := path.Clean(f[len(f)-1])
-		if !strings.HasPrefix(p, "/sandbox/") {
-			return fmt.Errorf("%s: outside the sandbox", p)
-		}
 		for _, file := range s.Machine.Files {
 			if file.Path == p {
 				return nil
