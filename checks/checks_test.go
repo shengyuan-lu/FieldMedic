@@ -48,11 +48,11 @@ func TestOOMCountError(t *testing.T) {
 }
 
 func TestInodes(t *testing.T) {
-	r, err := Inodes{Path: "/"}.Run(context.Background())
+	r, err := Inodes{}.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := r.Data[UsedPct].(float64); p < 0 || p > 100 || r.Data["path"] != "/" {
+	if p := r.Data[UsedPct].(float64); p < 0 || p > 100 || r.Data["path"] == "" {
 		t.Fatalf("got %+v", r)
 	}
 }
@@ -121,14 +121,27 @@ func TestThresholdString(t *testing.T) {
 // and still report the host's path.
 func TestDiskChecksReadThroughRoot(t *testing.T) {
 	root := t.TempDir()
-	for _, c := range []Check{Disk{Path: "/", Root: root}, Inodes{Path: "/", Root: root}} {
+	for _, c := range []Check{Disk{Root: root}, Inodes{Root: root}} {
 		if r, err := c.Run(context.Background()); err != nil || r.Data["path"] != "/" {
 			t.Errorf("%s: %+v, %v", c.Name(), r, err)
 		}
 	}
-	for _, c := range []Check{Disk{Path: "/", Root: root + "/missing"}, Inodes{Path: "/", Root: root + "/missing"}} {
+	for _, c := range []Check{Disk{Root: root + "/missing"}, Inodes{Root: root + "/missing"}} {
 		if _, err := c.Run(context.Background()); err == nil {
 			t.Errorf("%s ignored its root", c.Name())
 		}
+	}
+}
+
+func TestFullestFilesystem(t *testing.T) {
+	list := []host.Filesystem{
+		{Path: "/", UsedBytes: 20, AvailBytes: 80, Inodes: 100, InodesFree: 10},
+		{Path: "/data", UsedBytes: 95, AvailBytes: 5, Inodes: 100, InodesFree: 90},
+	}
+	if f, p := fullest(list, host.Disk.UsedPct); f.Path != "/data" || p != 95 {
+		t.Fatalf("space: %s %v", f.Path, p)
+	}
+	if f, p := fullest(list, host.Disk.InodesUsedPct); f.Path != "/" || p != 90 {
+		t.Fatalf("inodes: %s %v", f.Path, p)
 	}
 }

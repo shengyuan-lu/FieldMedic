@@ -1,28 +1,26 @@
 package checks
 
 import (
-	"cmp"
 	"context"
 	"fmt"
-	"path/filepath"
 
 	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // Inodes watches file slots rather than bytes: millions of tiny files can fill a
-// filesystem that still shows free space.
-type Inodes struct{ Path, Root string }
+// filesystem that still shows free space. Like Disk, it reports the fullest.
+type Inodes struct{ Root string }
 
 func (Inodes) Name() string { return "inodes" }
 
 func (i Inodes) Run(context.Context) (Result, error) {
-	d, err := host.ReadDisk(filepath.Join(cmp.Or(i.Root, "/"), i.Path))
+	list, err := (&host.Live{Root: i.Root}).Filesystems()
 	if err != nil {
 		return Result{}, err
 	}
-	p := round1(d.InodesUsedPct())
+	f, p := fullest(list, host.Disk.InodesUsedPct)
 	return Result{
-		Summary: fmt.Sprintf("Inodes on %s %.1f%% used", i.Path, p),
-		Data:    map[string]any{"path": i.Path, UsedPct: p},
+		Summary: fmt.Sprintf("Inodes on %s %.1f%% used", f.Path, p),
+		Data:    map[string]any{"path": f.Path, UsedPct: p},
 	}, nil
 }
