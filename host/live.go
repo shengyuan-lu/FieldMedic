@@ -19,11 +19,10 @@ import (
 )
 
 const (
-	cpuSample   = 500 * time.Millisecond
-	sampleTTL   = 2 * time.Second // investigations often list processes, then look at one
-	maxWalk     = 200_000         // entries LargestFiles visits before giving up
-	tailBytes   = 64 << 10        // Tail reads at most this much from the end of a file
-	maxLineSize = 300
+	cpuSample = 500 * time.Millisecond
+	sampleTTL = 2 * time.Second // investigations often list processes, then look at one
+	maxWalk   = 200_000         // entries LargestFiles visits before giving up
+	tailBytes = 64 << 10        // Tail reads at most this much from the end of a file
 )
 
 // Live reads the machine FieldMedic runs on. Paths are the host's, read through
@@ -208,13 +207,7 @@ func (l *Live) Tail(name string, n int) ([]string, error) {
 	if off > 0 {
 		lines = lines[1:] // the first one is cut
 	}
-	lines = lines[max(0, len(lines)-n):]
-	for i, s := range lines {
-		if len(s) > maxLineSize {
-			lines[i] = s[:maxLineSize] + "…"
-		}
-	}
-	return lines, nil
+	return lines[max(0, len(lines)-n):], nil
 }
 
 // users maps UIDs to names from the host's /etc/passwd. It is best effort: a

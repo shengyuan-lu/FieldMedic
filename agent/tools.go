@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/safety"
@@ -98,8 +99,8 @@ func Tools(m host.Machine, self int) []Tool {
 				var b strings.Builder
 				for _, f := range list {
 					d := f.Disk()
-					fmt.Fprintf(&b, "%-20s %-6s %5.1f%% used, %s free, inodes %.1f%% used (%s)\n",
-						f.Path, f.Type, d.UsedPct(), humanBytes(int64(f.AvailBytes)), d.InodesUsedPct(), f.Device)
+					fmt.Fprintf(&b, "%s type=%s used=%.1f%% free=%s inodes_used=%.1f%% device=%s\n",
+						f.Path, f.Type, d.UsedPct(), compactBytes(int64(f.AvailBytes)), d.InodesUsedPct(), f.Device)
 				}
 				return b.String(), nil
 			}),
@@ -197,7 +198,10 @@ func Tools(m host.Machine, self int) []Tool {
 				if err != nil {
 					return "", err
 				}
-				return strings.Join(lines, "\n") + "\n", nil
+				for i, s := range lines {
+					lines[i] = trim(s, maxLine)
+				}
+				return newestLines(lines), nil
 			}),
 		},
 		{
@@ -212,7 +216,7 @@ func Tools(m host.Machine, self int) []Tool {
 				}
 				var b strings.Builder
 				for _, p := range list {
-					fmt.Fprintf(&b, "%-6s some waited %.1f%% %.1f%% %.1f%%   all waited %.1f%% %.1f%% %.1f%%  (10s 60s 300s)\n",
+					fmt.Fprintf(&b, "%s some waited %.1f%% %.1f%% %.1f%%, all waited %.1f%% %.1f%% %.1f%% (10s 60s 300s)\n",
 						p.Resource, p.Some[0], p.Some[1], p.Some[2], p.Full[0], p.Full[1], p.Full[2])
 				}
 				return b.String(), nil
@@ -265,7 +269,7 @@ func Tools(m host.Machine, self int) []Tool {
 				if len(lines) == 0 {
 					return "(no matching kernel messages)\n", nil
 				}
-				return strings.Join(lines[max(0, len(lines)-clamp(a.Lines, 30, 100)):], "\n") + "\n", nil
+				return newestLines(lines[max(0, len(lines)-clamp(a.Lines, 30, 100)):]), nil
 			}),
 		},
 		{
@@ -387,6 +391,23 @@ func Tools(m host.Machine, self int) []Tool {
 // maxLine is how much of one log line the model sees.
 const maxLine = 300
 
+// newestLines joins log lines, leaving out the oldest when they won't all fit in
+// what the model sees: the end of a log matters most, and trimming the whole
+// result would cut exactly that.
+func newestLines(lines []string) string {
+	const budget = maxOutput - 40 // room for the note
+	first, size := len(lines), 0
+	for first > 0 && size+len(lines[first-1])+1 <= budget {
+		first--
+		size += len(lines[first]) + 1
+	}
+	out := strings.Join(lines[first:], "\n") + "\n"
+	if first > 0 {
+		out = fmt.Sprintf("(%d older lines left out)\n", first) + out
+	}
+	return out
+}
+
 // process_trend watches this many samples, this far apart: about 10 seconds,
 // within the tool timeout.
 const (
@@ -495,9 +516,13 @@ func clamp(n, def, hi int) int {
 	return min(n, hi)
 }
 
+// trim cuts s to at most n bytes, never inside a character.
 func trim(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "…"
 }
@@ -548,10 +573,9 @@ func ContainerTools(c ContainerReader) []Tool {
 				}
 				var b strings.Builder
 				for _, ct := range list {
-					problem := cmp.Or(ct.Problem(), "ok")
-					fmt.Fprintf(&b, "%-28s %-10s health %-9s exit %-3d restarts %-3d up %-6s %-22s image %s\n",
+					fmt.Fprintf(&b, "%s state=%s health=%s exit=%d restarts=%d up=%s problem=%q image=%s\n",
 						ct.Name, ct.State, cmp.Or(ct.Health, "none"), ct.ExitCode, ct.Restarts,
-						humanAge(time.Since(ct.Started).Seconds()), problem, ct.Image)
+						humanAge(time.Since(ct.Started).Seconds()), cmp.Or(ct.Problem(), "none"), ct.Image)
 				}
 				if len(list) == 0 {
 					b.WriteString("(no containers)\n")
@@ -591,7 +615,7 @@ func ContainerTools(c ContainerReader) []Tool {
 				for i, s := range lines {
 					lines[i] = trim(s, maxLine)
 				}
-				return strings.Join(lines, "\n") + "\n", nil
+				return newestLines(lines), nil
 			}),
 		},
 	}

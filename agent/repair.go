@@ -113,8 +113,9 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		}
 		d.Opened++
 		d.cur = &incident{id: d.Opened, check: check, start: now}
-		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %s limit", r.Summary, limit),
-			map[string]any{events.KeyCheck: check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit.Max})
+		data := judged(check, r)
+		data["max"] = limit.Max
+		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %s limit", r.Summary, limit), data)
 	}
 	inc := d.cur
 	if inc.busy {
@@ -189,7 +190,7 @@ func (d *Doctor) close(inc *incident, r checks.Result, fixed time.Time) {
 	if inc.cancel != nil {
 		inc.cancel()
 	}
-	data := map[string]any{checks.UsedPct: r.Data[checks.UsedPct]}
+	data := judged(inc.check, r)
 	if inc.ran != "" {
 		secs := fixed.Sub(inc.start).Round(100 * time.Millisecond).Seconds()
 		data[events.KeySeconds] = secs
@@ -258,6 +259,15 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 	}
 	d.record(inc, events.Execute, "Ran "+dec.Command, map[string]any{events.KeyCommand: dec.Command})
 	inc.ran, inc.ranAt = dec.Command, d.now()
+}
+
+// judged is r's value of each metric check is judged on, kept with incident events.
+func judged(check string, r checks.Result) map[string]any {
+	data := map[string]any{}
+	for _, t := range checks.Thresholds[check] {
+		data[t.Metric] = r.Data[t.Metric]
+	}
+	return data
 }
 
 func briefing(check string, r checks.Result, limit checks.Threshold, over time.Duration, history []string) string {

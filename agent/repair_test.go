@@ -399,3 +399,11 @@ func TestFailureReasons(t *testing.T) {
 		}
 	}
 }
+
+func TestIncidentEventsKeepTheCheckedMetric(t *testing.T) {
+	r := checks.Result{Summary: "1 of 2 containers failing", Data: map[string]any{checks.Failing: 1.0, "total": 2.0}}
+	got := judged("containers", r)
+	if len(got) != 1 || got[checks.Failing] != 1.0 {
+		t.Errorf("got %v", got)
+	}
+}
