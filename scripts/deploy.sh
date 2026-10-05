@@ -54,10 +54,12 @@ run fieldmedic-docker-proxy --memory 64m --read-only --tmpfs /run --tmpfs /tmp -
 # --pid host lets the agent see host processes; CAP_KILL lets it stop them (safety/ decides which).
 # The host's filesystem is at /host, writable so repairs can delete or empty any file: DAC_OVERRIDE
 # and FOWNER (sticky directories such as /tmp) override file permissions, and SELinux labelling
-# is off for this container since relabelling / is not an option. SYS_PTRACE lets the read
-# tools see other processes' open files and I/O counters in /proc.
+# is off for this container since relabelling / is not an option. SYS_NICE lowers a process's
+# priority. SYS_PTRACE lets the read tools see other processes' open files and I/O counters in
+# /proc, and SYSLOG with /dev/kmsg lets them read the kernel log.
 run fieldmedic "${locked[@]}" --memory 256m --cpus 0.5 --pid host \
-  --cap-add KILL --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SYS_PTRACE --security-opt label=disable --entrypoint /fieldmedic-agent \
+  --cap-add KILL --cap-add SYS_NICE --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SYS_PTRACE --cap-add SYSLOG \
+  --device /dev/kmsg:/dev/kmsg:r --security-opt label=disable --entrypoint /fieldmedic-agent \
   -v /:/host:rslave -e FIELDMEDIC_HOST_ROOT=/host \
   -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_DB=/var/log/fieldmedic/fieldmedic.db \
   -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 -e FIELDMEDIC_DOCKER_URL=http://fieldmedic-docker-proxy:2375 \

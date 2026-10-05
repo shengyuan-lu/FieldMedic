@@ -236,6 +236,9 @@ func prompt(restart bool) string {
 }
 
 const basicCommands = `  kill PID                  SIGTERM to a process marked "may-stop"
+  kill -9 PID               SIGKILL, for a process that ignored kill
+  renice -n N -p PID        lower a process's CPU priority (N from 1 to 19)
+  ionice -c 3 -p PID        let a process use the disk only when nothing else needs it
   rm PATH                   delete a file
   truncate -s 0 PATH        empty a file`
 
@@ -255,7 +258,8 @@ Stopping a process ends its work, and busy is not broken: real work such as a pa
 cron task is often heavy for minutes, then finishes. Compare a process's age with how long the alert has lasted,
 and look at its parent to see what started it. Stop a process that is misbehaving: looping without progress,
 leaking, runaway or abandoned. A system job that will finish on its own, or a service people depend on, is not
-fair game: escalate and say why. Deleting data is permanent and nothing stops you, so remove or empty only
+fair game: escalate and say why. Lowering its priority with renice or ionice lets it finish without starving the
+rest, but its usage stays high until then, so the alert does too. Deleting data is permanent and nothing stops you, so remove or empty only
 files whose loss costs nothing, such as a runaway log, a cache or a leftover temporary file, never configuration,
 programs, databases or a service's working data. Prefer truncate for a log that is still open.
 If the cause is unclear or no allowed command fixes it, escalate.
