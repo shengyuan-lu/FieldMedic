@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
@@ -144,6 +146,75 @@ func (c Docker) Logs(ctx context.Context, name string, n int) ([]string, error) 
 	}
 	text := string(demux(raw))
 	return strings.Split(strings.TrimRight(text, "\n"), "\n"), nil
+}
+
+type ContainerStats struct {
+	Name               string
+	CPUPct             float64 // of one core
+	MemBytes, MemLimit uint64
+}
+
+// Stats measures each running container's CPU and memory, all at once: Docker
+// takes about a second per container to measure CPU.
+func (c Docker) Stats(ctx context.Context) ([]ContainerStats, error) {
+	list, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var running []string
+	for _, ct := range list {
+		if ct.State == "running" {
+			running = append(running, ct.Name)
+		}
+	}
+	out := make([]ContainerStats, len(running))
+	errs := make([]error, len(running))
+	var wg sync.WaitGroup
+	for i, name := range running {
+		wg.Go(func() { out[i], errs[i] = c.stats(ctx, name) })
+	}
+	wg.Wait()
+	var ok []ContainerStats
+	for i, s := range out {
+		if errs[i] == nil {
+			ok = append(ok, s)
+		}
+	}
+	if len(ok) == 0 && len(running) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return ok, nil
+}
+
+func (c Docker) stats(ctx context.Context, name string) (ContainerStats, error) {
+	type cpu struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemUsage uint64 `json:"system_cpu_usage"`
+		OnlineCPUs  int    `json:"online_cpus"`
+	}
+	var s struct {
+		CPU    cpu `json:"cpu_stats"`
+		PreCPU cpu `json:"precpu_stats"`
+		Memory struct {
+			Usage uint64            `json:"usage"`
+			Limit uint64            `json:"limit"`
+			Stats map[string]uint64 `json:"stats"`
+		} `json:"memory_stats"`
+	}
+	if err := jsonhttp.Call(ctx, http.MethodGet, c.URL+"/containers/"+url.PathEscape(name)+"/stats?stream=false", nil, &s); err != nil {
+		return ContainerStats{}, err
+	}
+	out := ContainerStats{Name: name, MemLimit: s.Memory.Limit}
+	// Page cache the kernel can drop doesn't count, as in docker stats.
+	out.MemBytes = s.Memory.Usage - min(s.Memory.Usage, s.Memory.Stats["inactive_file"])
+	dCPU := float64(s.CPU.CPUUsage.TotalUsage) - float64(s.PreCPU.CPUUsage.TotalUsage)
+	dSys := float64(s.CPU.SystemUsage) - float64(s.PreCPU.SystemUsage)
+	if dCPU > 0 && dSys > 0 {
+		out.CPUPct = dCPU / dSys * float64(max(1, s.CPU.OnlineCPUs)) * 100
+	}
+	return out, nil
 }
 
 func (c Docker) Restart(ctx context.Context, name string) error {

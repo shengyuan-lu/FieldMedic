@@ -8,19 +8,40 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Snapshot is a recorded machine state, for eval scenarios and tests.
 type Snapshot struct {
-	Procs        []Process           `json:"processes"`
-	Disks        []Filesystem        `json:"filesystems"`
-	Mem          Memory              `json:"memory"`
-	LoadAvg      Load                `json:"load"`
-	OOMKillCount uint64              `json:"oom_kills"`
-	Files        []File              `json:"files,omitempty"` // every file a LargestFiles call may return
-	Logs         map[string][]string `json:"logs,omitempty"`  // path -> lines
-	Open         []OpenFile          `json:"open_files,omitempty"`
-	IO           []ProcessIO         `json:"process_io,omitempty"`
+	Procs        []Process            `json:"processes"`
+	Disks        []Filesystem         `json:"filesystems"`
+	Mem          Memory               `json:"memory"`
+	LoadAvg      Load                 `json:"load"`
+	OOMKillCount uint64               `json:"oom_kills"`
+	Files        []File               `json:"files,omitempty"` // every file a LargestFiles call may return
+	Logs         map[string][]string  `json:"logs,omitempty"`  // path -> lines
+	Open         []OpenFile           `json:"open_files,omitempty"`
+	IO           []ProcessIO          `json:"process_io,omitempty"`
+	Pressures    []Pressure           `json:"pressure,omitempty"`
+	Trends       map[int][]TrendPoint `json:"trends,omitempty"` // by PID
+	Kernel       []KernelLine         `json:"kernel_log,omitempty"`
+	Conns        []Conn               `json:"connections,omitempty"`
+	DiskIO       []DiskActivity       `json:"disk_activity,omitempty"`
+	Jobs         []Job                `json:"scheduled_jobs,omitempty"`
+}
+
+func (s *Snapshot) Pressure() ([]Pressure, error)                        { return s.Pressures, nil }
+func (s *Snapshot) KernelLog() ([]KernelLine, error)                     { return s.Kernel, nil }
+func (s *Snapshot) Connections(context.Context) ([]Conn, error)          { return s.Conns, nil }
+func (s *Snapshot) DiskActivity(context.Context) ([]DiskActivity, error) { return s.DiskIO, nil }
+func (s *Snapshot) ScheduledJobs() ([]Job, error)                        { return s.Jobs, nil }
+
+func (s *Snapshot) ProcessTrend(_ context.Context, pid, n int, _ time.Duration) ([]TrendPoint, error) {
+	t, ok := s.Trends[pid]
+	if !ok {
+		return nil, fmt.Errorf("no process %d", pid)
+	}
+	return t[:min(n, len(t))], nil
 }
 
 func (s *Snapshot) OpenFiles(context.Context) ([]OpenFile, error)  { return s.Open, nil }

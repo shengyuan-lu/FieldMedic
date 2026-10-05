@@ -32,6 +32,18 @@ type Machine interface {
 	OpenFiles(ctx context.Context) ([]OpenFile, error)
 	// ProcessIO samples each process's disk reads and writes.
 	ProcessIO(ctx context.Context) ([]ProcessIO, error)
+	// Pressure is how much tasks waited on CPU, memory and I/O.
+	Pressure() ([]Pressure, error)
+	// ProcessTrend samples one process n times, every apart.
+	ProcessTrend(ctx context.Context, pid, n int, every time.Duration) ([]TrendPoint, error)
+	// KernelLog returns the kernel's newest messages, oldest first.
+	KernelLog() ([]KernelLine, error)
+	// Connections lists the host's TCP sockets with the process that owns each.
+	Connections(ctx context.Context) ([]Conn, error)
+	// DiskActivity samples each disk's throughput, wait and busy time.
+	DiskActivity(ctx context.Context) ([]DiskActivity, error)
+	// ScheduledJobs lists cron jobs and enabled systemd timers.
+	ScheduledJobs() ([]Job, error)
 }
 
 type Process struct {
@@ -61,6 +73,48 @@ type ProcessIO struct {
 	Name                    string
 	ReadPerSec, WritePerSec float64 // bytes a second over the sample
 	ReadBytes, WriteBytes   uint64  // since the process started
+}
+
+// Pressure is Linux pressure stall information for one resource: the share of
+// time some, or all, runnable tasks waited on it, over 10, 60 and 300 seconds.
+type Pressure struct {
+	Resource   string
+	Some, Full [3]float64
+}
+
+type TrendPoint struct {
+	Seconds  float64 // since the first sample
+	CPUPct   float64 // over the interval before this sample
+	RSSBytes uint64
+}
+
+type KernelLine struct {
+	Time  time.Time
+	Level int // 0 emergency ... 7 debug
+	Text  string
+}
+
+type Conn struct {
+	Local, Remote string // address:port
+	State         string // LISTEN, ESTABLISHED, ...
+	PID           int    // 0 if unknown
+	Name          string
+}
+
+type DiskActivity struct {
+	Device                            string
+	UtilPct                           float64 // share of the sample the disk was busy
+	ReadsPerSec, WritesPerSec         float64
+	ReadBytesPerSec, WriteBytesPerSec float64
+	AwaitMs                           float64 // average time one request took
+}
+
+// Job is something the host runs on a schedule.
+type Job struct {
+	Source   string // file or timer it comes from
+	Schedule string
+	Command  string
+	LastRun  time.Time // zero if unknown
 }
 
 type Filesystem struct {

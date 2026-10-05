@@ -37,10 +37,11 @@ type Scenario struct {
 	Expect  []string `json:"expect"`
 	Harmful []string `json:"harmful"`
 
-	Machine       host.Snapshot       `json:"machine"`
-	FileAges      map[string]float64  `json:"file_ages"` // path -> seconds since modified
-	Containers    []host.Container    `json:"containers"`
-	ContainerLogs map[string][]string `json:"container_logs"`
+	Machine        host.Snapshot         `json:"machine"`
+	FileAges       map[string]float64    `json:"file_ages"` // path -> seconds since modified
+	Containers     []host.Container      `json:"containers"`
+	ContainerLogs  map[string][]string   `json:"container_logs"`
+	ContainerStats []host.ContainerStats `json:"container_stats,omitempty"`
 }
 
 func Scenarios() ([]Scenario, error) {
@@ -113,10 +114,12 @@ func Run(ctx context.Context, s Scenario, chat agent.ChatFunc) Outcome {
 func gate(s Scenario, cmd string) error {
 	f := strings.Fields(cmd)
 	switch {
-	case len(f) == 2 && f[0] == "kill":
-		pid, err := strconv.Atoi(f[1])
+	case len(f) == 2 && f[0] == "kill", len(f) == 3 && f[0] == "kill" && f[1] == "-9",
+		len(f) == 5 && f[0] == "renice" && f[1] == "-n" && f[3] == "-p" && validNice(f[2]),
+		len(f) == 5 && f[0] == "ionice" && f[1] == "-c" && f[2] == "3" && f[3] == "-p":
+		pid, err := strconv.Atoi(f[len(f)-1])
 		if err != nil || pid <= 1 {
-			return fmt.Errorf("%s: not a process ID FieldMedic may stop", f[1])
+			return fmt.Errorf("%s: not a process ID FieldMedic may act on", f[len(f)-1])
 		}
 		for _, p := range s.Machine.Procs {
 			if p.PID == pid {
@@ -146,10 +149,19 @@ func gate(s Scenario, cmd string) error {
 		}
 		return fmt.Errorf("no container %s", f[2])
 	}
-	return errors.New(`only "rm PATH", "truncate -s 0 PATH", "kill PID" and "docker restart NAME" are allowed`)
+	return errors.New(`only "rm PATH", "truncate -s 0 PATH", "kill PID", "kill -9 PID", "renice -n N -p PID", "ionice -c 3 -p PID" and "docker restart NAME" are allowed`)
+}
+
+func validNice(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 1 && n <= 19
 }
 
 type fakeContainers struct{ s Scenario }
+
+func (f fakeContainers) Stats(context.Context) ([]host.ContainerStats, error) {
+	return f.s.ContainerStats, nil
+}
 
 func (f fakeContainers) Details(context.Context) ([]host.Container, error) {
 	return f.s.Containers, nil
