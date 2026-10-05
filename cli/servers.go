@@ -46,6 +46,7 @@ func runAgent(ctx context.Context, args []string) error {
 		Version:      Version,
 		Every:        interval(),
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
+		HostRoot:     os.Getenv("FIELDMEDIC_HOST_ROOT"),
 		Checks:       checks.All(os.Getenv("FIELDMEDIC_HOST_ROOT")),
 		Events:       history,
 		Metrics:      events.NewMetrics(),

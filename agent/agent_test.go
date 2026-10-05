@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,6 +41,24 @@ func TestTickRecordsEachCheck(t *testing.T) {
 	}
 	if _, problems := a.Health(); len(problems) != 0 {
 		t.Fatalf("unhealthy after tick: %v", problems)
+	}
+}
+
+func TestUnhealthyWithoutHostFilesystem(t *testing.T) {
+	a := newTestAgent()
+	a.Tick(context.Background())
+	mounted := t.TempDir()
+	os.Mkdir(filepath.Join(mounted, "etc"), 0o755)
+	for root, want := range map[string]string{
+		mounted:                           "",
+		t.TempDir():                       "host filesystem: nothing mounted at ",
+		filepath.Join(mounted, "missing"): "host filesystem: open ",
+	} {
+		a.HostRoot = root
+		_, problems := a.Health()
+		if want == "" && len(problems) != 0 || want != "" && (len(problems) != 1 || !strings.HasPrefix(problems[0], want)) {
+			t.Errorf("%s: problems %v, want %q", root, problems, want)
+		}
 	}
 }
 
