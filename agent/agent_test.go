@@ -74,15 +74,6 @@ func TestRecordCapitalizesSummary(t *testing.T) {
 	}
 }
 
-func TestHealthReportsMissingSandbox(t *testing.T) {
-	a := newTestAgent()
-	a.Sandbox = t.TempDir() + "/missing"
-	a.Tick(context.Background())
-	if _, problems := a.Health(); len(problems) != 1 {
-		t.Fatalf("got %v", problems)
-	}
-}
-
 type panicCheck struct{}
 
 func (panicCheck) Name() string { return "boom" }

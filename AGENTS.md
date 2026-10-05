@@ -7,8 +7,8 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 - `cli/`: subcommands
 - `agent/`: the doctor. `agent.go` tick loop (checks run concurrently); `repair.go` incidents: one at a time, opened once a check stays over its limit for its window and closed after 15s back under, two attempts then escalate, operator retry; `harness.go` model loop with step and token limits and the system prompt; `tools.go` read-only investigation tools; `notify.go` operator webhook
 - `checks/`: one probe per file; register in `checks.All`; alert limits and windows in `checks/thresholds.go`
-- `host/`: the machine: /proc and disk parsers (fixture-tested), Docker API client (through the socket proxy), and the `Machine` interface the tools read: `Live` (host filesystem read-only at `/host`) or `Snapshot` (evals, tests)
-- `safety/`: `Policy`: `rm PATH`, `truncate -s 0 PATH` in the sandbox; `kill PID` and `docker restart NAME` unless protected; runs allowed commands. Kept apart from `agent/` as the independent check
+- `host/`: the machine: /proc and disk parsers (fixture-tested), Docker API client (through the socket proxy), and the `Machine` interface the tools read: `Live` (host filesystem at `/host`) or `Snapshot` (evals, tests)
+- `safety/`: `Policy`: `rm PATH` and `truncate -s 0 PATH` on any regular file; `kill PID` and `docker restart NAME` unless protected; runs allowed commands. Kept apart from `agent/` as the independent check
 - `llm/`: OpenAI-compatible chat with tool calling (Groq), retries with backoff
 - `events/`: activity feed and event kinds, SQLite history of decisions and incidents (`/var/log/fieldmedic/fieldmedic.db` on the droplet), Prometheus `/metrics`
 - `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders pages; light theme for projectors; `web/*.test.js` run under node), API client
@@ -31,6 +31,6 @@ Tests sit next to the code (`foo_test.go`). Test new code thoroughly, including 
 - The goal is a codebase that's easy to understand and maintain: plain, idiomatic Go over clever patterns; named constants instead of repeating string literals. It runs in production: weigh reliability, observability and safety, and still pick the simplest design that does the job.
 - Keep code and docs minimal: no speculative abstractions, no dead code, comments only where the why isn't obvious, no unrequested docs.
 - Everything the agent does becomes an event, so the dashboard shows it.
-- The agent may only modify files under `/var/lib/fieldmedic/sandbox`, stop processes that aren't protected (systemd, sshd, Docker), and restart containers that aren't FieldMedic's own; the model judges whether an action is worth it. Everything else it reads is read-only. Every proposed command must pass the safety check first.
+- The agent may delete or empty any regular file on the host, stop processes that aren't protected (systemd, sshd, Docker), and restart containers that aren't FieldMedic's own; the model judges whether an action is worth it and which files are safe to lose. Its investigation tools only read. Every proposed command must pass the safety check first.
 - The prompt and tools stay general: never tune them to the injector's faults. `make eval` is a manual check, not a deploy gate; run it from a laptop, never on the droplet, since it spends the same Groq quota as the live agent.
 - Droplet: `ssh lus20@157.230.175.5` (sudo + docker via `developers`). Never commit secrets; runtime config is in `/home/fieldmedic/fieldmedic/.env`.

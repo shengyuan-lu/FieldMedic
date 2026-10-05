@@ -31,9 +31,9 @@ test("investigation, repair and verification", () => {
   const s = fold(
     ev(Kind.DETECT, { incident: 1, check: "disk" }, "Disk 95%"),
     ev(Kind.TOOL, { incident: 1, tool: "filesystems", args: "{}", output: "/ 95%", latency_ms: 3, prefetched: true }),
-    ev(Kind.TOOL, { incident: 1, tool: "largest_files", args: '{"dir":"/sandbox"}', output: "big.log" }),
-    ev(Kind.PROPOSE, { incident: 1, command: "rm /sandbox/big.log", reason: "it is the log", steps: 3, input_tokens: 900, output_tokens: 60 }, "Log filled the disk"),
-    ev(Kind.EXECUTE, { incident: 1, command: "rm /sandbox/big.log" }),
+    ev(Kind.TOOL, { incident: 1, tool: "largest_files", args: '{"dir":"/var/log"}', output: "big.log" }),
+    ev(Kind.PROPOSE, { incident: 1, command: "rm /var/log/big.log", reason: "it is the log", steps: 3, input_tokens: 900, output_tokens: 60 }, "Log filled the disk"),
+    ev(Kind.EXECUTE, { incident: 1, command: "rm /var/log/big.log" }),
     ev(Kind.VERIFY, { incident: 1, seconds: 4.2 }, "Disk 40%, repaired in 4.2s"),
   );
   const inc = s.list[0];

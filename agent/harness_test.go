@@ -60,7 +60,7 @@ func setup(replies ...llm.Message) (*script, *[]recorded, Investigation) {
 		},
 		Gate: func(cmd string) error {
 			if strings.HasPrefix(cmd, "rm /etc") {
-				return errors.New("outside the sandbox")
+				return errors.New("not a regular file")
 			}
 			return nil
 		},
@@ -122,16 +122,16 @@ func TestInvestigatesThenProposes(t *testing.T) {
 func TestRejectedProposalGoesBackToModel(t *testing.T) {
 	s, evs, cfg := setup(
 		calls(call("1", proposeTool, `{"diagnosis":"disk full","command":"rm /etc/passwd","confidence":0.5,"risk":"high","reason":"big"}`)),
-		calls(call("2", escalateTool, `{"diagnosis":"disk full","confidence":0.4,"reason":"nothing in the sandbox"}`)),
+		calls(call("2", escalateTool, `{"diagnosis":"disk full","confidence":0.4,"reason":"nothing safe to delete"}`)),
 	)
 	d, err := Investigate(context.Background(), cfg, "disk")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !d.Escalate || d.Command != "" || d.Reason != "nothing in the sandbox" || d.Steps != 2 {
+	if !d.Escalate || d.Command != "" || d.Reason != "nothing safe to delete" || d.Steps != 2 {
 		t.Fatalf("got %+v", d)
 	}
-	if got := lastToolResult(s.seen[1]); !strings.Contains(got, "rejected by the safety check: outside the sandbox") {
+	if got := lastToolResult(s.seen[1]); !strings.Contains(got, "rejected by the safety check: not a regular file") {
 		t.Fatalf("model wasn't told: %q", got)
 	}
 	if len(*evs) != 1 || (*evs)[0].kind != events.Reject || (*evs)[0].data[events.KeyCommand] != "rm /etc/passwd" {

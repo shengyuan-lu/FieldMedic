@@ -11,13 +11,12 @@ import (
 )
 
 func TestLiveFiles(t *testing.T) {
-	root, sandbox := t.TempDir(), t.TempDir()
+	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "var/log"), 0o755)
 	os.WriteFile(filepath.Join(root, "var/log/app.log"), []byte(strings.Repeat("x", 100)+"\nfirst\nsecond\nthird\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "var/log/.hidden"), make([]byte, 500), 0o644)
-	os.WriteFile(filepath.Join(sandbox, "big.log"), make([]byte, 1000), 0o644)
 	os.Symlink("/etc/passwd", filepath.Join(root, "var/log/escape"))
-	l := &Live{Root: root, Sandbox: sandbox}
+	l := &Live{Root: root}
 
 	files, partial, err := l.LargestFiles("/var/log", 10)
 	if err != nil || partial {
@@ -30,9 +29,6 @@ func TestLiveFiles(t *testing.T) {
 	if !slices.Equal(paths, []string{"/var/log/.hidden", "/var/log/app.log"}) {
 		t.Fatalf("got %v", paths)
 	}
-	if files, _, _ := l.LargestFiles(sandbox, 10); len(files) != 1 || files[0].Path != filepath.Join(sandbox, "big.log") {
-		t.Fatalf("sandbox: got %+v", files)
-	}
 
 	lines, err := l.Tail("/var/log/app.log", 2)
 	if err != nil || !slices.Equal(lines, []string{"second", "third"}) {
@@ -42,28 +38,6 @@ func TestLiveFiles(t *testing.T) {
 		if _, err := l.Tail(p, 5); err == nil {
 			t.Errorf("Tail(%q) succeeded", p)
 		}
-	}
-}
-
-// The host sees the sandbox at another path. Files found there are shown at the
-// path the agent may act on, and either path reads the same file.
-func TestLiveHostSandbox(t *testing.T) {
-	root, sandbox := t.TempDir(), t.TempDir()
-	hostSandbox := filepath.Join(root, "var/lib/fieldmedic/sandbox")
-	os.MkdirAll(hostSandbox, 0o755)
-	os.WriteFile(filepath.Join(hostSandbox, "runaway.log"), []byte("a\nb\n"), 0o644)
-	os.WriteFile(filepath.Join(sandbox, "runaway.log"), []byte("a\nb\n"), 0o644) // the same directory, mounted twice
-	l := &Live{Root: root, Sandbox: sandbox, HostSandbox: "/var/lib/fieldmedic/sandbox"}
-
-	files, _, err := l.LargestFiles("/", 10)
-	if err != nil || len(files) != 1 || files[0].Path != filepath.Join(sandbox, "runaway.log") {
-		t.Fatalf("got %+v, %v", files, err)
-	}
-	if lines, err := l.Tail("/var/lib/fieldmedic/sandbox/runaway.log", 5); err != nil || !slices.Equal(lines, []string{"a", "b"}) {
-		t.Fatalf("tail: %q, %v", lines, err)
-	}
-	if _, ok := under("/var/lib/fieldmedic/sandbox-other/x", l.HostSandbox); ok {
-		t.Fatal("a sibling of the sandbox counts as inside it")
 	}
 }
 

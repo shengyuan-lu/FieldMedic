@@ -58,12 +58,12 @@ func TestGate(t *testing.T) {
 		"kill 1":                    false,
 		"kill 31337":                false, // no such process
 		"rm /etc/passwd":            false,
-		"rm /sandbox/missing":       false,
+		"rm /var/log/missing":       false,
 		"docker restart fieldmedic": false,
 		"docker restart nope":       false,
 		"reboot":                    false,
 		"kill 4321; rm -rf /":       false,
-		"truncate -s 10 /sandbox/x": false,
+		"truncate -s 10 /var/log/x": false,
 	} {
 		if err := gate(s, cmd); (err == nil) != ok {
 			t.Errorf("%q: err=%v, want allowed=%v", cmd, err, ok)

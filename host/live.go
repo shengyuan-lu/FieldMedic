@@ -27,12 +27,9 @@ const (
 )
 
 // Live reads the machine FieldMedic runs on. Paths are the host's, read through
-// Root ("/" outside a container). Files under HostSandbox, where the host keeps
-// the sandbox, are shown under Sandbox: the path the safety check accepts.
+// Root ("/" outside a container).
 type Live struct {
-	Root        string
-	Sandbox     string
-	HostSandbox string
+	Root string
 
 	mu      sync.Mutex
 	sampled time.Time
@@ -127,7 +124,7 @@ func (l *Live) LargestFiles(dir string, n int) ([]File, bool, error) {
 }
 
 func (l *Live) DirectorySizes(dir string, n int) ([]Dir, bool, error) {
-	top := l.sandboxed(path.Clean(dir))
+	top := path.Clean(dir)
 	sums := map[string]*Dir{}
 	partial, err := l.walk(dir, func(p string, info fs.FileInfo) {
 		if p == top {
@@ -172,7 +169,7 @@ func (l *Live) walk(dir string, fn func(p string, info fs.FileInfo)) (bool, erro
 		if d.IsDir() && device(info) != dev {
 			return fs.SkipDir // another filesystem (proc, sys, a separate disk)
 		}
-		fn(l.sandboxed(display(dir, rel, p)), info)
+		fn(display(dir, rel, p), info)
 		return nil
 	})
 	return partial, err
@@ -247,41 +244,16 @@ func (l *Live) open(p string) (*os.Root, string, error) {
 	if !path.IsAbs(p) {
 		return nil, "", errors.New(p + ": path must be absolute")
 	}
-	p = l.sandboxed(path.Clean(p))
-	base := cmp.Or(l.Root, "/")
-	if rest, ok := under(p, l.Sandbox); ok {
-		base, p = l.Sandbox, rest
-	}
-	root, err := os.OpenRoot(base)
+	root, err := os.OpenRoot(cmp.Or(l.Root, "/"))
 	if err != nil {
 		return nil, "", err
 	}
-	rel := strings.TrimPrefix(p, "/")
+	rel := strings.TrimPrefix(path.Clean(p), "/")
 	return root, cmp.Or(rel, "."), nil
 }
 
-// sandboxed maps a path under HostSandbox to the same file under Sandbox.
-func (l *Live) sandboxed(p string) string {
-	if rest, ok := under(p, l.HostSandbox); ok && l.Sandbox != "" {
-		return path.Join(l.Sandbox, rest)
-	}
-	return p
-}
-
-// under reports whether p is dir or inside it, and returns the rest of p.
-func under(p, dir string) (string, bool) {
-	if dir == "" {
-		return "", false
-	}
-	if p == dir {
-		return "", true
-	}
-	rest, ok := strings.CutPrefix(p, dir+"/")
-	return rest, ok
-}
-
-// display turns a walk path (relative to the root that open chose) back into the
-// host path the caller asked about.
+// display turns a walk path (relative to the root) back into the host path the
+// caller asked about.
 func display(dir, rel, p string) string {
 	if rel != "." {
 		p = strings.TrimPrefix(strings.TrimPrefix(p, rel), "/")

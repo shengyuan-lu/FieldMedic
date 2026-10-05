@@ -29,15 +29,16 @@ type fixture struct {
 	now       time.Time
 }
 
-// newFixture returns a Doctor over a sandbox holding big.log. Each investigation
-// returns the next decision; "SB" in a command stands for the sandbox.
+// newFixture returns a Doctor over a host root holding /var/log/big.log. Each
+// investigation returns the next decision.
 func newFixture(t *testing.T, decisions ...Decision) *fixture {
 	f := &fixture{now: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)}
 	start := f.now
-	sb := t.TempDir()
-	os.WriteFile(filepath.Join(sb, "big.log"), make([]byte, 4096), 0o644)
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "var/log"), 0o755)
+	os.WriteFile(filepath.Join(root, "var/log/big.log"), make([]byte, 4096), 0o644)
 	f.d = &Doctor{
-		Policy: safety.Policy{Sandbox: sb},
+		Policy: safety.Policy{Root: root},
 		Model:  "m",
 		Now: func() time.Time {
 			f.mu.Lock()
@@ -54,7 +55,6 @@ func newFixture(t *testing.T, decisions ...Decision) *fixture {
 			}
 			dec := decisions[0]
 			decisions = decisions[1:]
-			dec.Command = strings.ReplaceAll(dec.Command, "SB", sb)
 			dec.Usage = llm.Usage{Input: 100, Output: 20}
 			return dec, nil
 		},
@@ -108,10 +108,10 @@ func repairWith(cmd string) Decision {
 }
 
 func TestRepairsAndVerifies(t *testing.T) {
-	f := newFixture(t, repairWith("rm SB/big.log"))
+	f := newFixture(t, repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
-	if _, err := os.Stat(filepath.Join(f.d.Policy.Sandbox, "big.log")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(f.d.Policy.Root, "var/log/big.log")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("big.log still there")
 	}
 	f.at(12, "disk", 40)
@@ -152,7 +152,7 @@ func TestModelEscalates(t *testing.T) {
 }
 
 func TestEscalatesWhenRepairDoesNotHelp(t *testing.T) {
-	f := newFixture(t, repairWith("truncate -s 0 SB/big.log"), repairWith("rm SB/big.log"))
+	f := newFixture(t, repairWith("truncate -s 0 /var/log/big.log"), repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95) // attempt 1
 	f.at(24, "disk", 95) // still giving it time to work
@@ -170,7 +170,7 @@ func TestEscalatesWhenRepairDoesNotHelp(t *testing.T) {
 }
 
 func TestFailedCommandIsRetried(t *testing.T) {
-	f := newFixture(t, repairWith("kill 99999999"), repairWith("rm SB/big.log"))
+	f := newFixture(t, repairWith("kill 99999999"), repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	f.at(11, "disk", 95) // nothing ran, so nothing to wait for
@@ -198,7 +198,7 @@ func TestRecoveryCancelsInvestigation(t *testing.T) {
 		<-ctx.Done()
 		close(canceled)
 		record(events.Tool, "late", map[string]any{}) // after close: dropped
-		return repairWith("rm " + filepath.Join(f.d.Policy.Sandbox, "big.log")), nil
+		return repairWith("rm /var/log/big.log"), nil
 	}
 	f.feed(0, "disk", 95)
 	f.feed(10, "disk", 95)
@@ -209,13 +209,13 @@ func TestRecoveryCancelsInvestigation(t *testing.T) {
 	<-canceled
 	f.d.Wait()
 	f.want(t, events.Detect, events.Resolve)
-	if _, err := os.Stat(filepath.Join(f.d.Policy.Sandbox, "big.log")); err != nil {
+	if _, err := os.Stat(filepath.Join(f.d.Policy.Root, "var/log/big.log")); err != nil {
 		t.Fatal("ran a command for an incident that had already cleared")
 	}
 }
 
 func TestNewIncidentAfterEscalation(t *testing.T) {
-	f := newFixture(t, Decision{Escalate: true}, repairWith("rm SB/big.log"))
+	f := newFixture(t, Decision{Escalate: true}, repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	f.at(11, "disk", 40)
@@ -230,7 +230,7 @@ func TestNewIncidentAfterEscalation(t *testing.T) {
 }
 
 func TestOpensOnlyAfterTheLimitHolds(t *testing.T) {
-	f := newFixture(t, repairWith("rm SB/big.log"))
+	f := newFixture(t, repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(9, "disk", 95)
 	f.want(t) // a spike
@@ -241,7 +241,7 @@ func TestOpensOnlyAfterTheLimitHolds(t *testing.T) {
 }
 
 func TestBriefDipKeepsTheWindow(t *testing.T) {
-	f := newFixture(t, repairWith("rm SB/big.log"))
+	f := newFixture(t, repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(4, "disk", 40) // under for less than clearFor
 	f.at(10, "disk", 95)
@@ -251,7 +251,7 @@ func TestBriefDipKeepsTheWindow(t *testing.T) {
 }
 
 func TestLongDipRestartsTheWindow(t *testing.T) {
-	f := newFixture(t, repairWith("rm SB/big.log"))
+	f := newFixture(t, repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(1, "disk", 40)
 	f.at(16, "disk", 40) // under for clearFor: back to normal
@@ -267,7 +267,7 @@ func TestLongDipRestartsTheWindow(t *testing.T) {
 // A reading taken just before a repair ran still shows the problem; it must not
 // count as the repair failing (incident 41 on the droplet).
 func TestStaleReadingAfterRepair(t *testing.T) {
-	f := newFixture(t, repairWith("truncate -s 0 SB/big.log"))
+	f := newFixture(t, repairWith("truncate -s 0 /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	f.at(11, "disk", 95)
@@ -277,7 +277,7 @@ func TestStaleReadingAfterRepair(t *testing.T) {
 }
 
 func TestOneGoodReadingDoesNotClose(t *testing.T) {
-	f := newFixture(t, repairWith("truncate -s 0 SB/big.log"))
+	f := newFixture(t, repairWith("truncate -s 0 /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	f.at(12, "disk", 40)
@@ -294,14 +294,14 @@ func TestNoCommandOnceBackUnder(t *testing.T) {
 	release := make(chan struct{})
 	f.d.Investigate = func(context.Context, string, string, RecordFunc) (Decision, error) {
 		<-release
-		return repairWith("rm " + filepath.Join(f.d.Policy.Sandbox, "big.log")), nil
+		return repairWith("rm /var/log/big.log"), nil
 	}
 	f.feed(0, "disk", 95)
 	f.feed(10, "disk", 95)
 	f.feed(12, "disk", 40) // recovered while the model decides
 	close(release)
 	f.d.Wait()
-	if _, err := os.Stat(filepath.Join(f.d.Policy.Sandbox, "big.log")); err != nil {
+	if _, err := os.Stat(filepath.Join(f.d.Policy.Root, "var/log/big.log")); err != nil {
 		t.Fatal("ran a command after the check recovered")
 	}
 	f.want(t, events.Detect, events.Propose, events.Error)
@@ -310,7 +310,7 @@ func TestNoCommandOnceBackUnder(t *testing.T) {
 }
 
 func TestOneIncidentAtATime(t *testing.T) {
-	f := newFixture(t, repairWith("rm SB/big.log"))
+	f := newFixture(t, repairWith("rm /var/log/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	n := len(f.kinds)
@@ -329,7 +329,7 @@ func TestLastIncident(t *testing.T) {
 }
 
 func TestOperatorRetry(t *testing.T) {
-	f := newFixture(t, Decision{Escalate: true}, repairWith("rm SB/big.log"))
+	f := newFixture(t, Decision{Escalate: true}, repairWith("rm /var/log/big.log"))
 	if err := f.d.Retry(1); !errors.Is(err, ErrNotEscalated) {
 		t.Fatalf("retry with no incident: %v", err)
 	}

@@ -44,7 +44,6 @@ func runAgent(ctx context.Context, args []string) error {
 		Version:      Version,
 		Every:        interval(),
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
-		Sandbox:      os.Getenv("FIELDMEDIC_SANDBOX"),
 		Checks:       checks.All(),
 		Events:       history,
 		Metrics:      events.NewMetrics(),
@@ -55,8 +54,11 @@ func runAgent(ctx context.Context, args []string) error {
 		docker = &host.Docker{URL: url}
 		a.Checks = append(a.Checks, checks.Containers{List: docker.List})
 	}
-	if key := os.Getenv("GROQ_API_KEY"); key != "" && a.Sandbox != "" {
-		a.Doctor = newDoctor(a, key, history, docker)
+	// Repairs only where the host's filesystem is mounted for them, never on a
+	// developer's laptop.
+	key, root := os.Getenv("GROQ_API_KEY"), os.Getenv("FIELDMEDIC_HOST_ROOT")
+	if key != "" && root != "" {
+		a.Doctor = newDoctor(a, key, root, history, docker)
 	}
 	if *once {
 		a.Tick(ctx)
@@ -85,12 +87,11 @@ const (
 	maxTokens = 60_000
 )
 
-func newDoctor(a *agent.Agent, key string, history *events.Log, docker *host.Docker) *agent.Doctor {
+func newDoctor(a *agent.Agent, key, root string, history *events.Log, docker *host.Docker) *agent.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
 	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: env("FIELDMEDIC_REASONING_EFFORT", defaultEffort)}
-	machine := &host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox, HostSandbox: os.Getenv("FIELDMEDIC_HOST_SANDBOX")}
-	tools := agent.Tools(machine, os.Getpid())
-	policy := safety.Policy{Sandbox: a.Sandbox}
+	tools := agent.Tools(&host.Live{Root: root}, os.Getpid())
+	policy := safety.Policy{Root: root}
 	if docker != nil {
 		tools = append(tools, agent.ContainerTools(docker)...)
 		policy.Containers = docker
@@ -153,7 +154,7 @@ func openStore(log *slog.Logger) (*events.Store, error) {
 
 func runInjector(ctx context.Context, _ []string) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	in := faults.NewInjector(faults.Defaults(env("FIELDMEDIC_SANDBOX", "/sandbox"))...)
+	in := faults.NewInjector(faults.Defaults(env("FIELDMEDIC_FAULT_DIR", "/faults"))...)
 	if err := in.StopAll(); err != nil {
 		log.Warn("cleanup failed", "err", err)
 	}

@@ -19,7 +19,7 @@ type DiskFill struct {
 func (*DiskFill) Name() string { return "disk" }
 
 func (d *DiskFill) Description() string {
-	return fmt.Sprintf("Fill the disk to %.0f%% with a runaway log in the sandbox", d.TargetPct)
+	return fmt.Sprintf("Fill the disk to %.0f%% with a runaway log", d.TargetPct)
 }
 
 func (d *DiskFill) path() string { return filepath.Join(d.Dir, "runaway.log") }
