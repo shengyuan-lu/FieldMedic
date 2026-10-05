@@ -424,87 +424,117 @@ async function renderIncidentPage() {
   keepOpen(root, () => root.replaceChildren(back, incidentView(inc, false)));
 }
 
-// incidentView tells the whole story of an incident: what fired, how the agent
-// investigated, what it decided and why, and how it ended. On the overview it
-// is a card with a link to the incident page.
+// incidentView tells an incident as a short story: the problem, what the agent
+// concluded, what it did and how that ended. How it got there is one click away.
+// On the overview it is a card whose title opens the incident page.
 function incidentView(inc, onOverview) {
   const view = el("div", onOverview ? "card" : "");
   const head = el("div", "incident-head");
-  head.append(el("h2", "", `${onOverview ? "Latest Incident: " : ""}Incident ${inc.id} · ${label(inc.check)}`), statusChip(inc.status));
-  view.append(head, el("p", "muted small", `Opened ${fmtDate(inc.start)} · last update ${fmtTime(inc.end)}`));
-  view.append(stepBar(inc));
-  const alert = el("div", "alert-box");
-  alert.append(el("span", "label", "What triggered it"), el("p", "", inc.alert));
-  view.append(alert);
+  const title = `Incident ${inc.id} · ${label(inc.check)}`;
+  head.append(onOverview ? link("#incident-" + inc.id, title, "title") : el("h2", "", title), statusChip(inc.status));
+  view.append(head, el("p", "muted small", subtitle(inc)));
+  if (inc.status === Status.OPEN) view.append(stepBar(inc));
 
-  inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
-  if (inc.pending.steps.length || inc.pending.rejected.length) view.append(attemptView(inc.pending, inc.attempts.length + 1, inc, true));
-  if (!inc.attempts.length && !inc.pending.steps.length && inc.status === Status.OPEN) {
-    view.append(el("p", "muted small", "The agent is starting its investigation…"));
-  }
-  if (inc.escalation) view.append(escalationView(inc));
-  if (inc.resolved) view.append(closedNote(inc));
-  if (onOverview) {
-    const foot = el("div", "card-foot");
-    foot.append(link("#incident-" + inc.id, "Open incident page"));
-    view.append(foot);
-  }
+  const facts = el("dl", "facts");
+  const fact = (name, ...value) => {
+    const dd = el("dd");
+    dd.append(...value);
+    facts.append(el("dt", "", name), dd);
+  };
+  fact("Problem", inc.alert);
+  const diagnosis = inc.escalation?.diagnosis || lastDecision(inc)?.summary;
+  if (diagnosis) fact("Diagnosis", capitalize(diagnosis));
+  const many = inc.attempts.length > 1;
+  inc.attempts.forEach((a, i) => {
+    if (a.error) fact(many ? `Attempt ${i + 1}` : "Investigation", el("span", "bad", "Failed: "), splitError(a.error.replace(/^Investigation failed: /, "")).text);
+    else if (a.decision?.command) fact(many ? `Attempt ${i + 1}` : "Fix", el("code", "inline", a.decision.command), attemptResult(a));
+  });
+  // A past escalation is one more fact; a current one needs someone, so it stands out.
+  if (inc.escalation && !active(inc) && !inc.attempts.at(-1)?.error) fact("Escalated", splitError(inc.escalation.reason.replace(/^The model requested operator review: /, "")).text);
+  const result = resultLine(inc);
+  if (result) fact("Result", result);
+  view.append(facts);
+
+  if (inc.escalation && active(inc)) view.append(escalationView(inc));
+  if (inc.attempts.length || inc.pending.steps.length) view.append(howView(inc));
   return view;
 }
 
-function closedNote(inc) {
-  const p = el("p", "verdict small muted");
-  p.textContent = inc.status === Status.RESOLVED || inc.escalation
-    ? "Closed: " + inc.resolved + "."
-    : inc.resolved;
-  return p;
+// lastDecision is what the model last decided; a failed investigation decided nothing.
+const lastDecision = (inc) => inc.attempts.findLast((a) => a.decision && !a.error)?.decision;
+
+function subtitle(inc) {
+  const opened = fmtDate(inc.start);
+  if (inc.status === Status.REPAIRED && inc.seconds != null) return `${opened} · fixed in ${inc.seconds.toFixed(1)}s`;
+  if (inc.status === Status.OPEN) return `${opened} · in progress`;
+  return `${opened} · last update ${fmtTime(inc.end)}`;
 }
 
-function attemptView(a, n, inc, live = false) {
-  const box = el("div", "attempt-card");
-  const head = el("div", "row");
-  head.append(el("h3", "", `Attempt ${n}`), live ? el("span", "chip open", "Investigating") : outcomeChip(a));
-  box.append(head);
+// attemptResult says how one command went, when that isn't the incident's result.
+function attemptResult(a) {
+  if (a.runError) return el("span", "bad", " ✕ " + a.runError);
+  if (a.outcome === Outcome.PERSISTED) return el("span", "bad", " ✕ didn't help");
+  if (a.ran && !a.outcome) return el("span", "muted", " · checking the result…");
+  return "";
+}
 
-  if (a.steps.length || a.rejected.length) {
-    box.append(el("span", "label", "How the agent investigated"));
-    const tl = el("ol", "timeline");
-    a.steps.forEach((s, i) => tl.append(stepView(s, i + 1, `${inc.id}.${n}.${i}`)));
-    a.rejected.forEach((r) => tl.append(rejectView(r)));
-    box.append(tl);
-  } else if (!live && !a.error) {
-    box.append(el("p", "muted small", "No tool calls recorded. This incident is from before the agent had investigation tools."));
+function resultLine(inc) {
+  const fixed = inc.attempts.find((a) => a.outcome === Outcome.FIXED);
+  if (fixed) return el("span", "good", "✓ " + capitalize(fixed.verify.replace(/^Fixed in [\d.]+s: now /, "")));
+  if (inc.status === Status.RESOLVED || inc.resolved) return capitalize(inc.resolved.replace(/^Back under the limit without a fix: now /, "cleared on its own: "));
+  if (inc.status === Status.OPEN && !inc.attempts.some((a) => a.ran)) return el("span", "muted", "Investigating…");
+  return null;
+}
+
+// howView is the investigation behind the decisions, folded away by default.
+function howView(inc) {
+  const how = el("details", "how");
+  how.dataset.key = `how-${inc.id}`;
+  const decision = lastDecision(inc);
+  const steps = inc.attempts.reduce((n, a) => n + a.steps.length, inc.pending.steps.length);
+  how.append(el("summary", "", [
+    "How the agent decided",
+    `${steps} step${steps === 1 ? "" : "s"}`,
+    decision?.confidence !== undefined && `${Math.round(decision.confidence * 100)}% confident`,
+    decision?.risk && `${decision.risk} risk`,
+    `${stats({ list: [inc] }).tokens.toLocaleString()} tokens`,
+  ].filter(Boolean).join(" · ")));
+  const attempts = inc.pending.steps.length || inc.pending.rejected.length ? [...inc.attempts, inc.pending] : inc.attempts;
+  attempts.forEach((a, i) => {
+    if (attempts.length > 1) how.append(el("h3", "", `Attempt ${i + 1}`));
+    const trail = el("ol", "trail");
+    a.steps.forEach((s, j) => trail.append(stepView(s, `${inc.id}.${i}.${j}`)));
+    a.rejected.forEach((r) => trail.append(rejectView(r)));
+    how.append(trail);
+    const d = a.decision;
+    if (d?.reason) how.append(el("p", "small", (d.command ? "Why this fix: " : "Why it didn't act: ") + d.reason));
+    if (d?.thinking) how.append(el("p", "thought", d.thinking));
+    const json = a.error && splitError(a.error).json;
+    if (json) {
+      const raw = el("details");
+      raw.append(el("summary", "", "Raw error"), codeBlock(json));
+      how.append(raw);
+    }
+  });
+  return how;
+}
+
+// argsText turns {"dir":"/","limit":10} into dir=/ limit=10.
+function argsText(args) {
+  try {
+    return Object.entries(JSON.parse(args)).map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`).join(" ");
+  } catch {
+    return args;
   }
-
-  if (a.error) box.append(failureView(a));
-  else if (a.decision) box.append(decisionView(a));
-  if (a.ran) box.append(el("p", "good small", "✓ Ran " + (a.decision?.command || "")));
-  if (a.runError) box.append(el("p", "bad small", "✕ " + a.runError));
-  if (a.outcome === Outcome.FIXED) box.append(verdict(true, a.verify));
-  if (a.outcome === Outcome.PERSISTED) {
-    box.append(verdict(false, "That didn't fix it: the check was still over its limit at the next reading" +
-      (n < inc.attempts.length ? ", so the agent investigated again." : ".")));
-  }
-  return box;
 }
 
-function outcomeChip(a) {
-  if (a.error) return el("span", "chip escalated", "Failed");
-  if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Fixed");
-  if (a.outcome === Outcome.PERSISTED) return el("span", "chip escalated", "Didn't fix it");
-  if (a.decision && !a.decision.command) return el("span", "chip", "Asked for a person");
-  if (a.ran) return el("span", "chip open", "Checking the result");
-  return el("span", "chip", "Decided");
-}
-
-function stepView(s, n, key) {
-  const li = el("li", s.error ? "step error" : "step");
-  const head = el("div", "step-head");
-  head.append(el("b", "", `${n}. ${s.tool}`), el("span", "muted small", (s.ms !== undefined ? `${s.ms} ms · ` : "") + fmtTime(s.time)));
-  li.append(head);
-  if (s.args && s.args !== "{}") li.append(codeBlock(s.args, "args"));
-  if (s.prefetched) li.append(el("p", "auto", "Collected automatically before the model's first turn, so the model starts with it."));
-  if (s.thinking) li.append(thought(s.thinking));
+function stepView(s, key) {
+  const li = el("li", s.error ? "bad" : "");
+  const line = el("div", "step-line");
+  line.append(el("b", "", s.tool), el("span", "muted", s.args && s.args !== "{}" ? argsText(s.args) : ""),
+    el("span", "muted small when", (s.prefetched ? "automatic · " : "") + fmtTime(s.time)));
+  li.append(line);
+  if (s.thinking) li.append(el("p", "thought", s.thinking));
   const out = el("details");
   out.dataset.key = key;
   out.open = !!s.error;
@@ -514,108 +544,49 @@ function stepView(s, n, key) {
 }
 
 function rejectView(r) {
-  const li = el("li", "step rejected");
-  li.append(el("b", "bad", "Blocked by the safety check"));
-  li.append(codeBlock(r.command || "", "args"));
-  li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why and kept going."));
-  if (r.thinking) li.append(thought(r.thinking));
+  const li = el("li", "bad");
+  li.append("Blocked by the safety check: ", el("code", "inline", r.command || ""), " · " + r.reason);
+  if (r.thinking) li.append(el("p", "thought", r.thinking));
   return li;
 }
 
-function thought(text) {
-  const q = el("blockquote", "thinking");
-  q.append(el("span", "label", "Reasoning"), el("p", "", text));
-  return q;
-}
-
-// failureView is a failed investigation: the model never decided.
-function failureView(a) {
-  const box = el("div", "failure");
-  const { text, json } = splitError(a.error.replace(/^Investigation failed: /, ""));
-  box.append(el("b", "bad small", "The investigation failed before the agent decided"), el("p", "small", text));
-  if (json) {
-    const d = el("details");
-    d.append(el("summary", "", "Raw error"), codeBlock(json));
-    box.append(d);
-  }
-  return box;
-}
-
-function decisionView(a) {
-  const d = a.decision;
-  const box = el("div", "decision");
-  box.append(el("span", "label", d.command ? "Decision: run a fix" : "Decision: ask a person"));
-  box.append(el("p", "diagnosis", capitalize(d.summary)));
-  if (d.command) box.append(el("code", "", d.command));
-  if (d.cause) box.append(el("p", "small", "Cause: " + d.cause));
-  if (d.reason) box.append(el("p", "small", (d.command ? "Why this fixes it: " : "Why it didn't act: ") + d.reason));
-  if (d.thinking) box.append(thought(d.thinking));
-  const chips = el("div", "chips");
-  for (const t of [
-    d.confidence !== undefined && `${Math.round(d.confidence * 100)}% confident`,
-    d.risk && `${capitalize(d.risk)} risk`,
-    d.model,
-    d.steps && `${d.steps} model call${d.steps === 1 ? "" : "s"}`,
-    `${(d.tokens || 0).toLocaleString()} tokens`,
-    d.latency_ms !== undefined && `${(d.latency_ms / 1000).toFixed(1)}s`,
-  ].filter(Boolean)) chips.append(el("span", "chip", t));
-  box.append(chips);
-  return box;
-}
-
-const verdict = (ok, text) => el("p", "verdict small " + (ok ? "good" : "bad"), (ok ? "✓ " : "✕ ") + text);
-
+// escalationView asks for a person while an escalated incident is still open.
 function escalationView(inc) {
   const e = inc.escalation;
   const box = el("div", "escalation");
-  box.append(active(inc)
-    ? el("h3", "", "Needs a person")
-    : el("h3", "", "Escalated to a person"),
-  el("p", "small", active(inc)
-    ? "FieldMedic stopped here. It won't act on this incident again unless someone presses Try again."
-    : "FieldMedic stopped here; the problem later cleared."));
-  const failed = inc.attempts.at(-1)?.error;
-  const { text, json } = splitError(e.reason);
-  box.append(el("p", "small", failed ? `Why: the investigation failed (see Attempt ${inc.attempts.length}).` : "Why: " + text));
-  if (json && !failed) {
-    const d = el("details");
-    d.append(el("summary", "", "Raw error"), codeBlock(json));
-    box.append(d);
-  }
-  if (e.diagnosis) box.append(el("p", "small", "Diagnosis: " + e.diagnosis));
+  box.append(el("h3", "", "Needs a person"));
+  if (!inc.attempts.at(-1)?.error) box.append(el("p", "small", splitError(e.reason.replace(/^The model requested operator review: /, "")).text));
   if (e.nextSteps.length) {
-    box.append(el("span", "label", "Suggested next steps (FieldMedic won't run these)"));
     const ol = el("ol", "small");
     e.nextSteps.forEach((s) => ol.append(el("li", "", s)));
-    box.append(ol);
+    box.append(el("span", "label", "Suggested next steps"), ol);
   }
-  box.append(el("p", "muted small", inc.notified ? `Operator paged at ${fmtTime(inc.notified.time)}.` : "No one was paged. Set FIELDMEDIC_ALERT_WEBHOOK to page someone."));
-  inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
+  const notes = [inc.notified ? `Operator paged at ${fmtTime(inc.notified.time)}.` : "No one was paged.",
+    ...inc.operator.map((o) => `${fmtTime(o.time)}: ${o.summary}.`)];
+  box.append(el("p", "muted small", notes.join(" ")));
 
-  if (active(inc)) {
-    const actions = el("div", "row actions");
-    const msg = el("span", "muted small");
-    const button = (text, action, primary) => {
-      const b = el("button", primary ? "primary" : "", text);
-      b.onclick = async () => {
-        b.disabled = true;
-        try {
-          await post(`api/incidents/${inc.id}/${action}`);
-          msg.textContent = action === "retry" ? "The agent will investigate again at the next reading." : "Acknowledged.";
-          poll();
-        } catch (err) {
-          msg.textContent = String(err.message || err);
-          msg.className = "bad small";
-        } finally {
-          b.disabled = false;
-        }
-      };
-      return b;
+  const actions = el("div", "row actions");
+  const msg = el("span", "muted small");
+  const button = (text, action, primary) => {
+    const b = el("button", primary ? "primary" : "", text);
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await post(`api/incidents/${inc.id}/${action}`);
+        msg.textContent = action === "retry" ? "The agent will investigate again at the next reading." : "Acknowledged.";
+        poll();
+      } catch (err) {
+        msg.textContent = String(err.message || err);
+        msg.className = "bad small";
+      } finally {
+        b.disabled = false;
+      }
     };
-    if (!inc.operator.some((o) => o.action === "ack")) actions.append(button("Acknowledge", "ack", false));
-    actions.append(button("Try again", "retry", true), msg);
-    box.append(actions);
-  }
+    return b;
+  };
+  if (!inc.operator.some((o) => o.action === "ack")) actions.append(button("Acknowledge", "ack", false));
+  actions.append(button("Try again", "retry", true), msg);
+  box.append(actions);
   return box;
 }
 

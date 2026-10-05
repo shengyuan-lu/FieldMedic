@@ -94,8 +94,6 @@ button:disabled { opacity: .5; cursor: default; }
 .chip.open { background: var(--busy-bg); color: var(--busy); border-color: transparent; }
 .chip.repaired { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
 .chip.escalated { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.chips .chip { font-weight: 500; }
 .steps { display: flex; margin: 16px 0 12px; padding: 0; list-style: none; counter-reset: step; }
 .steps li { flex: 1; position: relative; padding-top: 26px; text-align: center; font-size: 12px; color: var(--muted); counter-increment: step; }
 .steps li::before { content: counter(step); position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: var(--line); color: var(--muted); font-weight: 700; font-size: 11px; z-index: 1; }
@@ -107,25 +105,21 @@ button:disabled { opacity: .5; cursor: default; }
 .steps li.now::before { background: var(--busy); color: #fff; }
 .steps li.fail::before { content: "✕"; background: var(--bad); color: #fff; }
 .steps li.skip { opacity: .4; }
-.alert-box { padding: 10px 12px; border-radius: 8px; background: var(--bad-bg); }
-.attempt-card { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
-.attempt-card > .row { margin-bottom: 8px; }
-.timeline { list-style: none; margin: 8px 0 0; padding: 0 0 0 16px; border-left: 2px solid var(--line); }
-.timeline .step { position: relative; margin: 0 0 8px; padding: 8px 12px; background: var(--card); border-radius: 8px; }
-.timeline .step::before { content: ""; position: absolute; left: -23px; top: 13px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
-.timeline .step.error::before, .timeline .step.rejected::before { background: var(--bad); }
-.timeline .step.rejected { background: var(--bad-bg); }
-.step-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-.step-head .muted { white-space: nowrap; }
 details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 4px; }
-blockquote.thinking { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-bg); border-radius: 0 6px 6px 0; }
-blockquote.thinking .label { font-size: 11px; color: var(--accent); }
-blockquote.thinking p { margin: 2px 0 0; font-size: 14px; white-space: pre-wrap; }
-.decision { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); }
-.decision .diagnosis { font-size: 16px; font-weight: 600; }
-.verdict { margin-top: 8px; padding: 8px 12px; border-radius: 8px; }
-.verdict.good { background: var(--ok-bg); }
-.verdict.bad { background: var(--bad-bg); }
+/* The story: a two-column list of what happened, then the details folded away. */
+a.title { color: var(--fg); font-size: 17px; font-weight: 700; text-decoration: none; }
+a.title:hover { text-decoration: underline; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 16px 0 0; }
+.facts dt { color: var(--muted); font-size: 13px; font-weight: 600; padding-top: 1px; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.how { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.how > summary { font-size: 13px; }
+.how h3 { margin: 12px 0 0; font-size: 13px; }
+.trail { margin: 8px 0; padding-left: 20px; font-size: 14px; }
+.trail li { margin-bottom: 8px; }
+.step-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.step-line .when { margin-left: auto; }
+.thought { margin: 2px 0 0; font-size: 13px; color: var(--muted); font-style: italic; white-space: pre-wrap; }
 .escalation { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--bad); border-radius: 8px; background: var(--bad-bg); }
 .escalation ol { margin: 4px 0 8px; padding-left: 20px; }
 .actions { justify-content: flex-start; margin-top: 8px; }
@@ -156,7 +150,6 @@ tr.click:hover td { background: var(--card); }
 @media (max-width: 600px) {
   body { padding: 16px 16px 40px; }
   .steps li { font-size: 10px; }
-  .step-head { flex-direction: column; gap: 2px; }
 }
 
 /* Navigation links look like buttons so they read as actions. */
@@ -164,7 +157,3 @@ a.btn { display: inline-block; padding: 5px 12px; border: 1px solid var(--line);
 a.btn:hover { background: var(--card); }
 a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .back { margin-bottom: 12px; }
-.card-foot { margin-top: 16px; }
-.failure { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bad-bg); }
-pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line); margin-top: 6px; }
-.auto { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
