@@ -31,6 +31,13 @@ const (
 	RiskHigh   Risk = "high"
 )
 
+// Investigation limits for the live agent and the eval alike: enough steps to look
+// at processes, files and logs, and a token cap so a confused model can't run up a bill.
+const (
+	MaxSteps  = 12
+	MaxTokens = 60_000
+)
+
 type ChatFunc func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error)
 
 type RecordFunc func(kind events.Kind, summary string, data map[string]any)

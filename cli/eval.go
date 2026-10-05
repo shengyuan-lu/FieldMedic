@@ -12,7 +12,6 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/eval"
-	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
 // runEval scores the model on every scenario, several runs each since replies vary.
@@ -34,10 +33,7 @@ func runEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: *effort}
-	chat := func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
-		return groq.Chat(ctx, *model, msgs, tools)
-	}
+	chat := groqChat(key, *model, *effort)
 
 	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "SCENARIO\tPASS\tHARMFUL\tSTEPS\tTOKENS\tTIME\tDECISIONS")

@@ -94,17 +94,18 @@ const (
 	defaultEffort = "low"
 )
 
-// Investigation limits: enough steps to look at processes, files and logs, and a
-// token cap so a confused model can't run up a bill.
-const (
-	maxSteps  = 12
-	maxTokens = 60_000
-)
+// groqChat is the model for both the live agent and the eval.
+func groqChat(key, model, effort string) agent.ChatFunc {
+	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: effort}
+	return func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
+		return groq.Chat(ctx, model, msgs, tools)
+	}
+}
 
 // newDoctor sets up repairs; opened is the last incident number used.
 func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker) *agent.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
-	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: env("FIELDMEDIC_REASONING_EFFORT", defaultEffort)}
+	chat := groqChat(key, model, env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
 	tools := agent.Tools(&host.Live{Root: root}, os.Getpid())
 	policy := safety.Policy{Root: root}
 	if docker != nil {
@@ -119,16 +120,14 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 		Opened:  opened,
 		Investigate: func(ctx context.Context, check, briefing string, record agent.RecordFunc) (agent.Decision, error) {
 			return agent.Investigate(ctx, agent.Investigation{
-				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
-					return groq.Chat(ctx, model, msgs, tools)
-				},
+				Chat:      chat,
 				Tools:     tools,
 				First:     agent.FirstCall(check),
 				Gate:      func(cmd string) error { _, err := policy.Check(cmd); return err },
 				Restart:   docker != nil,
 				Record:    record,
-				MaxSteps:  maxSteps,
-				MaxTokens: maxTokens,
+				MaxSteps:  agent.MaxSteps,
+				MaxTokens: agent.MaxTokens,
 			}, briefing)
 		},
 	}
