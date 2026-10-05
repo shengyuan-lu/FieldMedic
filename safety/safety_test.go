@@ -119,3 +119,29 @@ func TestDockerRestart(t *testing.T) {
 		t.Fatalf("without containers, restart must be refused and not offered: %v", err)
 	}
 }
+
+func TestExplain(t *testing.T) {
+	root, _ := setup(t)
+	p := Policy{Root: root}
+	for cmd, want := range map[string]string{
+		"truncate -s 0 /var/log/a.log": "No shell syntax ✓, An allowed command ✓, An absolute path ✓, An existing regular file ✓",
+		"rm /var/log/sub":              "No shell syntax ✓, An allowed command ✓, An absolute path ✓, An existing regular file ✗",
+		"rm var/log/a.log":             "No shell syntax ✓, An allowed command ✓, An absolute path ✗",
+		"rm -rf /":                     "No shell syntax ✓, An allowed command ✗",
+		"rm /var/log/a.log; reboot":    "No shell syntax ✗",
+		"renice -n 0 -p 42":            "No shell syntax ✓, An allowed command ✓, Priority 1 to 19 ✗",
+		"kill 1":                       "No shell syntax ✓, An allowed command ✓, Not init (PID 1) ✗",
+		"docker restart web":           "No shell syntax ✓, An allowed command ✗", // no Docker access
+	} {
+		var got []string
+		for _, v := range p.Explain(cmd) {
+			got = append(got, map[bool]string{true: string(v.Rule) + " ✓", false: string(v.Rule) + " ✗"}[v.Passed])
+		}
+		if strings.Join(got, ", ") != want {
+			t.Errorf("%q:\n got %s\nwant %s", cmd, strings.Join(got, ", "), want)
+		}
+	}
+	if vs := p.Explain("rm /var/log/sub"); vs[3].Why != "/var/log/sub: not a regular file" {
+		t.Errorf("why: %+v", vs[3])
+	}
+}
