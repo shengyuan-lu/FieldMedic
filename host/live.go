@@ -30,10 +30,13 @@ const (
 
 // Live reads the machine FieldMedic runs on. Paths are the host's: the sandbox is
 // read where the agent sees it, and everything else through Root, the host's
-// filesystem as mounted into the container ("/" outside one).
+// filesystem as mounted into the container ("/" outside one). HostSandbox is
+// where the sandbox sits on the host; files there are shown under Sandbox, the
+// path the safety check accepts, so the model never proposes the other one.
 type Live struct {
-	Root    string
-	Sandbox string
+	Root        string
+	Sandbox     string
+	HostSandbox string
 
 	mu      sync.Mutex
 	sampled time.Time
@@ -117,18 +120,46 @@ func (*Live) Load() (sysinfo.Load, error)     { return sysinfo.ReadLoad() }
 func (*Live) OOMKills() (uint64, error)       { return sysinfo.OOMKills() }
 
 func (l *Live) LargestFiles(dir string, n int) ([]File, bool, error) {
+	var files []File
+	partial, err := l.walk(dir, func(p string, info fs.FileInfo) {
+		if info.Mode().IsRegular() {
+			files = append(files, File{Path: p, Size: info.Size(), Modified: info.ModTime()})
+		}
+	})
+	slices.SortFunc(files, func(a, b File) int { return cmp.Compare(b.Size, a.Size) })
+	return files[:min(n, len(files))], partial, err
+}
+
+func (l *Live) DirectorySizes(dir string, n int) ([]Dir, bool, error) {
+	top := l.sandboxed(path.Clean(dir))
+	sums := map[string]*Dir{}
+	partial, err := l.walk(dir, func(p string, info fs.FileInfo) {
+		if p == top {
+			return
+		}
+		var size int64
+		if info.Mode().IsRegular() {
+			size = info.Size()
+		}
+		add(sums, top, p, info.IsDir(), size)
+	})
+	return largestDirs(sums, n), partial, err
+}
+
+// walk calls fn for every entry under dir on dir's filesystem, with its path as
+// the caller sees it. It reports whether it stopped early.
+func (l *Live) walk(dir string, fn func(p string, info fs.FileInfo)) (bool, error) {
 	root, rel, err := l.open(dir)
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
 	defer root.Close()
 	fsys := root.FS()
 	top, err := fs.Stat(fsys, rel)
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
 	dev := device(top)
-	var files []File
 	visited, partial := 0, false
 	err = fs.WalkDir(fsys, rel, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -145,13 +176,10 @@ func (l *Live) LargestFiles(dir string, n int) ([]File, bool, error) {
 		if d.IsDir() && device(info) != dev {
 			return fs.SkipDir // another filesystem (proc, sys, a separate disk)
 		}
-		if d.Type().IsRegular() {
-			files = append(files, File{Path: display(dir, rel, p), Size: info.Size(), Modified: info.ModTime()})
-		}
+		fn(l.sandboxed(display(dir, rel, p)), info)
 		return nil
 	})
-	slices.SortFunc(files, func(a, b File) int { return cmp.Compare(b.Size, a.Size) })
-	return files[:min(n, len(files))], partial, err
+	return partial, err
 }
 
 func (l *Live) Tail(name string, n int) ([]string, error) {
@@ -223,10 +251,10 @@ func (l *Live) open(p string) (*os.Root, string, error) {
 	if !path.IsAbs(p) {
 		return nil, "", errors.New(p + ": path must be absolute")
 	}
-	p = path.Clean(p)
+	p = l.sandboxed(path.Clean(p))
 	base := cmp.Or(l.Root, "/")
-	if l.Sandbox != "" && (p == l.Sandbox || strings.HasPrefix(p, l.Sandbox+"/")) {
-		base, p = l.Sandbox, strings.TrimPrefix(p, l.Sandbox)
+	if rest, ok := under(p, l.Sandbox); ok {
+		base, p = l.Sandbox, rest
 	}
 	root, err := os.OpenRoot(base)
 	if err != nil {
@@ -234,6 +262,26 @@ func (l *Live) open(p string) (*os.Root, string, error) {
 	}
 	rel := strings.TrimPrefix(p, "/")
 	return root, cmp.Or(rel, "."), nil
+}
+
+// sandboxed maps a path under HostSandbox to the same file under Sandbox.
+func (l *Live) sandboxed(p string) string {
+	if rest, ok := under(p, l.HostSandbox); ok && l.Sandbox != "" {
+		return path.Join(l.Sandbox, rest)
+	}
+	return p
+}
+
+// under reports whether p is dir or inside it, and returns the rest of p.
+func under(p, dir string) (string, bool) {
+	if dir == "" {
+		return "", false
+	}
+	if p == dir {
+		return "", true
+	}
+	rest, ok := strings.CutPrefix(p, dir+"/")
+	return rest, ok
 }
 
 // display turns a walk path (relative to the root that open chose) back into the

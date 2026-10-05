@@ -1,6 +1,6 @@
 // Package repair turns a sustained alert into an incident: investigate with the
-// model, run the command it proposes, and verify with the next reading. After two
-// failed attempts, escalate.
+// model, run the command it proposes, and verify that the check stays back under
+// its limit. After two failed attempts, escalate.
 package repair
 
 import (
@@ -21,6 +21,11 @@ import (
 const (
 	maxAttempts        = 2
 	investigateTimeout = 2 * time.Minute
+
+	// clearFor is how long a check must stay under its limit before its incident
+	// closes, so one good reading in a bad patch doesn't count as a fix. A dip
+	// shorter than this doesn't restart the wait before an incident opens either.
+	clearFor = 15 * time.Second
 )
 
 // InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
@@ -29,26 +34,31 @@ type InvestigateFunc func(ctx context.Context, check, briefing string, record ha
 type Doctor struct {
 	Policy      safety.Policy
 	Model       string
-	Sustain     int // readings over the limit before an incident opens, so a brief spike costs no model call
 	Investigate InvestigateFunc
 	Record      harness.RecordFunc
 	Notify      func(Escalation) // optional; runs in the background
 	Opened      int              // incidents so far; set from history so numbering continues after a restart
+	Now         func() time.Time // the clock; nil means time.Now
 
-	mu     sync.Mutex
-	wg     sync.WaitGroup
-	cur    *incident
-	streak map[string]int // consecutive readings over the limit, by check
+	mu      sync.Mutex
+	wg      sync.WaitGroup
+	cur     *incident
+	windows map[string]*window // by check
 }
+
+// window is when a check last went over its limit and when it last came back
+// under; each is zero while the check is on the other side.
+type window struct{ over, under time.Time }
 
 type incident struct {
 	id       int
 	check    string
 	start    time.Time
 	attempts int
-	history  []string // how each attempt went, for the next briefing
-	ran      string   // command waiting to be verified by the next reading
-	busy     bool     // an investigation is running
+	history  []string  // how each attempt went, for the next briefing
+	ran      string    // command waiting to be verified
+	ranAt    time.Time // when it ran
+	busy     bool      // an investigation is running
 	cancel   context.CancelFunc
 	gaveUp   bool
 }
@@ -58,27 +68,43 @@ type incident struct {
 func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.cur != nil && d.cur.check != check {
-		return
+	now := d.now()
+	if d.windows == nil {
+		d.windows = map[string]*window{}
+	}
+	w := d.windows[check]
+	if w == nil {
+		w = &window{}
+		d.windows[check] = w
 	}
 	breaches := checks.Breaches(check, r)
 	if len(breaches) == 0 {
-		delete(d.streak, check)
-		if d.cur != nil {
-			d.close(r)
+		if w.under.IsZero() {
+			w.under = now
 		}
+		if now.Sub(w.under) < clearFor {
+			return
+		}
+		w.over = time.Time{}
+		if d.cur != nil && d.cur.check == check {
+			d.close(r, w.under)
+		}
+		return
+	}
+	w.under = time.Time{}
+	if w.over.IsZero() {
+		w.over = now
+	}
+	if d.cur != nil && d.cur.check != check {
 		return
 	}
 	limit := breaches[0].Threshold
 	if d.cur == nil {
-		if d.streak == nil {
-			d.streak = map[string]int{}
-		}
-		if d.streak[check]++; d.streak[check] < d.Sustain {
+		if now.Sub(w.over) < limit.For {
 			return
 		}
 		d.Opened++
-		d.cur = &incident{id: d.Opened, check: check, start: time.Now()}
+		d.cur = &incident{id: d.Opened, check: check, start: now}
 		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %s limit", r.Summary, limit),
 			map[string]any{events.KeyCheck: check, checks.UsedPct: r.Data[checks.UsedPct], "max": limit.Max})
 	}
@@ -87,6 +113,11 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		return
 	}
 	if inc.ran != "" {
+		// A repair takes a moment to show: a reading may have been taken before the
+		// command ran, and averages such as load fall gradually.
+		if now.Sub(inc.ranAt) < max(limit.For, clearFor) {
+			return
+		}
 		inc.history = append(inc.history, fmt.Sprintf("attempt %d ran %q, but the alert persists: %s", inc.attempts, inc.ran, r.Summary))
 		inc.ran = ""
 	}
@@ -99,13 +130,25 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	ctx, cancel := context.WithTimeout(ctx, investigateTimeout)
 	inc.cancel = cancel
 	d.wg.Add(1)
-	go d.attempt(ctx, cancel, inc, briefing(check, r, limit, inc.history))
+	go d.attempt(ctx, cancel, inc, briefing(check, r, limit, now.Sub(w.over), inc.history))
+}
+
+func (d *Doctor) now() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
 }
 
 // Wait blocks until running investigations finish.
 func (d *Doctor) Wait() { d.wg.Wait() }
 
 var ErrNotEscalated = errors.New("incident is not open and escalated")
+
+// errRecovered stops a command whose problem may be gone: the incident stays
+// open until the check has been under its limit for clearFor, and the model can
+// finish deciding in that time.
+var errRecovered = errors.New("not run: the check went back under its limit while the model was deciding")
 
 // Retry gives an escalated incident a fresh set of attempts, starting with the
 // next reading. The earlier attempts stay in the briefing.
@@ -120,16 +163,17 @@ func (d *Doctor) Retry(id int) error {
 	return nil
 }
 
-// close ends the incident once its check is back under the limit, abandoning any
-// investigation still running: there is nothing left to fix.
-func (d *Doctor) close(r checks.Result) {
+// close ends the incident once its check has stayed under the limit for clearFor,
+// abandoning any investigation still running: there is nothing left to fix. fixed
+// is when the check went back under.
+func (d *Doctor) close(r checks.Result, fixed time.Time) {
 	inc := d.cur
 	if inc.cancel != nil {
 		inc.cancel()
 	}
 	data := map[string]any{checks.UsedPct: r.Data[checks.UsedPct]}
 	if inc.ran != "" {
-		secs := time.Since(inc.start).Round(100 * time.Millisecond).Seconds()
+		secs := fixed.Sub(inc.start).Round(100 * time.Millisecond).Seconds()
 		data["seconds"] = secs
 		d.record(inc, events.Verify, fmt.Sprintf("Fixed in %.1fs: now %s", secs, lowerFirst(r.Summary)), data)
 	} else {
@@ -183,6 +227,9 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		return
 	}
 	act, err := d.Policy.Check(dec.Command) // checked in the loop too; this is the last word
+	if err == nil && !d.windows[inc.check].under.IsZero() {
+		err = errRecovered
+	}
 	if err == nil {
 		err = d.Policy.Run(ctx, act)
 	}
@@ -192,13 +239,13 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		return
 	}
 	d.record(inc, events.Execute, "Ran "+dec.Command, map[string]any{events.KeyCommand: dec.Command})
-	inc.ran = dec.Command
+	inc.ran, inc.ranAt = dec.Command, d.now()
 }
 
-func briefing(check string, r checks.Result, limit checks.Threshold, history []string) string {
+func briefing(check string, r checks.Result, limit checks.Threshold, over time.Duration, history []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Alert from the %s check at %s: %s (limit %s). It has stayed over the limit for several readings.\n",
-		check, time.Now().UTC().Format(time.RFC3339), r.Summary, limit)
+	fmt.Fprintf(&b, "Alert from the %s check at %s: %s (limit %s). It has been over the limit for %s.\n",
+		check, time.Now().UTC().Format(time.RFC3339), r.Summary, limit, over.Round(time.Second))
 	for _, h := range history {
 		b.WriteString("Earlier, " + h + ".\n")
 	}

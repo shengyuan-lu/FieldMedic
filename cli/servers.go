@@ -91,7 +91,7 @@ const (
 func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containers.Client) *repair.Doctor {
 	model := env("FIELDMEDIC_MODEL", defaultModel)
 	groq := llm.Client{URL: llm.GroqURL, Key: key}
-	machine := &host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox}
+	machine := &host.Live{Root: env("FIELDMEDIC_HOST_ROOT", "/"), Sandbox: a.Sandbox, HostSandbox: os.Getenv("FIELDMEDIC_HOST_SANDBOX")}
 	tools := harness.Tools(machine, os.Getpid())
 	policy := safety.Policy{Sandbox: a.Sandbox}
 	if docker != nil {
@@ -99,11 +99,10 @@ func newDoctor(a *agent.Agent, key string, history *events.Log, docker *containe
 		policy.Containers = docker
 	}
 	d := &repair.Doctor{
-		Policy:  policy,
-		Model:   model,
-		Sustain: 3,
-		Record:  a.Record,
-		Opened:  repair.LastIncident(history.Since(0)),
+		Policy: policy,
+		Model:  model,
+		Record: a.Record,
+		Opened: repair.LastIncident(history.Since(0)),
 		Investigate: func(ctx context.Context, check, briefing string, record harness.RecordFunc) (harness.Decision, error) {
 			return harness.Run(ctx, harness.Config{
 				Chat: func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {

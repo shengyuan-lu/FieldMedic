@@ -5,13 +5,13 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 ## Layout
 
 - `cli/`: subcommands
-- `checks/`: one probe per file; register in `checks.All`; alert limits in `checks/thresholds.go`
+- `checks/`: one probe per file; register in `checks.All`; alert limits and windows in `checks/thresholds.go`
 - `faults/`: one failure per file; register in `faults.Defaults`; injector HTTP API + client
 - `sysinfo/`: /proc and disk stats parsers (fixture-tested)
 - `host/`: the machine the model investigates, behind an interface: `Live` (/proc, host filesystem read-only at `/host`) and `Snapshot` (evals, tests)
 - `containers/`: Docker Engine API client (list, logs, restart) used through the socket proxy
 - `agent/`: tick loop; runs checks concurrently, hands every reading to `repair`
-- `repair/`: one incident at a time, opened after 3 readings over a limit; investigations run in the background; two attempts then escalate; operator retry
+- `repair/`: one incident at a time, opened once a check stays over its limit for its window (`checks/thresholds.go`) and closed after 15s back under; investigations run in the background; two attempts then escalate; operator retry
 - `harness/`: the agent loop: investigation tools (one per probe), `propose_repair` / `escalate`, step and token limits, system prompt
 - `llm/`: OpenAI-compatible chat with tool calling (Groq), retries with backoff
 - `safety/`: `Policy`: `rm PATH`, `truncate -s 0 PATH` in the sandbox; `kill PID` and `docker restart NAME` unless protected; runs allowed commands

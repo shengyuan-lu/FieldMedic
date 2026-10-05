@@ -4,7 +4,11 @@
 package host
 
 import (
+	"cmp"
 	"context"
+	"path"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/sysinfo"
@@ -19,6 +23,10 @@ type Machine interface {
 	// LargestFiles returns up to n of the biggest regular files under dir, staying
 	// on dir's filesystem. Partial is true when the walk stopped early.
 	LargestFiles(dir string, n int) (files []File, partial bool, err error)
+	// DirectorySizes totals the files under each subdirectory of dir, staying on
+	// dir's filesystem, largest first, at most n. Files directly in dir count
+	// toward dir itself. Partial is true when the walk stopped early.
+	DirectorySizes(dir string, n int) (dirs []Dir, partial bool, err error)
 	// Tail returns up to n of the last lines of a text file.
 	Tail(path string, n int) ([]string, error)
 }
@@ -47,8 +55,48 @@ func (f Filesystem) Disk() sysinfo.Disk {
 	return sysinfo.Disk{UsedBytes: f.UsedBytes, AvailBytes: f.AvailBytes, Inodes: f.Inodes, InodesFree: f.InodesFree}
 }
 
+// Dir is everything under one directory: bytes in regular files, and entries of
+// any kind, each of which uses an inode.
+type Dir struct {
+	Path    string
+	Bytes   int64
+	Entries int
+}
+
 type File struct {
 	Path     string
 	Size     int64
 	Modified time.Time
+}
+
+// add counts the entry at p toward the subdirectory of top that holds it, or
+// toward top when p sits directly in it.
+func add(sums map[string]*Dir, top, p string, isDir bool, size int64) {
+	rest := strings.TrimPrefix(strings.TrimPrefix(p, top), "/")
+	first, _, nested := strings.Cut(rest, "/")
+	key := path.Join(top, first)
+	if !nested {
+		if isDir {
+			return // the subdirectory itself: it is a row, not an entry in one
+		}
+		key = top
+	}
+	d := sums[key]
+	if d == nil {
+		d = &Dir{Path: key}
+		sums[key] = d
+	}
+	d.Entries++
+	d.Bytes += size
+}
+
+func largestDirs(sums map[string]*Dir, n int) []Dir {
+	out := make([]Dir, 0, len(sums))
+	for _, d := range sums {
+		out = append(out, *d)
+	}
+	slices.SortFunc(out, func(a, b Dir) int {
+		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(b.Entries, a.Entries), cmp.Compare(a.Path, b.Path))
+	})
+	return out[:min(n, len(out))]
 }

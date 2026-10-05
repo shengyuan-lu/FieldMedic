@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -86,23 +87,29 @@ func (e *APIError) Error() string {
 }
 
 // Groq's error codes for a reply the model garbled: output it couldn't parse,
-// or a tool call whose arguments aren't valid JSON. The same request usually
-// succeeds on a second try.
+// or a tool call whose arguments aren't valid JSON.
 const (
 	parseFailed   = "output_parse_failed"
 	toolUseFailed = "tool_use_failed"
 )
 
+// retryTemperature is used after a garbled reply. At temperature 0 the model
+// writes the same broken tool call again, so a retry needs some variety.
+const retryTemperature = 0.6
+
+func (e *APIError) garbled() bool {
+	return e.Status == http.StatusBadRequest && (strings.Contains(e.Body, parseFailed) || strings.Contains(e.Body, toolUseFailed))
+}
+
 func (e *APIError) retryable() bool {
-	return e.Status == http.StatusTooManyRequests || e.Status >= 500 ||
-		e.Status == http.StatusBadRequest && (strings.Contains(e.Body, parseFailed) || strings.Contains(e.Body, toolUseFailed))
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500 || e.garbled()
 }
 
 type Client struct {
 	URL      string
 	Key      string
 	Timeout  time.Duration // per request; 0 means 30s
-	Attempts int           // tries per call, counting the first; 0 means 3
+	Attempts int           // tries per call, counting the first; 0 means 5
 	Backoff  time.Duration // wait before the first retry, doubling after; 0 means 1s
 }
 
@@ -113,17 +120,20 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 	if len(tools) > 0 {
 		req["tools"], req["tool_choice"] = tools, "required"
 	}
-	body, err := json.Marshal(req)
-	if err != nil {
-		return Message{}, Usage{}, err
-	}
-	attempts, wait := cmp.Or(c.Attempts, 3), cmp.Or(c.Backoff, time.Second)
+	attempts, wait := cmp.Or(c.Attempts, 5), cmp.Or(c.Backoff, time.Second)
 	for try := 1; ; try++ {
+		body, err := json.Marshal(req)
+		if err != nil {
+			return Message{}, Usage{}, err
+		}
 		msg, usage, err := c.post(ctx, body)
 		var apiErr *APIError
 		retry := errors.As(err, &apiErr) && apiErr.retryable() || isNetwork(err)
 		if err == nil || !retry || try == attempts || ctx.Err() != nil {
 			return msg, usage, err
+		}
+		if apiErr != nil && apiErr.garbled() {
+			req["temperature"] = retryTemperature
 		}
 		d := wait
 		if apiErr != nil && apiErr.RetryAfter > 0 {
@@ -153,9 +163,9 @@ func (c Client) post(ctx context.Context, body []byte) (Message, Usage, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return Message{}, Usage{}, &APIError{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg)), RetryAfter: time.Duration(secs) * time.Second}
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		body := strings.TrimSpace(string(msg))
+		return Message{}, Usage{}, &APIError{Status: resp.StatusCode, Body: body, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), body)}
 	}
 	var out struct {
 		Choices []struct{ Message Message } `json:"choices"`
@@ -168,6 +178,21 @@ func (c Client) post(ctx context.Context, body []byte) (Message, Usage, error) {
 		return Message{}, out.Usage, errors.New("model API: reply has no choices")
 	}
 	return out.Choices[0].Message, out.Usage, nil
+}
+
+// tryAgainIn is Groq's hint in a rate-limit message: "Please try again in 7.47s".
+var tryAgainIn = regexp.MustCompile(`try again in ((?:[0-9.]+(?:ms|s|m|h))+)`)
+
+// retryAfter is how long a rate-limited client should wait: the message's hint,
+// which is more precise than the Retry-After header, else the header in seconds.
+func retryAfter(header, body string) time.Duration {
+	if m := tryAgainIn.FindStringSubmatch(body); m != nil {
+		if d, err := time.ParseDuration(m[1]); err == nil {
+			return d
+		}
+	}
+	secs, _ := strconv.ParseFloat(header, 64)
+	return time.Duration(secs * float64(time.Second))
 }
 
 // isNetwork reports a failure to get any reply (refused, reset, timed out),

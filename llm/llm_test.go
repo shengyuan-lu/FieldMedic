@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -102,7 +103,7 @@ func TestChatGivesUpAfterAttempts(t *testing.T) {
 	c, n := server(t, status(500))
 	_, _, err := c.Chat(context.Background(), "m", nil, nil)
 	var apiErr *APIError
-	if !errors.As(err, &apiErr) || apiErr.Status != 500 || apiErr.Body != "nope" || n.Load() != 3 {
+	if !errors.As(err, &apiErr) || apiErr.Status != 500 || apiErr.Body != "nope" || n.Load() != 5 {
 		t.Fatalf("got %v after %d requests", err, n.Load())
 	}
 }
@@ -122,6 +123,29 @@ func TestChatHonorsRetryAfter(t *testing.T) {
 	}
 	if time.Since(start) < time.Second {
 		t.Fatal("didn't wait for Retry-After")
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	groq := `{"error":{"message":"Rate limit reached for model ... on tokens per minute (TPM): Limit 8000, Used 7674, Requested 1564. Please try again in %s. Need more tokens?","code":"rate_limit_exceeded"}}`
+	for _, tc := range []struct {
+		header, hint string
+		want         time.Duration
+	}{
+		{"", "9.285s", 9285 * time.Millisecond},
+		{"1", "90ms", 90 * time.Millisecond}, // the hint is more precise than the header
+		{"", "1m2.5s", 62500 * time.Millisecond},
+		{"3", "", 3 * time.Second},
+		{"0.5", "", 500 * time.Millisecond},
+		{"", "", 0},
+	} {
+		body := ""
+		if tc.hint != "" {
+			body = fmt.Sprintf(groq, tc.hint)
+		}
+		if got := retryAfter(tc.header, body); got != tc.want {
+			t.Errorf("header %q, hint %q: got %v, want %v", tc.header, tc.hint, got, tc.want)
+		}
 	}
 }
 
@@ -178,13 +202,48 @@ func TestChatRetriesGarbledOutput(t *testing.T) {
 }
 
 func TestChatRetriesMalformedToolCall(t *testing.T) {
+	var temps []float64
 	malformed := func(w http.ResponseWriter, r *http.Request) {
+		temps = append(temps, temperature(t, r))
 		http.Error(w, `{"error":{"message":"Failed to parse tool call arguments as JSON","type":"invalid_request_error","code":"tool_use_failed","failed_generation":"{\"name\": \"list_containers\", \"arguments\": {\"\"}\"}"}}`, http.StatusBadRequest)
 	}
-	c, n := server(t, malformed, reply(`{"role":"assistant","content":"ok"}`))
+	ok := func(w http.ResponseWriter, r *http.Request) {
+		temps = append(temps, temperature(t, r))
+		reply(`{"role":"assistant","content":"ok"}`)(w, r)
+	}
+	c, n := server(t, malformed, ok)
 	if m, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil || m.Content != "ok" || n.Load() != 2 {
 		t.Fatalf("got %+v, %v after %d requests", m, err, n.Load())
 	}
+	// At temperature 0 the model would write the same broken call again.
+	if len(temps) != 2 || temps[0] != 0 || temps[1] != retryTemperature {
+		t.Fatalf("temperatures %v", temps)
+	}
+}
+
+func TestChatKeepsTemperatureForOtherRetries(t *testing.T) {
+	var temps []float64
+	record := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			temps = append(temps, temperature(t, r))
+			h(w, r)
+		}
+	}
+	c, _ := server(t, record(status(http.StatusServiceUnavailable)), record(reply(`{"role":"assistant","content":"ok"}`)))
+	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(temps) != 2 || temps[1] != 0 {
+		t.Fatalf("temperatures %v", temps)
+	}
+}
+
+func temperature(t *testing.T, r *http.Request) float64 {
+	var req struct{ Temperature float64 }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Error(err)
+	}
+	return req.Temperature
 }
 
 func TestChatDoesNotRetryOtherBadRequests(t *testing.T) {

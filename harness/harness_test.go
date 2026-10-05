@@ -55,8 +55,8 @@ func setup(replies ...llm.Message) (*script, *[]recorded, Config) {
 		Tools: []Tool{
 			{Name: "echo", Params: schema(`"text": {"type": "string"}`, "text"),
 				Run: withArgs(func(_ context.Context, a struct{ Text string }) (string, error) { return "echo: " + a.Text, nil })},
-			{Name: "fails", Params: schema(""), Run: func(context.Context, json.RawMessage) (string, error) { return "", errors.New("disk on fire") }},
-			{Name: "panics", Params: schema(""), Run: func(context.Context, json.RawMessage) (string, error) { panic("boom") }},
+			{Name: "fails", Params: noParams, Run: func(context.Context, json.RawMessage) (string, error) { return "", errors.New("disk on fire") }},
+			{Name: "panics", Params: noParams, Run: func(context.Context, json.RawMessage) (string, error) { panic("boom") }},
 		},
 		Gate: func(cmd string) error {
 			if strings.HasPrefix(cmd, "rm /etc") {
@@ -106,7 +106,8 @@ func TestInvestigatesThenProposes(t *testing.T) {
 	if second[2].Role != llm.Assistant || len(second[2].ToolCalls) != 1 {
 		t.Fatalf("assistant turn not kept: %+v", second[2])
 	}
-	if len(*evs) != 1 || (*evs)[0].kind != events.Tool || (*evs)[0].data["tool"] != "echo" || (*evs)[0].data["output"] != "echo: hi" {
+	if len(*evs) != 1 || (*evs)[0].kind != events.Tool || (*evs)[0].summary != `Called echo {"text":"hi"}` ||
+		(*evs)[0].data["tool"] != "echo" || (*evs)[0].data["output"] != "echo: hi" {
 		t.Fatalf("events: %+v", *evs)
 	}
 	var names []string
@@ -175,7 +176,7 @@ func TestEscalateDropsAnyCommand(t *testing.T) {
 func TestBadCallsBecomeToolErrors(t *testing.T) {
 	s, evs, cfg := setup(
 		calls(call("1", "nope", `{}`), call("2", "echo", `not json`), call("3", proposeTool, `{"command": 5}`)),
-		calls(call("4", "fails", `{}`), call("5", "panics", `{}`)),
+		calls(call("4", "fails", `{"{}":"{}"}`), call("5", "panics", `{}`)),
 		calls(call("6", proposeTool, kill)),
 	)
 	d, err := Run(context.Background(), cfg, "x")
@@ -199,6 +200,9 @@ func TestBadCallsBecomeToolErrors(t *testing.T) {
 	for _, e := range *evs {
 		if e.kind == events.Tool && e.data["error"] != nil {
 			errs++
+		}
+		if e.data["tool"] == "fails" && e.summary != "Called fails" {
+			t.Errorf("junk arguments to a tool without parameters shown: %q", e.summary)
 		}
 	}
 	if errs != 3 { // echo with bad JSON, fails, panics
