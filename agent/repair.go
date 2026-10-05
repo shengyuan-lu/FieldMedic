@@ -284,6 +284,9 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		d.escalate(inc, summary, nil)
 		return
 	}
+	if dec.Command != "" {
+		data[events.KeyChecks] = d.Policy.Explain(dec.Command)
+	}
 	d.record(inc, events.Propose, dec.Diagnosis, data)
 	if dec.Escalate {
 		d.escalate(inc, "The model requested operator review: "+dec.Reason, &dec)

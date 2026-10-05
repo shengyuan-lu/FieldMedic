@@ -70,6 +70,8 @@ const (
 	KeyPrefetched = "prefetched"
 
 	KeyAction = "action" // what an operator did: ack or retry
+
+	KeyChecks = "checks" // the safety check's verdict on each rule, on a propose or reject
 )
 
 // Failures are the reasons an investigation fails, for metrics and alerts.

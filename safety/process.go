@@ -27,7 +27,7 @@ func Protected(name string) bool {
 func parsePID(s string) (int, error) {
 	pid, err := strconv.Atoi(s)
 	if err != nil || pid <= 1 {
-		return 0, fmt.Errorf("%s: not a process ID FieldMedic may stop", s)
+		return 0, broke(RulePID, fmt.Errorf("%s: not a process ID FieldMedic may stop", s))
 	}
 	return pid, nil
 }

@@ -436,6 +436,7 @@ function incidentView(inc, onOverview) {
   const alert = el("div", "alert-box");
   alert.append(el("span", "label", "What triggered it"), el("p", "", inc.alert));
   view.append(alert);
+  if (inc.attempts.length || inc.pending.steps.length || inc.pending.rejected.length) view.append(treeView(inc));
 
   inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
   if (inc.pending.steps.length || inc.pending.rejected.length) view.append(attemptView(inc.pending, inc.attempts.length + 1, inc, true));
@@ -450,6 +451,95 @@ function incidentView(inc, onOverview) {
     view.append(foot);
   }
   return view;
+}
+
+// ---- Repair tree: the incident as the generate-and-verify loop it ran. The model
+// generates commands, the safety check verifies each one, a rejection goes back to
+// the model with the reason, and a passed command runs and is checked afterwards.
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const replays = new Set(); // incident IDs whose tree animates on its next render
+const picked = new Map(); // incident ID -> the candidate whose proof is shown
+
+function svg(tag, attrs = {}, text) {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+// treeView draws layoutTree's layout. Clicking a command shows its proof below;
+// Replay reveals the steps in the order they happened.
+function treeView(inc) {
+  const rows = repairTree(inc);
+  const box = el("div", "tree");
+  const head = el("div", "row");
+  head.append(el("span", "label", "Generate → verify → run → check"));
+  const replay = el("button", "", "▶ Replay");
+  replay.onclick = () => { replays.add(inc.id); state.dirty = true; render(); };
+  head.append(replay);
+  box.append(head);
+
+  const t = layoutTree(rows, { kind: "alert", label: label(inc.check) + " alert", detail: inc.alert, passed: false });
+  const s = svg("svg", { viewBox: `0 0 ${t.width} ${t.height}`, width: t.width, height: t.height, role: "img", "aria-label": "Repair tree" });
+  const defs = svg("defs");
+  defs.append(...["arrow", "arrow-bad"].map((id) => {
+    const m = svg("marker", { id: `${id}-${inc.id}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
+    m.append(svg("path", { d: "M0,0 L10,5 L0,10 z", class: id }));
+    return m;
+  }));
+  s.append(defs);
+  if (replays.delete(inc.id)) s.classList.add("replay");
+  for (const l of t.labels) s.append(svg("text", { x: l.x, y: l.y, class: "row-label" }, l.text));
+  for (const e of t.edges) {
+    s.append(svg("path", { d: e.d, class: e.bad ? "edge bad" : "edge", "marker-end": `url(#${e.bad ? "arrow-bad" : "arrow"}-${inc.id})`, style: `--i:${e.order}` }));
+    if (e.label) s.append(svg("text", { x: e.label.x, y: e.label.y, class: "edge-label", style: `--i:${e.order}` }, "told why"));
+  }
+  const choice = picked.get(inc.id);
+  for (const { node: n, x, y, order, text, caption } of t.nodes) {
+    const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}${n === choice ? " picked" : ""}`, style: `--i:${order}`, tabindex: n.kind === "candidate" ? 0 : -1 });
+    g.append(svg("title", {}, [n.label, n.detail].filter(Boolean).join("\n")),
+      svg("rect", { x, y, width: TREE.w, height: TREE.h, rx: 8 }),
+      svg("text", { x: x + 10, y: y + 19, class: "node-label" }, text),
+      svg("text", { x: x + 10, y: y + 36, class: "node-caption" }, caption));
+    if (n.kind === "candidate") {
+      g.onclick = () => { picked.set(inc.id, n); state.dirty = true; render(); };
+      g.onkeydown = (e) => e.key === "Enter" && g.onclick();
+    }
+    s.append(g);
+  }
+  const scroll = el("div", "tree-scroll");
+  scroll.append(s);
+  box.append(scroll);
+
+  const { shown, many } = proofFor(rows, choice);
+  if (shown) box.append(el("span", "label", many ? "Proof (click a command above to see another)" : "Proof"), proofView(shown.label, shown.checks));
+  return box;
+}
+
+// proofView is a command next to the safety check's verdict on each rule it went
+// through, in order: what was verified before anything ran.
+function proofView(cmd, checks) {
+  const box = el("div", "proof");
+  const { verb, flags, target } = anatomy(cmd);
+  const code = el("code", "anatomy");
+  code.append(el("span", "verb", verb), flags && " ", flags && el("span", "flags", flags), target && " ", target && el("span", "target", target));
+  const parts = el("div", "parts small muted");
+  parts.append(el("span", "", "action: "), el("b", "verb", verb), flags ? el("span", "", " · options: ") : "", flags ? el("b", "flags", flags) : "",
+    target ? el("span", "", " · target: ") : "", target ? el("b", "target", target) : "");
+  box.append(code, parts);
+  if (checks) {
+    const ul = el("ul", "checks");
+    for (const c of checks) {
+      const li = el("li", c.passed ? "pass" : "fail");
+      li.append(el("span", "mark", c.passed ? "✓" : "✗"), el("span", "", c.rule));
+      if (c.why) li.append(el("span", "why", " — " + c.why));
+      ul.append(li);
+    }
+    box.append(ul);
+  }
+  box.append(el("p", "muted small", proofSummary(checks)));
+  return box;
 }
 
 function closedNote(inc) {
@@ -527,7 +617,7 @@ function stepView(s, n, key) {
 function rejectView(r) {
   const li = el("li", "step rejected");
   li.append(el("b", "bad", "Blocked by the safety check"));
-  li.append(codeBlock(r.command || "", "args"));
+  li.append(proofView(r.command || "", r.checks));
   li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why and kept going."));
   if (r.thinking) li.append(thought(r.thinking));
   return li;
@@ -560,7 +650,7 @@ function decisionView(a) {
   why.querySelector(".label").after(el("p", "diagnosis", capitalize(d.summary)));
   const action = el("div", "action");
   action.append(el("span", "label", "Action"),
-    d.command ? el("code", "", d.command) : el("p", "", "Escalate to a person"));
+    d.command ? proofView(d.command, d.checks) : el("p", "", "Escalate to a person"));
   box.append(why, action);
   const chips = el("div", "chips");
   for (const t of [

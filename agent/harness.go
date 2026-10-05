@@ -12,6 +12,7 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/llm"
+	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
 const (
@@ -43,11 +44,14 @@ type ChatFunc func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (l
 type RecordFunc func(kind events.Kind, summary string, data map[string]any)
 
 type Investigation struct {
-	Chat      ChatFunc
-	Tools     []Tool
-	First     *Call                      // collected before the first model call; optional
-	Gate      func(command string) error // the safety check
-	Restart   bool                       // docker restart is allowed
+	Chat  ChatFunc
+	Tools []Tool
+	First *Call                      // collected before the first model call; optional
+	Gate  func(command string) error // the safety check
+	// Explain lists the rules a command passed and the one it broke, for the
+	// dashboard; optional.
+	Explain   func(command string) []safety.Verdict
+	Restart   bool // docker restart is allowed
 	Record    RecordFunc
 	MaxSteps  int // model calls
 	MaxTokens int // input + output across the loop
@@ -152,8 +156,11 @@ func handle(ctx context.Context, cfg Investigation, tools map[string]Tool, call 
 			return "", true, d
 		}
 		if err := cfg.Gate(d.Command); err != nil {
-			cfg.Record(events.Reject, "Blocked: "+err.Error(), map[string]any{
-				events.KeyCommand: d.Command, events.KeyReason: err.Error(), events.KeyDiagnosis: d.Diagnosis, events.KeyThinking: thinking})
+			data := map[string]any{events.KeyCommand: d.Command, events.KeyReason: err.Error(), events.KeyDiagnosis: d.Diagnosis, events.KeyThinking: thinking}
+			if cfg.Explain != nil {
+				data[events.KeyChecks] = cfg.Explain(d.Command)
+			}
+			cfg.Record(events.Reject, "Blocked: "+err.Error(), data)
 			return "rejected by the safety check: " + err.Error() + ". Propose a different command or escalate.", false, d
 		}
 		return "", true, d

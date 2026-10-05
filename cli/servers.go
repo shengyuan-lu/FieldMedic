@@ -143,6 +143,7 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 				Tools:     tools,
 				First:     agent.FirstCall(check),
 				Gate:      func(cmd string) error { _, err := policy.Check(cmd); return err },
+				Explain:   policy.Explain,
 				Restart:   docker != nil,
 				Record:    record,
 				MaxSteps:  agent.MaxSteps,
