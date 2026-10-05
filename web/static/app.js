@@ -479,7 +479,7 @@ function attemptView(a, n, inc, live = false) {
   tl.append(...probes.map((p) => p.li));
   if (a.error) tl.append(failureView(a));
   else if (a.decision) tl.append(decisionView(a));
-  if (a.ran) tl.append(entry("ran", "Ran the command", a.ranAt, el("code", "", a.decision?.command || "")));
+  if (a.ran) tl.append(entry("ran", "Passed the safety check and ran", a.ranAt));
   if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
   if (a.outcome === Outcome.FIXED) tl.append(entry("verified", "Verified", a.verifiedAt, el("p", "good small", "✓ " + a.verify)));
   if (a.outcome === Outcome.PERSISTED) {
@@ -554,11 +554,14 @@ function failureView(a) {
 
 function decisionView(a) {
   const d = a.decision;
-  const box = entry("decision", d.command ? "Agent Decision: run a fix" : "Agent Decision: ask a person", d.time);
-  box.append(el("p", "diagnosis", capitalize(d.summary)));
-  if (d.command && !a.ran) box.append(el("code", "", d.command));
-  // Why it chose this, then how it got there.
-  if (d.reason || d.thinking) box.append(thought(d.reason, d.thinking));
+  // The model's turn: what it concluded and why, then what it chose to do.
+  const box = entry("decision", "Agent Decision", d.time);
+  const why = thought(d.reason, d.thinking);
+  why.querySelector(".label").after(el("p", "diagnosis", capitalize(d.summary)));
+  const action = el("div", "action");
+  action.append(el("span", "label", "Action"),
+    d.command ? el("code", "", d.command) : el("p", "", "Escalate to a person"));
+  box.append(why, action);
   const chips = el("div", "chips");
   for (const t of [
     d.confidence !== undefined && `${Math.round(d.confidence * 100)}% confident`,
