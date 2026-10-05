@@ -15,14 +15,16 @@ import (
 )
 
 const (
-	maxAttempts        = 2
-	investigateTimeout = 2 * time.Minute
+	maxAttempts = 2
 
 	// clearFor is how long a check must stay under its limit before its incident
 	// closes, so one good reading in a bad patch doesn't count as a fix. A dip
 	// shorter than this doesn't restart the wait before an incident opens either.
 	clearFor = 15 * time.Second
 )
+
+// InvestigateTimeout bounds one investigation, retries and rate-limit waits included.
+const InvestigateTimeout = 2 * time.Minute
 
 // InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
 type InvestigateFunc func(ctx context.Context, check, briefing string, record RecordFunc) (Decision, error)
@@ -123,7 +125,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	}
 	inc.attempts++
 	inc.busy = true
-	ctx, cancel := context.WithTimeout(ctx, investigateTimeout)
+	ctx, cancel := context.WithTimeout(ctx, InvestigateTimeout)
 	inc.cancel = cancel
 	d.wg.Add(1)
 	go d.attempt(ctx, cancel, inc, briefing(check, r, limit, now.Sub(w.over), inc.history))

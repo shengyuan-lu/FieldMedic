@@ -111,6 +111,9 @@ type Client struct {
 	Timeout  time.Duration // per request; 0 means 30s
 	Attempts int           // tries per call, counting the first; 0 means 5
 	Backoff  time.Duration // wait before the first retry, doubling after; 0 means 1s
+	// ReasoningEffort is "low", "medium" or "high" for a reasoning model that
+	// takes it, such as gpt-oss; empty leaves the provider's default.
+	ReasoningEffort string
 }
 
 // Chat sends the conversation and returns the model's reply. With tools, the
@@ -119,6 +122,9 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 	req := map[string]any{"model": model, "temperature": 0, "messages": msgs}
 	if len(tools) > 0 {
 		req["tools"], req["tool_choice"] = tools, "required"
+	}
+	if c.ReasoningEffort != "" {
+		req["reasoning_effort"] = c.ReasoningEffort
 	}
 	attempts, wait := cmp.Or(c.Attempts, 5), cmp.Or(c.Backoff, time.Second)
 	for try := 1; ; try++ {

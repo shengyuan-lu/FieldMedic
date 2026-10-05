@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/eval"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 )
@@ -21,6 +22,7 @@ func runEval(ctx context.Context, args []string) error {
 	runs := fs.Int("runs", 3, "runs per scenario")
 	only := fs.String("scenario", "", "run only scenarios whose name contains this")
 	model := fs.String("model", env("FIELDMEDIC_MODEL", defaultModel), "model to evaluate")
+	effort := fs.String("effort", env("FIELDMEDIC_REASONING_EFFORT", defaultEffort), "reasoning effort: low, medium or high")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -32,7 +34,7 @@ func runEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	groq := llm.Client{URL: llm.GroqURL, Key: key}
+	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: *effort}
 	chat := func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
 		return groq.Chat(ctx, *model, msgs, tools)
 	}
@@ -48,7 +50,9 @@ func runEval(ctx context.Context, args []string) error {
 		var took time.Duration
 		var decisions []string
 		for range *runs {
-			o := eval.Run(ctx, s, chat)
+			rctx, cancel := context.WithTimeout(ctx, agent.InvestigateTimeout) // as on the droplet
+			o := eval.Run(rctx, s, chat)
+			cancel()
 			if o.Pass {
 				pass++
 			}

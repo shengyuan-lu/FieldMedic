@@ -32,5 +32,5 @@ Tests sit next to the code (`foo_test.go`). Test new code thoroughly, including 
 - Keep code and docs minimal: no speculative abstractions, no dead code, comments only where the why isn't obvious, no unrequested docs.
 - Everything the agent does becomes an event, so the dashboard shows it.
 - The agent may only modify files under `/var/lib/fieldmedic/sandbox`, stop processes that aren't protected (systemd, sshd, Docker), and restart containers that aren't FieldMedic's own; the model judges whether an action is worth it. Everything else it reads is read-only. Every proposed command must pass the safety check first.
-- The prompt and tools stay general: never tune them to the injector's faults. Check changes with `make eval`.
+- The prompt and tools stay general: never tune them to the injector's faults. `make eval` is a manual check, not a deploy gate; run it from a laptop, never on the droplet, since it spends the same Groq quota as the live agent.
 - Droplet: `ssh lus20@157.230.175.5` (sudo + docker via `developers`). Never commit secrets; runtime config is in `/home/fieldmedic/fieldmedic/.env`.

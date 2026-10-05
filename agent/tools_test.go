@@ -60,15 +60,24 @@ func TestListProcesses(t *testing.T) {
 	if len(got) != 3 || !strings.Contains(got[0], "pid=900 ") || !strings.Contains(got[1], "pid=800 ") {
 		t.Fatalf("cpu order:\n%s", strings.Join(got, "\n"))
 	}
-	if !strings.Contains(got[0], "may-stop") || !strings.Contains(got[0], "dnf makecache") || !strings.Contains(got[0], "age=40s") {
+	if !strings.Contains(got[0], "may-stop") || !strings.Contains(got[0], "dnf makecache") || !strings.Contains(got[0], "age=40s") ||
+		!strings.Contains(got[0], "parent=systemd ") {
 		t.Errorf("dnf row: %s", got[0])
 	}
 	if !strings.Contains(got[1], "protected") {
 		t.Errorf("sshd not marked protected: %s", got[1])
 	}
 	mem := lines(run(t, "list_processes", `{"sort_by":"memory"}`))
-	if len(mem) != 5 || !strings.Contains(mem[0], "pid=901 ") || !strings.Contains(mem[0], "user=uid1000") {
+	if len(mem) != 5 || !strings.Contains(mem[0], "pid=901 ") || !strings.Contains(mem[0], "user=uid1000") ||
+		!strings.Contains(mem[0], "parent=dnf ") {
 		t.Fatalf("memory order:\n%s", strings.Join(mem, "\n"))
+	}
+	if !strings.Contains(strings.Join(mem, "\n"), "pid=1 ppid=0 parent=? ") {
+		t.Errorf("init's missing parent not shown as ?:\n%s", strings.Join(mem, "\n"))
+	}
+	// Parents are named even when they aren't among the rows shown.
+	if top := lines(run(t, "list_processes", `{"sort_by":"cpu","limit":1}`)); !strings.Contains(top[0], "parent=systemd ") {
+		t.Errorf("parent not named: %s", top[0])
 	}
 	for _, l := range mem {
 		if strings.HasPrefix(l, "pid=950 ") && !strings.Contains(l, "fieldmedic-itself") {
