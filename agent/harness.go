@@ -146,7 +146,7 @@ func handle(ctx context.Context, cfg Investigation, tools map[string]Tool, call 
 		}
 		if err := cfg.Gate(d.Command); err != nil {
 			cfg.Record(events.Reject, "Blocked: "+err.Error(), map[string]any{
-				events.KeyCommand: d.Command, "reason": err.Error(), "diagnosis": d.Diagnosis, "thinking": thinking})
+				events.KeyCommand: d.Command, events.KeyReason: err.Error(), events.KeyDiagnosis: d.Diagnosis, events.KeyThinking: thinking})
 			return "rejected by the safety check: " + err.Error() + ". Propose a different command or escalate.", false, d
 		}
 		return "", true, d
@@ -164,15 +164,16 @@ func handle(ctx context.Context, cfg Investigation, tools map[string]Tool, call 
 func runAndRecord(ctx context.Context, cfg Investigation, t Tool, args json.RawMessage, thinking string, prefetched bool) string {
 	start := time.Now()
 	out, err := runTool(ctx, t, args)
-	data := map[string]any{"tool": t.Name, "args": string(args), "latency_ms": time.Since(start).Milliseconds(), "thinking": thinking}
+	data := map[string]any{events.KeyTool: t.Name, events.KeyArgs: string(args),
+		events.KeyLatencyMS: time.Since(start).Milliseconds(), events.KeyThinking: thinking}
 	if prefetched {
-		data["prefetched"] = true
+		data[events.KeyPrefetched] = true
 	}
 	if err != nil {
 		out = "error: " + err.Error()
-		data["error"] = err.Error()
+		data[events.KeyError] = err.Error()
 	}
-	data["output"] = trim(out, maxEventOut)
+	data[events.KeyOutput] = trim(out, maxEventOut)
 	summary := "Called " + t.Name
 	if !bytes.Equal(t.Params, noParams) {
 		summary += " " + string(args)

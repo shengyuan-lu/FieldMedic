@@ -137,7 +137,7 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 		d.Notify = func(e agent.Escalation) {
 			data := map[string]any{events.KeyIncident: e.Incident}
 			if err := hook.Send(context.Background(), e); err != nil {
-				data["err"] = err.Error()
+				data[events.KeyError] = err.Error()
 				a.Record(events.Error, "Operator notification failed: "+err.Error(), data)
 				return
 			}

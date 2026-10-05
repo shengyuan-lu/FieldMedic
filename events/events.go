@@ -51,6 +51,25 @@ const (
 	KeyFailure      = "failure" // why an investigation failed, one of Failures
 	KeyInputTokens  = "input_tokens"
 	KeyOutputTokens = "output_tokens"
+	KeyError        = "error"
+
+	// The model's decision, on a propose, reject or escalate.
+	KeyDiagnosis  = "diagnosis"
+	KeyReason     = "reason"
+	KeyConfidence = "confidence"
+	KeyRisk       = "risk"
+	KeyNextSteps  = "next_steps"
+	KeyThinking   = "thinking"
+	KeySteps      = "steps"
+	KeyLatencyMS  = "latency_ms"
+
+	// One investigation step, on a tool event.
+	KeyTool       = "tool"
+	KeyArgs       = "args"
+	KeyOutput     = "output"
+	KeyPrefetched = "prefetched"
+
+	KeyAction = "action" // what an operator did: ack or retry
 )
 
 // Failures are the reasons an investigation fails, for metrics and alerts.

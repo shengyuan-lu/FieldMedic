@@ -224,17 +224,17 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		events.KeyOutputTokens: dec.Usage.Output,
 		events.KeyCommand:      dec.Command,
 		"attempt":              inc.attempts,
-		"steps":                dec.Steps,
-		"latency_ms":           time.Since(start).Milliseconds(),
+		events.KeySteps:        dec.Steps,
+		events.KeyLatencyMS:    time.Since(start).Milliseconds(),
 		"cause":                dec.Cause,
-		"confidence":           dec.Confidence,
-		"risk":                 dec.Risk,
-		"reason":               dec.Reason,
-		"thinking":             dec.Thinking,
-		"next_steps":           dec.NextSteps,
+		events.KeyConfidence:   dec.Confidence,
+		events.KeyRisk:         dec.Risk,
+		events.KeyReason:       dec.Reason,
+		events.KeyThinking:     dec.Thinking,
+		events.KeyNextSteps:    dec.NextSteps,
 	}
 	if err != nil {
-		data["err"] = err.Error()
+		data[events.KeyError] = err.Error()
 		data[events.KeyFailure] = failure(err)
 		d.record(inc, events.Error, "Investigation failed: "+err.Error(), data)
 		d.escalate(inc, "The investigation could not reach a decision: "+err.Error(), nil)
@@ -317,7 +317,7 @@ func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
 	if dec != nil {
 		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps
 	}
-	d.record(inc, events.Escalate, reason, map[string]any{"reason": reason, "diagnosis": e.Diagnosis, "next_steps": e.NextSteps})
+	d.record(inc, events.Escalate, reason, map[string]any{events.KeyReason: reason, events.KeyDiagnosis: e.Diagnosis, events.KeyNextSteps: e.NextSteps})
 	if d.parked == nil {
 		d.parked = map[string]*incident{}
 	}
