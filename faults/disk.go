@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // DiskFill simulates a runaway log by allocating one file until the disk reaches TargetPct.
@@ -25,7 +25,7 @@ func (d *DiskFill) Description() string {
 func (d *DiskFill) path() string { return filepath.Join(d.Dir, "runaway.log") }
 
 func (d *DiskFill) Start() error {
-	info, err := sysinfo.ReadDisk(d.Dir)
+	info, err := host.ReadDisk(d.Dir)
 	if err != nil {
 		return err
 	}

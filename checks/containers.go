@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/shengyuan-lu/fieldmedic/containers"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // Failing is the containers check's metric: how many containers have a problem.
@@ -14,7 +14,7 @@ const Failing = "failing"
 // Containers flags containers that are unhealthy, restart-looping, or exited
 // with an error.
 type Containers struct {
-	List func(ctx context.Context) ([]containers.Container, error)
+	List func(ctx context.Context) ([]host.Container, error)
 }
 
 func (Containers) Name() string { return "containers" }

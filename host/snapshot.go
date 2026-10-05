@@ -8,16 +8,14 @@ import (
 	"path"
 	"slices"
 	"strings"
-
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
 // Snapshot is a recorded machine state, for eval scenarios and tests.
 type Snapshot struct {
 	Procs        []Process           `json:"processes"`
 	Disks        []Filesystem        `json:"filesystems"`
-	Mem          sysinfo.Memory      `json:"memory"`
-	LoadAvg      sysinfo.Load        `json:"load"`
+	Mem          Memory              `json:"memory"`
+	LoadAvg      Load                `json:"load"`
 	OOMKillCount uint64              `json:"oom_kills"`
 	Files        []File              `json:"files,omitempty"` // every file a LargestFiles call may return
 	Logs         map[string][]string `json:"logs,omitempty"`  // path -> lines
@@ -25,8 +23,8 @@ type Snapshot struct {
 
 func (s *Snapshot) Processes(context.Context) ([]Process, error) { return s.Procs, nil }
 func (s *Snapshot) Filesystems() ([]Filesystem, error)           { return s.Disks, nil }
-func (s *Snapshot) Memory() (sysinfo.Memory, error)              { return s.Mem, nil }
-func (s *Snapshot) Load() (sysinfo.Load, error)                  { return s.LoadAvg, nil }
+func (s *Snapshot) Memory() (Memory, error)                      { return s.Mem, nil }
+func (s *Snapshot) Load() (Load, error)                          { return s.LoadAvg, nil }
 func (s *Snapshot) OOMKills() (uint64, error)                    { return s.OOMKillCount, nil }
 
 func (s *Snapshot) LargestFiles(dir string, n int) ([]File, bool, error) {

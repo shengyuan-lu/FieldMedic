@@ -1,17 +1,14 @@
-package store
+package events
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/shengyuan-lu/fieldmedic/events"
 )
 
 func open(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "fm.db"))
+	s, err := OpenStore(filepath.Join(t.TempDir(), "fm.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,16 +19,16 @@ func open(t *testing.T) *Store {
 var t0 = time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
 
 // add appends an event at t0+secs.
-func add(t *testing.T, s *Store, id int, secs int, kind events.Kind, summary string, data map[string]any) {
+func add(t *testing.T, s *Store, id int, secs int, kind Kind, summary string, data map[string]any) {
 	t.Helper()
-	e := events.Event{ID: id, Time: t0.Add(time.Duration(secs) * time.Second), Kind: kind, Summary: summary, Data: data}
+	e := Event{ID: id, Time: t0.Add(time.Duration(secs) * time.Second), Kind: kind, Summary: summary, Data: data}
 	if err := s.Append(e); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func inc(id int, kv ...any) map[string]any {
-	m := map[string]any{events.KeyIncident: id}
+	m := map[string]any{KeyIncident: id}
 	for i := 0; i+1 < len(kv); i += 2 {
 		m[kv[i].(string)] = kv[i+1]
 	}
@@ -40,10 +37,10 @@ func inc(id int, kv ...any) map[string]any {
 
 func TestAppendAndRead(t *testing.T) {
 	s := open(t)
-	add(t, s, 1, 0, events.Start, "started", nil)
-	add(t, s, 2, 1, events.Detect, "disk full", inc(1, events.KeyCheck, "disk"))
-	add(t, s, 3, 2, events.Tool, "list_processes", inc(1, "tool", "list_processes"))
-	add(t, s, 4, 3, events.Alert, "cpu", nil)
+	add(t, s, 1, 0, Start, "started", nil)
+	add(t, s, 2, 1, Detect, "disk full", inc(1, KeyCheck, "disk"))
+	add(t, s, 3, 2, Tool, "list_processes", inc(1, "tool", "list_processes"))
+	add(t, s, 4, 3, Alert, "cpu", nil)
 
 	recent, err := s.Recent(2)
 	if err != nil {
@@ -56,10 +53,10 @@ func TestAppendAndRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(evs) != 2 || evs[0].Kind != events.Detect || evs[0].Data[events.KeyCheck] != "disk" || evs[1].Data["tool"] != "list_processes" {
+	if len(evs) != 2 || evs[0].Kind != Detect || evs[0].Data[KeyCheck] != "disk" || evs[1].Data["tool"] != "list_processes" {
 		t.Fatalf("incident %+v", evs)
 	}
-	if err := s.Append(events.Event{ID: 4, Time: t0, Kind: events.Alert}); err == nil {
+	if err := s.Append(Event{ID: 4, Time: t0, Kind: Alert}); err == nil {
 		t.Fatal("duplicate id accepted")
 	}
 }
@@ -67,20 +64,20 @@ func TestAppendAndRead(t *testing.T) {
 func TestIncidentsAndStats(t *testing.T) {
 	s := open(t)
 	// 1: repaired in 12s after one rejection.
-	add(t, s, 1, 0, events.Detect, "disk", inc(1, events.KeyCheck, "disk"))
-	add(t, s, 2, 1, events.Reject, "blocked", inc(1))
-	add(t, s, 3, 2, events.Propose, "log filled the disk", inc(1, events.KeyInputTokens, 1000, events.KeyOutputTokens, 50))
-	add(t, s, 4, 3, events.Execute, "ran", inc(1))
-	add(t, s, 5, 12, events.Verify, "repaired", inc(1, "seconds", 12.0))
+	add(t, s, 1, 0, Detect, "disk", inc(1, KeyCheck, "disk"))
+	add(t, s, 2, 1, Reject, "blocked", inc(1))
+	add(t, s, 3, 2, Propose, "log filled the disk", inc(1, KeyInputTokens, 1000, KeyOutputTokens, 50))
+	add(t, s, 4, 3, Execute, "ran", inc(1))
+	add(t, s, 5, 12, Verify, "repaired", inc(1, "seconds", 12.0))
 	// 2: escalated.
-	add(t, s, 6, 20, events.Detect, "cpu", inc(2, events.KeyCheck, "cpu"))
-	add(t, s, 7, 21, events.Propose, "dnf refresh", inc(2, events.KeyInputTokens, 500, events.KeyOutputTokens, 20))
-	add(t, s, 8, 22, events.Escalate, "operator", inc(2))
+	add(t, s, 6, 20, Detect, "cpu", inc(2, KeyCheck, "cpu"))
+	add(t, s, 7, 21, Propose, "dnf refresh", inc(2, KeyInputTokens, 500, KeyOutputTokens, 20))
+	add(t, s, 8, 22, Escalate, "operator", inc(2))
 	// 3: cleared on its own. 4: still open.
-	add(t, s, 9, 30, events.Detect, "memory", inc(3, events.KeyCheck, "memory"))
-	add(t, s, 10, 31, events.Resolve, "cleared", inc(3))
-	add(t, s, 11, 40, events.Detect, "load", inc(4, events.KeyCheck, "load"))
-	add(t, s, 12, 41, events.Alert, "unrelated", nil)
+	add(t, s, 9, 30, Detect, "memory", inc(3, KeyCheck, "memory"))
+	add(t, s, 10, 31, Resolve, "cleared", inc(3))
+	add(t, s, 11, 40, Detect, "load", inc(4, KeyCheck, "load"))
+	add(t, s, 12, 41, Alert, "unrelated", nil)
 
 	list, err := s.Incidents(10, 0)
 	if err != nil {
@@ -123,8 +120,8 @@ func TestEmptyStats(t *testing.T) {
 
 func TestPrune(t *testing.T) {
 	s := open(t)
-	add(t, s, 1, 0, events.Alert, "old", nil)
-	add(t, s, 2, 3600, events.Alert, "new", nil)
+	add(t, s, 1, 0, Alert, "old", nil)
+	add(t, s, 2, 3600, Alert, "new", nil)
 	n, err := s.Prune(t0.Add(time.Minute))
 	if err != nil || n != 1 {
 		t.Fatalf("pruned %d, %v", n, err)
@@ -134,37 +131,15 @@ func TestPrune(t *testing.T) {
 	}
 }
 
-func TestImport(t *testing.T) {
-	s := open(t)
-	jsonl := `{"id":50,"time":"2026-10-03T12:00:00Z","kind":"detect","summary":"disk","data":{"incident":1,"check":"disk"}}
-{"id":51,"time":"2026-10-03T12:00:01Z","kind":"observe","summary":"reading"}
-{"id":52,"time":"2026-10-03T12:00:02Z","kind":"verify","summary":"fixed","data":{"incident":1,"seconds":2}}
-`
-	n, err := s.Import(strings.NewReader(jsonl))
-	if err != nil || n != 2 {
-		t.Fatalf("imported %d, %v", n, err)
-	}
-	evs, _ := s.Incident(1)
-	if len(evs) != 2 || evs[0].ID != 1 || evs[1].ID != 2 || evs[1].Kind != events.Verify {
-		t.Fatalf("got %+v", evs)
-	}
-	if _, err := s.Import(strings.NewReader(jsonl)); err == nil {
-		t.Fatal("import into a non-empty store")
-	}
-	if _, err := open(t).Import(strings.NewReader("{broken")); err == nil {
-		t.Fatal("want error for a malformed line")
-	}
-}
-
 func TestReopenKeepsData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fm.db")
-	s, err := Open(path)
+	s, err := OpenStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	add(t, s, 1, 0, events.Alert, "kept", nil)
+	add(t, s, 1, 0, Alert, "kept", nil)
 	s.Close()
-	s, err = Open(path)
+	s, err = OpenStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}

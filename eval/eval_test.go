@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shengyuan-lu/fieldmedic/harness"
+	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
@@ -23,7 +23,7 @@ func TestScenariosAreConsistent(t *testing.T) {
 			t.Errorf("duplicate scenario %s", s.Name)
 		}
 		names[s.Name] = true
-		if s.Briefing == "" || harness.FirstCall(s.Check) == nil || len(s.Expect) == 0 || len(s.Machine.Procs) == 0 {
+		if s.Briefing == "" || agent.FirstCall(s.Check) == nil || len(s.Expect) == 0 || len(s.Machine.Procs) == 0 {
 			t.Errorf("%s: incomplete", s.Name)
 		}
 		for _, e := range s.Expect {

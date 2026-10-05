@@ -1,4 +1,4 @@
-package metrics
+package events
 
 import (
 	"io"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestRecordExportsCheckValues(t *testing.T) {
-	m := New()
+	m := NewMetrics()
 	m.Record("observe", map[string]any{"check": "disk", "used_pct": 42.5, "path": "/"})
 	m.Record("alert", map[string]any{"check": "disk"})
 

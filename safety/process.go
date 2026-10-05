@@ -14,7 +14,6 @@ import (
 // Names are /proc/PID/comm, which the kernel cuts to 15 characters, so most match by prefix.
 var protected = []string{"systemd", "sshd", "dockerd", "containerd", "docker-proxy"}
 
-// Protected reports whether a process with this name is off limits.
 func Protected(name string) bool {
 	for _, p := range protected {
 		if strings.HasPrefix(name, p) {

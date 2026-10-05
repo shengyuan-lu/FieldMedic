@@ -1,4 +1,4 @@
-package containers
+package host
 
 import (
 	"context"
@@ -16,7 +16,7 @@ func frame(stream byte, s string) []byte {
 }
 
 // engine fakes the Docker Engine API with three containers.
-func engine(t *testing.T) (Client, *[]string) {
+func engine(t *testing.T) (Docker, *[]string) {
 	var restarted []string
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +53,7 @@ func engine(t *testing.T) (Client, *[]string) {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return Client{URL: srv.URL}, &restarted
+	return Docker{URL: srv.URL}, &restarted
 }
 
 func TestListUsesOneCall(t *testing.T) {

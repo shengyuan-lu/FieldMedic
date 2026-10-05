@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // MemoryHog holds enough memory to push host usage to TargetPct, capped at MaxBytes
@@ -22,7 +22,7 @@ func (m *MemoryHog) Description() string {
 }
 
 func (m *MemoryHog) Start() error {
-	info, err := sysinfo.ReadMemory()
+	info, err := host.ReadMemory()
 	if err != nil {
 		return err
 	}

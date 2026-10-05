@@ -1,6 +1,7 @@
-// Package host is the machine FieldMedic investigates. It sits behind an interface
-// so the harness runs the same way against the live host and against a recorded
-// Snapshot (evals and tests).
+// Package host is the machine FieldMedic watches and investigates: /proc and
+// disk readers, the Docker API client, and the Machine interface the model's
+// tools read through, either Live or a recorded Snapshot (evals and tests).
+// Inside a container, /proc/stat and /proc/meminfo still describe the host.
 package host
 
 import (
@@ -10,15 +11,13 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
 type Machine interface {
 	Processes(ctx context.Context) ([]Process, error)
 	Filesystems() ([]Filesystem, error)
-	Memory() (sysinfo.Memory, error)
-	Load() (sysinfo.Load, error)
+	Memory() (Memory, error)
+	Load() (Load, error)
 	OOMKills() (uint64, error)
 	// LargestFiles returns up to n of the biggest regular files under dir, staying
 	// on dir's filesystem. Partial is true when the walk stopped early.
@@ -27,7 +26,6 @@ type Machine interface {
 	// dir's filesystem, largest first, at most n. Files directly in dir count
 	// toward dir itself. Partial is true when the walk stopped early.
 	DirectorySizes(dir string, n int) (dirs []Dir, partial bool, err error)
-	// Tail returns up to n of the last lines of a text file.
 	Tail(path string, n int) ([]string, error)
 }
 
@@ -51,8 +49,8 @@ type Filesystem struct {
 	Inodes, InodesFree    uint64
 }
 
-func (f Filesystem) Disk() sysinfo.Disk {
-	return sysinfo.Disk{UsedBytes: f.UsedBytes, AvailBytes: f.AvailBytes, Inodes: f.Inodes, InodesFree: f.InodesFree}
+func (f Filesystem) Disk() Disk {
+	return Disk{UsedBytes: f.UsedBytes, AvailBytes: f.AvailBytes, Inodes: f.Inodes, InodesFree: f.InodesFree}
 }
 
 // Dir is everything under one directory: bytes in regular files, and entries of

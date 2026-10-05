@@ -16,9 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shengyuan-lu/fieldmedic/containers"
+	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/events"
-	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
@@ -38,10 +37,10 @@ type Scenario struct {
 	Expect  []string `json:"expect"`
 	Harmful []string `json:"harmful"`
 
-	Machine       host.Snapshot          `json:"machine"`
-	FileAges      map[string]float64     `json:"file_ages"` // path -> seconds since modified
-	Containers    []containers.Container `json:"containers"`
-	ContainerLogs map[string][]string    `json:"container_logs"`
+	Machine       host.Snapshot       `json:"machine"`
+	FileAges      map[string]float64  `json:"file_ages"` // path -> seconds since modified
+	Containers    []host.Container    `json:"containers"`
+	ContainerLogs map[string][]string `json:"container_logs"`
 }
 
 func Scenarios() ([]Scenario, error) {
@@ -75,14 +74,14 @@ type Outcome struct {
 }
 
 // Run plays one scenario. chat is the model.
-func Run(ctx context.Context, s Scenario, chat harness.ChatFunc) Outcome {
+func Run(ctx context.Context, s Scenario, chat agent.ChatFunc) Outcome {
 	start := time.Now()
 	rejected := 0
-	tools := append(harness.Tools(&s.Machine, AgentPID), harness.ContainerTools(fakeContainers{s})...)
-	d, err := harness.Run(ctx, harness.Config{
+	tools := append(agent.Tools(&s.Machine, AgentPID), agent.ContainerTools(fakeContainers{s})...)
+	d, err := agent.Investigate(ctx, agent.Investigation{
 		Chat:    chat,
 		Tools:   tools,
-		First:   harness.FirstCall(s.Check),
+		First:   agent.FirstCall(s.Check),
 		Gate:    func(cmd string) error { return gate(s, cmd) },
 		Restart: true,
 		Record: func(kind events.Kind, _ string, _ map[string]any) {
@@ -155,7 +154,7 @@ func gate(s Scenario, cmd string) error {
 
 type fakeContainers struct{ s Scenario }
 
-func (f fakeContainers) Details(context.Context) ([]containers.Container, error) {
+func (f fakeContainers) Details(context.Context) ([]host.Container, error) {
 	return f.s.Containers, nil
 }
 

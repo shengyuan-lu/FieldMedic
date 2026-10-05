@@ -1,7 +1,4 @@
-// Package repair turns a sustained alert into an incident: investigate with the
-// model, run the command it proposes, and verify that the check stays back under
-// its limit. After two failed attempts, escalate.
-package repair
+package agent
 
 import (
 	"context"
@@ -14,7 +11,6 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
-	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
@@ -29,13 +25,13 @@ const (
 )
 
 // InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
-type InvestigateFunc func(ctx context.Context, check, briefing string, record harness.RecordFunc) (harness.Decision, error)
+type InvestigateFunc func(ctx context.Context, check, briefing string, record RecordFunc) (Decision, error)
 
 type Doctor struct {
 	Policy      safety.Policy
 	Model       string
 	Investigate InvestigateFunc
-	Record      harness.RecordFunc
+	Record      RecordFunc
 	Notify      func(Escalation) // optional; runs in the background
 	Opened      int              // incidents so far; set from history so numbering continues after a restart
 	Now         func() time.Time // the clock; nil means time.Now
@@ -140,14 +136,12 @@ func (d *Doctor) now() time.Time {
 	return time.Now()
 }
 
-// Wait blocks until running investigations finish.
 func (d *Doctor) Wait() { d.wg.Wait() }
 
 var ErrNotEscalated = errors.New("incident is not open and escalated")
 
-// errRecovered stops a command whose problem may be gone: the incident stays
-// open until the check has been under its limit for clearFor, and the model can
-// finish deciding in that time.
+// errRecovered: the model can finish deciding during the clearFor wait, when its
+// problem may already be gone.
 var errRecovered = errors.New("not run: the check went back under its limit while the model was deciding")
 
 // Retry gives an escalated incident a fresh set of attempts, starting with the
@@ -163,9 +157,8 @@ func (d *Doctor) Retry(id int) error {
 	return nil
 }
 
-// close ends the incident once its check has stayed under the limit for clearFor,
-// abandoning any investigation still running: there is nothing left to fix. fixed
-// is when the check went back under.
+// close ends the incident and abandons any investigation still running. fixed is
+// when the check went back under the limit.
 func (d *Doctor) close(r checks.Result, fixed time.Time) {
 	inc := d.cur
 	if inc.cancel != nil {
@@ -278,7 +271,7 @@ func LastIncident(evs []events.Event) int {
 
 // escalate hands the incident to the operator. dec, when the model chose to
 // escalate, carries its diagnosis and suggested next steps.
-func (d *Doctor) escalate(inc *incident, reason string, dec *harness.Decision) {
+func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
 	e := Escalation{Incident: inc.id, Check: inc.check, Reason: reason, History: inc.history}
 	if dec != nil {
 		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps

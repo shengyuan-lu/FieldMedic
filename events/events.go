@@ -59,7 +59,7 @@ type Event struct {
 	Data    map[string]any `json:"data,omitempty"`
 }
 
-// Sink stores decisions durably; store.Store is one.
+// Sink stores decisions durably; Store is one.
 type Sink interface {
 	Append(Event) error
 }
@@ -119,14 +119,12 @@ func (l *Log) Seed(evs []Event) {
 	}
 }
 
-// Err returns the error from the most recent sink write, if it failed.
 func (l *Log) Err() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.err
 }
 
-// LastID returns the newest event's ID, or 0 if there are none.
 func (l *Log) LastID() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()

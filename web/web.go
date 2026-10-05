@@ -15,7 +15,6 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
-	"github.com/shengyuan-lu/fieldmedic/store"
 )
 
 //go:embed static
@@ -38,11 +37,11 @@ type Faults interface {
 	Stop(ctx context.Context, name string) error
 }
 
-// History answers questions about past incidents; store.Store implements it.
+// History answers questions about past incidents; events.Store implements it.
 type History interface {
-	Incidents(limit, offset int) ([]store.Incident, error)
+	Incidents(limit, offset int) ([]events.Incident, error)
 	Incident(id int) ([]events.Event, error)
-	Stats() (store.Stats, error)
+	Stats() (events.Stats, error)
 }
 
 // csrfHeader must be set on POSTs. Browsers can't add it cross-origin without a

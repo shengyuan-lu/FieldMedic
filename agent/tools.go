@@ -1,4 +1,4 @@
-package harness
+package agent
 
 import (
 	"cmp"
@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shengyuan-lu/fieldmedic/containers"
 	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
@@ -282,9 +281,9 @@ func humanAge(secs float64) string {
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
-// ContainerReader reads container state; containers.Client is one.
+// ContainerReader reads container state; host.Docker is one.
 type ContainerReader interface {
-	Details(ctx context.Context) ([]containers.Container, error)
+	Details(ctx context.Context) ([]host.Container, error)
 	Logs(ctx context.Context, name string, n int) ([]string, error)
 }
 

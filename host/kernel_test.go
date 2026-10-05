@@ -1,4 +1,4 @@
-package sysinfo
+package host
 
 import (
 	"strings"
@@ -35,7 +35,7 @@ proc /proc proc rw 0 0
 /dev/vda1 / xfs rw 0 0
 /dev/vdb /data ext4 rw 0 0
 `))
-	if err != nil || len(fs) != 2 || fs[0].Path != "/" || fs[1] != (Filesystem{"/dev/vdb", "/data", "ext4"}) {
+	if err != nil || len(fs) != 2 || fs[0].Path != "/" || fs[1] != (DiskFS{"/dev/vdb", "/data", "ext4"}) {
 		t.Fatalf("got %+v, %v", fs, err)
 	}
 }

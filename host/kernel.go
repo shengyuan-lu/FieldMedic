@@ -1,4 +1,4 @@
-package sysinfo
+package host
 
 import (
 	"bufio"
@@ -69,7 +69,6 @@ func parseVmstat(r io.Reader, key string) (uint64, error) {
 	return 0, fmt.Errorf("vmstat: no %s", key)
 }
 
-// Uptime returns how long the host has been up.
 func Uptime() (time.Duration, error) {
 	b, err := os.ReadFile("/proc/uptime")
 	if err != nil {
@@ -83,8 +82,8 @@ func Uptime() (time.Duration, error) {
 	return time.Duration(v * float64(time.Second)), nil
 }
 
-// Filesystem is a disk-backed filesystem and where the host has it attached.
-type Filesystem struct {
+// DiskFS is a disk-backed filesystem and where the host has it attached.
+type DiskFS struct {
 	Device, Path, Type string
 }
 
@@ -93,7 +92,7 @@ var diskTypes = map[string]bool{"ext2": true, "ext3": true, "ext4": true, "xfs":
 
 // Filesystems lists the host's disk-backed filesystems. With the host's PID
 // namespace, init's table is the host's rather than the container's.
-func Filesystems() ([]Filesystem, error) {
+func Filesystems() ([]DiskFS, error) {
 	f, err := os.Open("/proc/1/mounts")
 	if err != nil {
 		return nil, err
@@ -102,8 +101,8 @@ func Filesystems() ([]Filesystem, error) {
 	return parseFilesystems(f)
 }
 
-func parseFilesystems(r io.Reader) ([]Filesystem, error) {
-	var out []Filesystem
+func parseFilesystems(r io.Reader) ([]DiskFS, error) {
+	var out []DiskFS
 	seen := map[string]bool{}
 	s := bufio.NewScanner(r)
 	for s.Scan() {
@@ -112,7 +111,7 @@ func parseFilesystems(r io.Reader) ([]Filesystem, error) {
 			continue
 		}
 		seen[f[1]] = true
-		out = append(out, Filesystem{Device: f[0], Path: f[1], Type: f[2]})
+		out = append(out, DiskFS{Device: f[0], Path: f[1], Type: f[2]})
 	}
 	return out, s.Err()
 }

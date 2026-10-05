@@ -1,18 +1,12 @@
-// Package store keeps every decision the agent makes in SQLite, so history
-// survives restarts and can be queried: incidents, time to repair, model cost.
-package store
+package events
 
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go, so the binary stays static
-
-	"github.com/shengyuan-lu/fieldmedic/events"
 )
 
 const schema = `
@@ -28,11 +22,12 @@ CREATE INDEX IF NOT EXISTS events_incident ON events (incident);
 CREATE INDEX IF NOT EXISTS events_time ON events (time);
 `
 
+// Store keeps every decision in SQLite, so history survives restarts.
 type Store struct {
 	db *sql.DB
 }
 
-func Open(path string) (*Store, error) {
+func OpenStore(path string) (*Store, error) {
 	// WAL lets the dashboard read while the agent writes; busy_timeout rides out
 	// the brief locks that remain.
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)")
@@ -49,7 +44,7 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) Append(e events.Event) error {
+func (s *Store) Append(e Event) error {
 	data, err := json.Marshal(e.Data)
 	if err != nil {
 		return err
@@ -60,12 +55,12 @@ func (s *Store) Append(e events.Event) error {
 }
 
 // Recent returns the newest n events, oldest first.
-func (s *Store) Recent(n int) ([]events.Event, error) {
+func (s *Store) Recent(n int) ([]Event, error) {
 	return s.query(`SELECT * FROM (SELECT id, time, kind, summary, data FROM events ORDER BY id DESC LIMIT ?) ORDER BY id`, n)
 }
 
 // Incident returns every event of one incident, oldest first.
-func (s *Store) Incident(id int) ([]events.Event, error) {
+func (s *Store) Incident(id int) ([]Event, error) {
 	return s.query(`SELECT id, time, kind, summary, data FROM events WHERE incident = ? ORDER BY id`, id)
 }
 
@@ -78,51 +73,15 @@ func (s *Store) Prune(cutoff time.Time) (int64, error) {
 	return res.RowsAffected()
 }
 
-// Import copies events from a JSONL audit log (the format before this store)
-// into an empty store, renumbering them. It reports how many it copied.
-func (s *Store) Import(r io.Reader) (int, error) {
-	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM events`).Scan(&n); err != nil {
-		return 0, err
-	}
-	if n > 0 {
-		return 0, errors.New("store: import needs an empty store")
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	dec := json.NewDecoder(r)
-	for {
-		var e events.Event
-		if err := dec.Decode(&e); err == io.EOF {
-			break
-		} else if err != nil {
-			return 0, fmt.Errorf("store: import line %d: %w", n+1, err)
-		}
-		if e.Kind == events.Observe { // older logs kept readings
-			continue
-		}
-		n++
-		data, _ := json.Marshal(e.Data)
-		if _, err := tx.Exec(`INSERT INTO events (id, time, kind, summary, data, incident) VALUES (?, ?, ?, ?, ?, ?)`,
-			n, e.Time.UTC().Format(time.RFC3339Nano), e.Kind, e.Summary, data, incidentOf(e)); err != nil {
-			return 0, err
-		}
-	}
-	return n, tx.Commit()
-}
-
-func (s *Store) query(q string, args ...any) ([]events.Event, error) {
+func (s *Store) query(q string, args ...any) ([]Event, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []events.Event{}
+	out := []Event{}
 	for rows.Next() {
-		var e events.Event
+		var e Event
 		var ts, data string
 		if err := rows.Scan(&e.ID, &ts, &e.Kind, &e.Summary, &data); err != nil {
 			return nil, err
@@ -138,8 +97,8 @@ func (s *Store) query(q string, args ...any) ([]events.Event, error) {
 	return out, rows.Err()
 }
 
-func incidentOf(e events.Event) any {
-	switch id := e.Data[events.KeyIncident].(type) {
+func incidentOf(e Event) any {
+	switch id := e.Data[KeyIncident].(type) {
 	case int:
 		return id
 	case float64:

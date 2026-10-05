@@ -139,6 +139,11 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		if apiErr != nil && apiErr.RetryAfter > 0 {
 			d = apiErr.RetryAfter
 		}
+		// Waiting past the deadline would only hide why the call failed, as when
+		// the daily token quota runs out and Groq asks for minutes.
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < d {
+			return msg, usage, err
+		}
 		select {
 		case <-ctx.Done():
 			return Message{}, Usage{}, ctx.Err()

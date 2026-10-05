@@ -1,4 +1,4 @@
-package repair
+package agent
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
-	"github.com/shengyuan-lu/fieldmedic/harness"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
@@ -32,7 +31,7 @@ type fixture struct {
 
 // newFixture returns a Doctor over a sandbox holding big.log. Each investigation
 // returns the next decision; "SB" in a command stands for the sandbox.
-func newFixture(t *testing.T, decisions ...harness.Decision) *fixture {
+func newFixture(t *testing.T, decisions ...Decision) *fixture {
 	f := &fixture{now: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)}
 	start := f.now
 	sb := t.TempDir()
@@ -45,13 +44,13 @@ func newFixture(t *testing.T, decisions ...harness.Decision) *fixture {
 			defer f.mu.Unlock()
 			return f.now
 		},
-		Investigate: func(_ context.Context, _, brief string, record harness.RecordFunc) (harness.Decision, error) {
+		Investigate: func(_ context.Context, _, brief string, record RecordFunc) (Decision, error) {
 			f.mu.Lock()
 			f.briefings = append(f.briefings, brief)
 			f.mu.Unlock()
 			record(events.Tool, "list_processes", map[string]any{"tool": "list_processes"})
 			if len(decisions) == 0 {
-				return harness.Decision{Usage: llm.Usage{Input: 5}}, harness.ErrNoDecision
+				return Decision{Usage: llm.Usage{Input: 5}}, ErrNoDecision
 			}
 			dec := decisions[0]
 			decisions = decisions[1:]
@@ -104,8 +103,8 @@ func reading(pct float64) checks.Result {
 	return checks.Result{Summary: fmt.Sprintf("Disk / %.1f%% used", pct), Data: map[string]any{checks.UsedPct: pct}}
 }
 
-func repairWith(cmd string) harness.Decision {
-	return harness.Decision{Diagnosis: "log filled the disk", Command: cmd, Confidence: 0.9, Risk: harness.RiskLow, Thinking: "big.log is huge"}
+func repairWith(cmd string) Decision {
+	return Decision{Diagnosis: "log filled the disk", Command: cmd, Confidence: 0.9, Risk: RiskLow, Thinking: "big.log is huge"}
 }
 
 func TestRepairsAndVerifies(t *testing.T) {
@@ -134,7 +133,7 @@ func TestRepairsAndVerifies(t *testing.T) {
 }
 
 func TestModelEscalates(t *testing.T) {
-	f := newFixture(t, harness.Decision{Diagnosis: "dnf refresh", Escalate: true, Reason: "finishes on its own", NextSteps: []string{"wait"}})
+	f := newFixture(t, Decision{Diagnosis: "dnf refresh", Escalate: true, Reason: "finishes on its own", NextSteps: []string{"wait"}})
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	f.at(60, "disk", 95) // gave up: no new investigation
@@ -194,7 +193,7 @@ func TestInvestigationErrorEscalates(t *testing.T) {
 func TestRecoveryCancelsInvestigation(t *testing.T) {
 	started, canceled := make(chan struct{}), make(chan struct{})
 	f := newFixture(t)
-	f.d.Investigate = func(ctx context.Context, _, _ string, record harness.RecordFunc) (harness.Decision, error) {
+	f.d.Investigate = func(ctx context.Context, _, _ string, record RecordFunc) (Decision, error) {
 		close(started)
 		<-ctx.Done()
 		close(canceled)
@@ -216,7 +215,7 @@ func TestRecoveryCancelsInvestigation(t *testing.T) {
 }
 
 func TestNewIncidentAfterEscalation(t *testing.T) {
-	f := newFixture(t, harness.Decision{Escalate: true}, repairWith("rm SB/big.log"))
+	f := newFixture(t, Decision{Escalate: true}, repairWith("rm SB/big.log"))
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	f.at(11, "disk", 40)
@@ -293,7 +292,7 @@ func TestOneGoodReadingDoesNotClose(t *testing.T) {
 func TestNoCommandOnceBackUnder(t *testing.T) {
 	f := newFixture(t)
 	release := make(chan struct{})
-	f.d.Investigate = func(context.Context, string, string, harness.RecordFunc) (harness.Decision, error) {
+	f.d.Investigate = func(context.Context, string, string, RecordFunc) (Decision, error) {
 		<-release
 		return repairWith("rm " + filepath.Join(f.d.Policy.Sandbox, "big.log")), nil
 	}
@@ -330,7 +329,7 @@ func TestLastIncident(t *testing.T) {
 }
 
 func TestOperatorRetry(t *testing.T) {
-	f := newFixture(t, harness.Decision{Escalate: true}, repairWith("rm SB/big.log"))
+	f := newFixture(t, Decision{Escalate: true}, repairWith("rm SB/big.log"))
 	if err := f.d.Retry(1); !errors.Is(err, ErrNotEscalated) {
 		t.Fatalf("retry with no incident: %v", err)
 	}

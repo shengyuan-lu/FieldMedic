@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 type CPU struct{ Sample time.Duration }
@@ -13,7 +13,7 @@ type CPU struct{ Sample time.Duration }
 func (CPU) Name() string { return "cpu" }
 
 func (c CPU) Run(ctx context.Context) (Result, error) {
-	p, err := sysinfo.CPUUsedPct(ctx, c.Sample)
+	p, err := host.CPUUsedPct(ctx, c.Sample)
 	if err != nil {
 		return Result{}, err
 	}

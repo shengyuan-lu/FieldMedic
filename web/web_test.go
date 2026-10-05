@@ -14,11 +14,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
-	"github.com/shengyuan-lu/fieldmedic/harness"
-	"github.com/shengyuan-lu/fieldmedic/metrics"
-	"github.com/shengyuan-lu/fieldmedic/repair"
 	"github.com/shengyuan-lu/fieldmedic/safety"
-	"github.com/shengyuan-lu/fieldmedic/store"
 )
 
 type fakeFaults struct{ started []string }
@@ -33,7 +29,7 @@ func (f *fakeFaults) Start(_ context.Context, name string) error {
 func (f *fakeFaults) Stop(context.Context, string) error { return nil }
 
 func setup(t *testing.T) (*agent.Agent, *fakeFaults, Client) {
-	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: metrics.New(), Log: slog.New(slog.DiscardHandler)}
+	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: events.NewMetrics(), Log: slog.New(slog.DiscardHandler)}
 	fc := &fakeFaults{}
 	srv := httptest.NewServer(Handler(a, fc, nil))
 	t.Cleanup(srv.Close)
@@ -130,11 +126,11 @@ func TestOperatorActions(t *testing.T) {
 
 func TestOperatorRetry(t *testing.T) {
 	a, _, c := setup(t)
-	a.Doctor = &repair.Doctor{
+	a.Doctor = &agent.Doctor{
 		Policy: safety.Policy{Sandbox: t.TempDir()},
 		Record: a.Record,
-		Investigate: func(context.Context, string, string, harness.RecordFunc) (harness.Decision, error) {
-			return harness.Decision{Escalate: true, Reason: "unclear"}, nil
+		Investigate: func(context.Context, string, string, agent.RecordFunc) (agent.Decision, error) {
+			return agent.Decision{Escalate: true, Reason: "unclear"}, nil
 		},
 	}
 	ctx := context.Background()
@@ -169,7 +165,7 @@ func getJSON(t *testing.T, url string, out any) int {
 }
 
 func TestHistoryEndpoints(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "fm.db"))
+	db, err := events.OpenStore(filepath.Join(t.TempDir(), "fm.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,15 +178,15 @@ func TestHistoryEndpoints(t *testing.T) {
 	}
 	a.Record(events.Verify, "repaired", map[string]any{events.KeyIncident: 2, "seconds": 4.5})
 
-	var list []store.Incident
-	if code := getJSON(t, srv.URL+"/api/incidents?limit=2&offset=1", &list); code != 200 || len(list) != 2 || list[0].ID != 2 || list[0].Status != store.StatusRepaired {
+	var list []events.Incident
+	if code := getJSON(t, srv.URL+"/api/incidents?limit=2&offset=1", &list); code != 200 || len(list) != 2 || list[0].ID != 2 || list[0].Status != events.StatusRepaired {
 		t.Fatalf("%d %+v", code, list)
 	}
 	var evs []events.Event
 	if code := getJSON(t, srv.URL+"/api/incidents/2", &evs); code != 200 || len(evs) != 2 || evs[1].Kind != events.Verify {
 		t.Fatalf("%d %+v", code, evs)
 	}
-	var st store.Stats
+	var st events.Stats
 	if code := getJSON(t, srv.URL+"/api/stats", &st); code != 200 || st.Incidents != 3 || st.Repaired != 1 || *st.MedianSeconds != 4.5 {
 		t.Fatalf("%d %+v", code, st)
 	}

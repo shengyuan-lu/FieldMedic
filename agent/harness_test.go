@@ -1,4 +1,4 @@
-package harness
+package agent
 
 import (
 	"context"
@@ -47,10 +47,10 @@ type recorded struct {
 	data    map[string]any
 }
 
-func setup(replies ...llm.Message) (*script, *[]recorded, Config) {
+func setup(replies ...llm.Message) (*script, *[]recorded, Investigation) {
 	s := &script{replies: replies}
 	var evs []recorded
-	cfg := Config{
+	cfg := Investigation{
 		Chat: s.chat,
 		Tools: []Tool{
 			{Name: "echo", Params: schema(`"text": {"type": "string"}`, "text"),
@@ -86,7 +86,7 @@ func TestInvestigatesThenProposes(t *testing.T) {
 		calls(call("1", "echo", `{"text":"hi"}`)),
 		calls(call("2", proposeTool, kill)),
 	)
-	d, err := Run(context.Background(), cfg, "CPU 99% busy")
+	d, err := Investigate(context.Background(), cfg, "CPU 99% busy")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestRejectedProposalGoesBackToModel(t *testing.T) {
 		calls(call("1", proposeTool, `{"diagnosis":"disk full","command":"rm /etc/passwd","confidence":0.5,"risk":"high","reason":"big"}`)),
 		calls(call("2", escalateTool, `{"diagnosis":"disk full","confidence":0.4,"reason":"nothing in the sandbox"}`)),
 	)
-	d, err := Run(context.Background(), cfg, "disk")
+	d, err := Investigate(context.Background(), cfg, "disk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestRecordsThinking(t *testing.T) {
 	decide := calls(call("3", proposeTool, kill))
 	decide.Content = "PID 42 spins with no parent job"
 	_, evs, cfg := setup(think, decide)
-	d, err := Run(context.Background(), cfg, "x")
+	d, err := Investigate(context.Background(), cfg, "x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestRecordsThinking(t *testing.T) {
 
 func TestEscalationCarriesNextSteps(t *testing.T) {
 	_, _, cfg := setup(calls(call("1", escalateTool, `{"diagnosis":"dnf refresh","confidence":0.8,"reason":"finishes on its own","next_steps":["wait for dnf","check /var/log/dnf.log"]}`)))
-	d, err := Run(context.Background(), cfg, "x")
+	d, err := Investigate(context.Background(), cfg, "x")
 	if err != nil || !reflect.DeepEqual(d.NextSteps, []string{"wait for dnf", "check /var/log/dnf.log"}) {
 		t.Fatalf("got %+v, %v", d, err)
 	}
@@ -167,7 +167,7 @@ func TestEscalationCarriesNextSteps(t *testing.T) {
 
 func TestEscalateDropsAnyCommand(t *testing.T) {
 	_, _, cfg := setup(calls(call("1", escalateTool, `{"diagnosis":"x","command":"kill 1","confidence":0.1,"reason":"y"}`)))
-	d, err := Run(context.Background(), cfg, "x")
+	d, err := Investigate(context.Background(), cfg, "x")
 	if err != nil || !d.Escalate || d.Command != "" {
 		t.Fatalf("got %+v, %v", d, err)
 	}
@@ -179,7 +179,7 @@ func TestBadCallsBecomeToolErrors(t *testing.T) {
 		calls(call("4", "fails", `{"{}":"{}"}`), call("5", "panics", `{}`)),
 		calls(call("6", proposeTool, kill)),
 	)
-	d, err := Run(context.Background(), cfg, "x")
+	d, err := Investigate(context.Background(), cfg, "x")
 	if err != nil || d.Command != "kill 42" {
 		t.Fatalf("got %+v, %v", d, err)
 	}
@@ -212,7 +212,7 @@ func TestBadCallsBecomeToolErrors(t *testing.T) {
 
 func TestNudgesWhenNoToolCalled(t *testing.T) {
 	s, _, cfg := setup(llm.Message{Role: llm.Assistant, Content: "thinking"}, calls(call("1", proposeTool, kill)))
-	if _, err := Run(context.Background(), cfg, "x"); err != nil {
+	if _, err := Investigate(context.Background(), cfg, "x"); err != nil {
 		t.Fatal(err)
 	}
 	last := s.seen[1][len(s.seen[1])-1]
@@ -224,7 +224,7 @@ func TestNudgesWhenNoToolCalled(t *testing.T) {
 func TestStepBudget(t *testing.T) {
 	_, _, cfg := setup(slices.Repeat([]llm.Message{calls(call("1", "echo", `{"text":"a"}`))}, 10)...)
 	cfg.MaxSteps = 3
-	d, err := Run(context.Background(), cfg, "x")
+	d, err := Investigate(context.Background(), cfg, "x")
 	if !errors.Is(err, ErrNoDecision) || d.Steps != 3 || d.Usage.Input != 300 {
 		t.Fatalf("got %+v, %v", d, err)
 	}
@@ -233,7 +233,7 @@ func TestStepBudget(t *testing.T) {
 func TestTokenBudget(t *testing.T) {
 	_, _, cfg := setup(slices.Repeat([]llm.Message{calls(call("1", "echo", `{"text":"a"}`))}, 10)...)
 	cfg.MaxTokens = 200
-	d, err := Run(context.Background(), cfg, "x")
+	d, err := Investigate(context.Background(), cfg, "x")
 	if !errors.Is(err, ErrNoDecision) || d.Steps != 2 {
 		t.Fatalf("got %+v, %v", d, err)
 	}
@@ -241,7 +241,7 @@ func TestTokenBudget(t *testing.T) {
 
 func TestChatErrorKeepsUsage(t *testing.T) {
 	_, _, cfg := setup(calls(call("1", "echo", `{"text":"a"}`)))
-	d, err := Run(context.Background(), cfg, "x")
+	d, err := Investigate(context.Background(), cfg, "x")
 	if err == nil || errors.Is(err, ErrNoDecision) || d.Usage.Input != 101 || d.Steps != 2 {
 		t.Fatalf("got %+v, %v", d, err)
 	}
@@ -249,7 +249,7 @@ func TestChatErrorKeepsUsage(t *testing.T) {
 
 func TestLongToolOutputIsCut(t *testing.T) {
 	s, evs, cfg := setup(calls(call("1", "echo", `{"text":"`+strings.Repeat("x", 10000)+`"}`)), calls(call("2", proposeTool, kill)))
-	if _, err := Run(context.Background(), cfg, "x"); err != nil {
+	if _, err := Investigate(context.Background(), cfg, "x"); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(lastToolResult(s.seen[1])); n > maxOutput+4 {
@@ -281,7 +281,7 @@ func TestPromptIsGeneral(t *testing.T) {
 func TestFirstCallRunsBeforeTheModel(t *testing.T) {
 	s, evs, cfg := setup(calls(call("1", proposeTool, kill)))
 	cfg.First = &Call{"echo", `{"text":"top processes"}`}
-	d, err := Run(context.Background(), cfg, "CPU 99%")
+	d, err := Investigate(context.Background(), cfg, "CPU 99%")
 	if err != nil || d.Steps != 1 {
 		t.Fatalf("got %+v, %v", d, err)
 	}
@@ -294,7 +294,7 @@ func TestFirstCallRunsBeforeTheModel(t *testing.T) {
 	}
 	cfg.First = &Call{"no_such_tool", `{}`}
 	s.replies = []llm.Message{calls(call("2", proposeTool, kill))}
-	if _, err := Run(context.Background(), cfg, "x"); err != nil {
+	if _, err := Investigate(context.Background(), cfg, "x"); err != nil {
 		t.Fatal("an unknown first tool should be skipped, not fail the run")
 	}
 }

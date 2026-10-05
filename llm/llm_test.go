@@ -149,13 +149,25 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
-func TestChatStopsWaitingWhenCanceled(t *testing.T) {
+func TestChatGivesUpWhenTheWaitOutlastsTheDeadline(t *testing.T) {
 	c, n := server(t, status(429, "Retry-After", "60"))
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	start := time.Now()
 	_, _, err := c.Chat(ctx, "m", nil, nil)
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second || n.Load() != 1 {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 429 || time.Since(start) > time.Second || n.Load() != 1 {
+		t.Fatalf("got %v after %v and %d requests", err, time.Since(start), n.Load())
+	}
+}
+
+func TestChatStopsWaitingWhenCanceled(t *testing.T) {
+	c, n := server(t, status(429, "Retry-After", "60"))
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start := time.Now()
+	_, _, err := c.Chat(ctx, "m", nil, nil)
+	if !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second || n.Load() != 1 {
 		t.Fatalf("got %v after %v and %d requests", err, time.Since(start), n.Load())
 	}
 }

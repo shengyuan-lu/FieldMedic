@@ -1,4 +1,4 @@
-package harness
+package agent
 
 import (
 	"context"
@@ -9,9 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shengyuan-lu/fieldmedic/containers"
 	"github.com/shengyuan-lu/fieldmedic/host"
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
 func machine() *host.Snapshot {
@@ -24,8 +22,8 @@ func machine() *host.Snapshot {
 			{PID: 950, PPID: 1, User: "fieldmedic", Name: "fieldmedic", Command: "/fieldmedic agent", State: "S", CPUPct: 1, RSSBytes: 20 << 20},
 		},
 		Disks:        []host.Filesystem{{Path: "/", Device: "/dev/vda1", Type: "xfs", UsedBytes: 90, AvailBytes: 10, Inodes: 100, InodesFree: 75}},
-		Mem:          sysinfo.Memory{TotalBytes: 2 << 30, AvailableBytes: 1 << 30, SwapTotalBytes: 1 << 30, SwapFreeBytes: 1 << 29},
-		LoadAvg:      sysinfo.Load{Load1: 3, Load5: 2, Load15: 1, CPUs: 2},
+		Mem:          host.Memory{TotalBytes: 2 << 30, AvailableBytes: 1 << 30, SwapTotalBytes: 1 << 30, SwapFreeBytes: 1 << 29},
+		LoadAvg:      host.Load{Load1: 3, Load5: 2, Load15: 1, CPUs: 2},
 		OOMKillCount: 4,
 		Files: []host.File{
 			{Path: "/var/log/big.log", Size: 5 << 30, Modified: time.Now().Add(-2 * time.Hour)},
@@ -158,9 +156,9 @@ func TestHumanUnits(t *testing.T) {
 	}
 }
 
-type fakeContainers struct{ list []containers.Container }
+type fakeContainers struct{ list []host.Container }
 
-func (f fakeContainers) Details(context.Context) ([]containers.Container, error) { return f.list, nil }
+func (f fakeContainers) Details(context.Context) ([]host.Container, error) { return f.list, nil }
 
 func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, error) {
 	if name != "web" {
@@ -171,7 +169,7 @@ func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, e
 
 func runContainerTool(t *testing.T, name, args string) string {
 	t.Helper()
-	c := fakeContainers{list: []containers.Container{
+	c := fakeContainers{list: []host.Container{
 		{Name: "web", Image: "nginx:1", State: "running", Health: "unhealthy", Restarts: 2, Started: time.Now().Add(-3 * time.Hour)},
 		{Name: "db", Image: "postgres:17", State: "running", Health: "healthy"},
 	}}

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shengyuan-lu/fieldmedic/containers"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 func TestOOMCountsNewKillsInWindow(t *testing.T) {
@@ -73,13 +73,13 @@ func TestProcChecks(t *testing.T) {
 }
 
 func TestContainers(t *testing.T) {
-	list := []containers.Container{
+	list := []host.Container{
 		{Name: "web", State: "running", Health: "unhealthy"},
 		{Name: "db", State: "running", Health: "healthy"},
 		{Name: "job", State: "exited", ExitCode: 0},
 		{Name: "worker", State: "restarting"},
 	}
-	c := Containers{List: func(context.Context) ([]containers.Container, error) { return list, nil }}
+	c := Containers{List: func(context.Context) ([]host.Container, error) { return list, nil }}
 	r, err := c.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestContainers(t *testing.T) {
 	if r, _ := c.Run(context.Background()); r.Data[Failing] != 0.0 || r.Summary != "All 2 containers OK" {
 		t.Fatalf("got %+v", r)
 	}
-	c.List = func(context.Context) ([]containers.Container, error) { return nil, errors.New("proxy down") }
+	c.List = func(context.Context) ([]host.Container, error) { return nil, errors.New("proxy down") }
 	if _, err := c.Run(context.Background()); err == nil {
 		t.Fatal("want error")
 	}

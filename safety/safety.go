@@ -33,7 +33,7 @@ type Action struct {
 	Container string // docker restart
 }
 
-// Restarter restarts containers; containers.Client is one.
+// Restarter restarts containers; host.Docker is one.
 type Restarter interface {
 	Restart(ctx context.Context, name string) error
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // Inodes watches file slots rather than bytes: millions of tiny files can fill a
@@ -14,7 +14,7 @@ type Inodes struct{ Path string }
 func (Inodes) Name() string { return "inodes" }
 
 func (i Inodes) Run(context.Context) (Result, error) {
-	d, err := sysinfo.ReadDisk(i.Path)
+	d, err := host.ReadDisk(i.Path)
 	if err != nil {
 		return Result{}, err
 	}

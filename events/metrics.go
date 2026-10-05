@@ -1,5 +1,4 @@
-// Package metrics exposes FieldMedic's state in Prometheus format at /metrics.
-package metrics
+package events
 
 import (
 	"net/http"
@@ -7,8 +6,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-
-	"github.com/shengyuan-lu/fieldmedic/events"
 )
 
 type Metrics struct {
@@ -18,7 +15,7 @@ type Metrics struct {
 	tokens *prometheus.CounterVec
 }
 
-func New() *Metrics {
+func NewMetrics() *Metrics {
 	m := &Metrics{
 		reg: prometheus.NewRegistry(),
 		value: prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -40,19 +37,19 @@ func New() *Metrics {
 
 // Record counts an event, adds up model tokens, and exports each numeric field of a check result.
 // A nil *Metrics ignores all calls.
-func (m *Metrics) Record(kind events.Kind, data map[string]any) {
+func (m *Metrics) Record(kind Kind, data map[string]any) {
 	if m == nil {
 		return
 	}
 	m.events.WithLabelValues(string(kind)).Inc()
-	if model, ok := data[events.KeyModel].(string); ok {
-		in, _ := data[events.KeyInputTokens].(int)
-		out, _ := data[events.KeyOutputTokens].(int)
+	if model, ok := data[KeyModel].(string); ok {
+		in, _ := data[KeyInputTokens].(int)
+		out, _ := data[KeyOutputTokens].(int)
 		m.tokens.WithLabelValues(model, "input").Add(float64(in))
 		m.tokens.WithLabelValues(model, "output").Add(float64(out))
 	}
-	check, _ := data[events.KeyCheck].(string)
-	if kind != events.Observe || check == "" {
+	check, _ := data[KeyCheck].(string)
+	if kind != Observe || check == "" {
 		return
 	}
 	for k, v := range data {

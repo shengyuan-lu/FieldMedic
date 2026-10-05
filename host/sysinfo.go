@@ -1,6 +1,4 @@
-// Package sysinfo reads host resource usage. Inside a container, /proc/stat and
-// /proc/meminfo still describe the host, which is what FieldMedic watches.
-package sysinfo
+package host
 
 import (
 	"bufio"

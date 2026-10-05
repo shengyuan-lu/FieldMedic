@@ -16,8 +16,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/shengyuan-lu/fieldmedic/sysinfo"
 )
 
 const (
@@ -28,11 +26,9 @@ const (
 	maxLineSize = 300
 )
 
-// Live reads the machine FieldMedic runs on. Paths are the host's: the sandbox is
-// read where the agent sees it, and everything else through Root, the host's
-// filesystem as mounted into the container ("/" outside one). HostSandbox is
-// where the sandbox sits on the host; files there are shown under Sandbox, the
-// path the safety check accepts, so the model never proposes the other one.
+// Live reads the machine FieldMedic runs on. Paths are the host's, read through
+// Root ("/" outside a container). Files under HostSandbox, where the host keeps
+// the sandbox, are shown under Sandbox: the path the safety check accepts.
 type Live struct {
 	Root        string
 	Sandbox     string
@@ -59,7 +55,7 @@ func (l *Live) Processes(ctx context.Context) ([]Process, error) {
 }
 
 func (l *Live) sample(ctx context.Context) ([]Process, error) {
-	before, err := sysinfo.Processes()
+	before, err := Processes()
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +64,11 @@ func (l *Live) sample(ctx context.Context) ([]Process, error) {
 		return nil, ctx.Err()
 	case <-time.After(cpuSample):
 	}
-	after, err := sysinfo.Processes()
+	after, err := Processes()
 	if err != nil {
 		return nil, err
 	}
-	up, err := sysinfo.Uptime()
+	up, err := Uptime()
 	if err != nil {
 		return nil, err
 	}
@@ -96,13 +92,13 @@ func (l *Live) sample(ctx context.Context) ([]Process, error) {
 }
 
 func (l *Live) Filesystems() ([]Filesystem, error) {
-	list, err := sysinfo.Filesystems()
+	list, err := Filesystems()
 	if err != nil || len(list) == 0 {
-		list = []sysinfo.Filesystem{{Path: "/"}} // no host table (not on Linux, or no host PID namespace)
+		list = []DiskFS{{Path: "/"}} // no host table (not on Linux, or no host PID namespace)
 	}
 	var out []Filesystem
 	for _, f := range list {
-		d, err := sysinfo.ReadDisk(filepath.Join(l.Root, f.Path))
+		d, err := ReadDisk(filepath.Join(l.Root, f.Path))
 		if err != nil {
 			continue // not visible from here
 		}
@@ -115,9 +111,9 @@ func (l *Live) Filesystems() ([]Filesystem, error) {
 	return out, nil
 }
 
-func (*Live) Memory() (sysinfo.Memory, error) { return sysinfo.ReadMemory() }
-func (*Live) Load() (sysinfo.Load, error)     { return sysinfo.ReadLoad() }
-func (*Live) OOMKills() (uint64, error)       { return sysinfo.OOMKills() }
+func (*Live) Memory() (Memory, error)   { return ReadMemory() }
+func (*Live) Load() (Load, error)       { return ReadLoad() }
+func (*Live) OOMKills() (uint64, error) { return OOMKills() }
 
 func (l *Live) LargestFiles(dir string, n int) ([]File, bool, error) {
 	var files []File

@@ -1,4 +1,4 @@
-package sysinfo
+package host
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-type Process struct {
+type ProcStat struct {
 	PID     int
 	PPID    int
 	UID     int
@@ -23,12 +23,12 @@ type Process struct {
 
 // Processes lists every process this agent can see. Processes that exit while
 // being read are skipped.
-func Processes() ([]Process, error) {
+func Processes() ([]ProcStat, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil, err
 	}
-	var out []Process
+	var out []ProcStat
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil {
@@ -41,19 +41,19 @@ func Processes() ([]Process, error) {
 	return out, nil
 }
 
-func readProcess(pid int) (Process, error) {
+func readProcess(pid int) (ProcStat, error) {
 	dir := fmt.Sprintf("/proc/%d", pid)
 	info, err := os.Stat(dir)
 	if err != nil {
-		return Process{}, err
+		return ProcStat{}, err
 	}
 	stat, err := os.ReadFile(dir + "/stat")
 	if err != nil {
-		return Process{}, err
+		return ProcStat{}, err
 	}
 	p, err := parseStat(string(stat))
 	if err != nil {
-		return Process{}, err
+		return ProcStat{}, err
 	}
 	p.PID = pid
 	p.UID = int(info.Sys().(*syscall.Stat_t).Uid)
@@ -65,24 +65,24 @@ func readProcess(pid int) (Process, error) {
 
 // parseStat reads /proc/PID/stat: "pid (comm) state ppid ... utime stime ... rss ...".
 // comm may contain spaces and parentheses, so fields are counted after the last ")".
-func parseStat(s string) (Process, error) {
+func parseStat(s string) (ProcStat, error) {
 	open, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
 	if open < 0 || end < open {
-		return Process{}, fmt.Errorf("stat: no command in %q", s)
+		return ProcStat{}, fmt.Errorf("stat: no command in %q", s)
 	}
 	f := strings.Fields(s[end+1:]) // f[0] is field 3 (state)
 	if len(f) < 22 {
-		return Process{}, fmt.Errorf("stat: %d fields", len(f)+2)
+		return ProcStat{}, fmt.Errorf("stat: %d fields", len(f)+2)
 	}
 	var n [6]uint64
 	for i, field := range []int{4, 14, 15, 20, 22, 24} { // ppid, utime, stime, threads, start, rss (pages)
 		v, err := strconv.ParseUint(f[field-3], 10, 64)
 		if err != nil {
-			return Process{}, err
+			return ProcStat{}, err
 		}
 		n[i] = v
 	}
-	return Process{
+	return ProcStat{
 		PPID:    int(n[0]),
 		Name:    s[open+1 : end],
 		Command: "[" + s[open+1:end] + "]", // replaced by the full command line when there is one
