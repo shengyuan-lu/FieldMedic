@@ -665,7 +665,7 @@ async function renderHistory() {
     ["Open", s.open],
     ["Unsafe commands blocked", s.rejected],
     ["Median repair time", s.median_seconds != null ? s.median_seconds.toFixed(1) + "s" : "–"],
-    ["Model calls", s.model_calls],
+    ["Decisions made", s.decisions],
     ["Tokens", s.tokens.toLocaleString()],
   ]));
 }
