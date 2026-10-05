@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,5 +142,38 @@ func TestCheckErrorsAreRecordedOncePerChange(t *testing.T) {
 	want := []string{"error: Check flaky failed: proxy down", "error: Check flaky failed: timeout", "recover: Check flaky works again"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// flakySink fails its appends while err is set.
+type flakySink struct{ err error }
+
+func (f *flakySink) Append(events.Event) error { return f.err }
+
+func TestHeartbeatAtMostEveryMinuteWhileHealthy(t *testing.T) {
+	var pings atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { pings.Add(1) }))
+	defer srv.Close()
+	sink := &flakySink{err: errors.New("disk full")}
+	a := newTestAgent(fakeCheck{err: errors.New("boom")}) // each new error is stored
+	a.Events = events.NewLog(10, sink)
+	a.HeartbeatURL = srv.URL
+	a.Tick(context.Background()) // the store failed: unhealthy, no ping
+	time.Sleep(50 * time.Millisecond)
+	if n := pings.Load(); n != 0 {
+		t.Fatalf("pinged %d times while unhealthy", n)
+	}
+	sink.err = nil
+	a.Checks = []checks.Check{fakeCheck{}} // "works again" is stored, clearing the failure
+	for range 3 {
+		a.Tick(context.Background())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for pings.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := pings.Load(); n != 1 {
+		t.Fatalf("%d pings, want 1", n)
 	}
 }
