@@ -533,9 +533,10 @@ function rejectView(r) {
   return li;
 }
 
-function thought(text) {
+// thought is the model's reasoning; empty parts are left out.
+function thought(...parts) {
   const q = el("blockquote", "thinking");
-  q.append(el("span", "label", "Reasoning"), el("p", "", text));
+  q.append(el("span", "label", "Reasoning"), ...parts.filter(Boolean).map((t) => el("p", "", t)));
   return q;
 }
 
@@ -553,11 +554,11 @@ function failureView(a) {
 
 function decisionView(a) {
   const d = a.decision;
-  const box = entry("decision", d.command ? "Decision: run a fix" : "Decision: ask a person", d.time);
+  const box = entry("decision", d.command ? "Agent Decision: run a fix" : "Agent Decision: ask a person", d.time);
   box.append(el("p", "diagnosis", capitalize(d.summary)));
   if (d.command && !a.ran) box.append(el("code", "", d.command));
-  if (d.reason) box.append(el("p", "small", (d.command ? "Why this fixes it: " : "Why it didn't act: ") + d.reason));
-  if (d.thinking) box.append(thought(d.thinking));
+  // Why it chose this, then how it got there.
+  if (d.reason || d.thinking) box.append(thought(d.reason, d.thinking));
   const chips = el("div", "chips");
   for (const t of [
     d.confidence !== undefined && `${Math.round(d.confidence * 100)}% confident`,
