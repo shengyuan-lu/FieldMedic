@@ -1,6 +1,6 @@
-HOST := $(or $(FIELDMEDIC_HOST),lus20@157.230.175.5)
+HOST := $(or $(FIELDMEDIC_HOST),lus20@$(shell cat deploy/host))
 
-.PHONY: test run smoke e2e eval ship deploy rollback install logs dashboard ssh status events faults inject recover
+.PHONY: test run smoke e2e eval ship provision deploy rollback install logs dashboard ssh status events faults inject recover
 
 test:
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
@@ -31,6 +31,10 @@ ship:
 	sleep 10; gh pr checks --watch --interval 10
 	gh pr merge --merge
 	git pull --ff-only origin main
+
+# Set up a fresh droplet and make it the deploy target (needs GROQ_API_KEY): make provision IP=…
+provision:
+	scripts/provision.sh $(IP)
 
 deploy:
 	gh workflow run Deploy

@@ -3,6 +3,7 @@
 #   fresh droplet: ssh root@HOST 'bash -s' < scripts/bootstrap.sh
 #   re-run:        ssh lus20@HOST 'sudo bash -s' < scripts/bootstrap.sh
 set -euo pipefail
+grep -qx 'ID="centos"' /etc/os-release || { echo "needs CentOS Stream 10 (dnf, SELinux)"; exit 1; }
 
 repo=git@github.com:shengyuan-lu/FieldMedic.git
 developers=(
