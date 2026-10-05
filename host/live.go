@@ -26,11 +26,9 @@ const (
 	maxLineSize = 300
 )
 
-// Live reads the machine FieldMedic runs on. Paths are the host's: the sandbox is
-// read where the agent sees it, and everything else through Root, the host's
-// filesystem as mounted into the container ("/" outside one). HostSandbox is
-// where the sandbox sits on the host; files there are shown under Sandbox, the
-// path the safety check accepts, so the model never proposes the other one.
+// Live reads the machine FieldMedic runs on. Paths are the host's, read through
+// Root ("/" outside a container). Files under HostSandbox, where the host keeps
+// the sandbox, are shown under Sandbox: the path the safety check accepts.
 type Live struct {
 	Root        string
 	Sandbox     string

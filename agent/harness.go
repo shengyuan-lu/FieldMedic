@@ -46,7 +46,6 @@ type Investigation struct {
 	MaxTokens int // input + output across the loop
 }
 
-// Call is one tool call by name, with its arguments as JSON.
 type Call struct{ Tool, Args string }
 
 // FirstCall is the step an investigation of check almost always starts with.

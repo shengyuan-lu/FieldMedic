@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -130,8 +129,7 @@ func newDoctor(a *agent.Agent, key string, history *events.Log, docker *host.Doc
 // retention is how long decisions stay in the store.
 const retention = 90 * 24 * time.Hour
 
-// openStore opens the database named by FIELDMEDIC_DB, if any. On first use it
-// imports events.jsonl from the same directory, the audit log before the store.
+// openStore opens the database named by FIELDMEDIC_DB, if any, and prunes it.
 func openStore(log *slog.Logger) (*events.Store, error) {
 	path := os.Getenv("FIELDMEDIC_DB")
 	if path == "" {
@@ -140,12 +138,6 @@ func openStore(log *slog.Logger) (*events.Store, error) {
 	db, err := events.OpenStore(path)
 	if err != nil {
 		return nil, err
-	}
-	if f, err := os.Open(filepath.Join(filepath.Dir(path), "events.jsonl")); err == nil {
-		if n, err := db.Import(f); err == nil {
-			log.Info("imported the old audit log", "events", n)
-		}
-		f.Close()
 	}
 	if n, err := db.Prune(time.Now().Add(-retention)); err != nil {
 		log.Warn("pruning the store failed", "err", err)

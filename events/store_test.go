@@ -2,7 +2,6 @@ package events
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -129,28 +128,6 @@ func TestPrune(t *testing.T) {
 	}
 	if evs, _ := s.Recent(10); len(evs) != 1 || evs[0].Summary != "new" {
 		t.Fatalf("left %+v", evs)
-	}
-}
-
-func TestImport(t *testing.T) {
-	s := open(t)
-	jsonl := `{"id":50,"time":"2026-10-03T12:00:00Z","kind":"detect","summary":"disk","data":{"incident":1,"check":"disk"}}
-{"id":51,"time":"2026-10-03T12:00:01Z","kind":"observe","summary":"reading"}
-{"id":52,"time":"2026-10-03T12:00:02Z","kind":"verify","summary":"fixed","data":{"incident":1,"seconds":2}}
-`
-	n, err := s.Import(strings.NewReader(jsonl))
-	if err != nil || n != 2 {
-		t.Fatalf("imported %d, %v", n, err)
-	}
-	evs, _ := s.Incident(1)
-	if len(evs) != 2 || evs[0].ID != 1 || evs[1].ID != 2 || evs[1].Kind != Verify {
-		t.Fatalf("got %+v", evs)
-	}
-	if _, err := s.Import(strings.NewReader(jsonl)); err == nil {
-		t.Fatal("import into a non-empty store")
-	}
-	if _, err := open(t).Import(strings.NewReader("{broken")); err == nil {
-		t.Fatal("want error for a malformed line")
 	}
 }
 

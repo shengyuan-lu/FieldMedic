@@ -69,7 +69,6 @@ func parseVmstat(r io.Reader, key string) (uint64, error) {
 	return 0, fmt.Errorf("vmstat: no %s", key)
 }
 
-// Uptime returns how long the host has been up.
 func Uptime() (time.Duration, error) {
 	b, err := os.ReadFile("/proc/uptime")
 	if err != nil {

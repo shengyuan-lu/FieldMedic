@@ -26,7 +26,6 @@ type Machine interface {
 	// dir's filesystem, largest first, at most n. Files directly in dir count
 	// toward dir itself. Partial is true when the walk stopped early.
 	DirectorySizes(dir string, n int) (dirs []Dir, partial bool, err error)
-	// Tail returns up to n of the last lines of a text file.
 	Tail(path string, n int) ([]string, error)
 }
 

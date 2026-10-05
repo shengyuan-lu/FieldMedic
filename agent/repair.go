@@ -136,14 +136,12 @@ func (d *Doctor) now() time.Time {
 	return time.Now()
 }
 
-// Wait blocks until running investigations finish.
 func (d *Doctor) Wait() { d.wg.Wait() }
 
 var ErrNotEscalated = errors.New("incident is not open and escalated")
 
-// errRecovered stops a command whose problem may be gone: the incident stays
-// open until the check has been under its limit for clearFor, and the model can
-// finish deciding in that time.
+// errRecovered: the model can finish deciding during the clearFor wait, when its
+// problem may already be gone.
 var errRecovered = errors.New("not run: the check went back under its limit while the model was deciding")
 
 // Retry gives an escalated incident a fresh set of attempts, starting with the
@@ -159,9 +157,8 @@ func (d *Doctor) Retry(id int) error {
 	return nil
 }
 
-// close ends the incident once its check has stayed under the limit for clearFor,
-// abandoning any investigation still running: there is nothing left to fix. fixed
-// is when the check went back under.
+// close ends the incident and abandons any investigation still running. fixed is
+// when the check went back under the limit.
 func (d *Doctor) close(r checks.Result, fixed time.Time) {
 	inc := d.cur
 	if inc.cancel != nil {
