@@ -205,8 +205,8 @@ func TestBadCallsBecomeToolErrors(t *testing.T) {
 		if e.kind == events.Tool && e.data["error"] != nil {
 			errs++
 		}
-		if e.data["tool"] == "fails" && e.summary != "Called fails" {
-			t.Errorf("junk arguments to a tool without parameters shown: %q", e.summary)
+		if e.data["tool"] == "fails" && (e.summary != "Called fails" || e.data["args"] != "{}") {
+			t.Errorf("junk arguments to a tool without parameters shown: %q, %v", e.summary, e.data["args"])
 		}
 	}
 	if errs != 3 { // echo with bad JSON, fails, panics

@@ -175,7 +175,11 @@ func handle(ctx context.Context, cfg Investigation, tools map[string]Tool, call 
 func runAndRecord(ctx context.Context, cfg Investigation, t Tool, args json.RawMessage, thinking string, prefetched bool) string {
 	start := time.Now()
 	out, err := runTool(ctx, t, args)
-	data := map[string]any{events.KeyTool: t.Name, events.KeyArgs: string(args),
+	shown := string(args)
+	if bytes.Equal(t.Params, noParams) {
+		shown = "{}" // the tool ignored whatever the model sent
+	}
+	data := map[string]any{events.KeyTool: t.Name, events.KeyArgs: shown,
 		events.KeyLatencyMS: time.Since(start).Milliseconds(), events.KeyThinking: thinking}
 	if prefetched {
 		data[events.KeyPrefetched] = true
@@ -186,8 +190,8 @@ func runAndRecord(ctx context.Context, cfg Investigation, t Tool, args json.RawM
 	}
 	data[events.KeyOutput] = trim(out, maxEventOut)
 	summary := "Called " + t.Name
-	if !bytes.Equal(t.Params, noParams) {
-		summary += " " + string(args)
+	if shown != "{}" {
+		summary += " " + shown
 	}
 	cfg.Record(events.Tool, summary, data)
 	return out

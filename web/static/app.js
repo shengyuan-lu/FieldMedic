@@ -606,9 +606,9 @@ function stepView(s, n, key) {
   const head = el("div", "step-head");
   head.append(el("b", "", `${n}. ${s.tool}`), el("span", "muted small", (s.ms !== undefined ? `${s.ms} ms · ` : "") + fmtTime(s.time)));
   li.append(head);
-  if (s.args && s.args !== "{}") li.append(codeBlock(s.args, "args"));
   if (s.prefetched) li.append(el("p", "auto", "Collected automatically before the model's first turn, so the model starts with it."));
   if (s.thinking) li.append(thought(s.thinking));
+  if (s.args && s.args !== "{}") li.append(el("span", "label", "Arguments"), codeBlock(s.args, "args"));
   const out = el("details");
   out.dataset.key = key;
   out.open = !!s.error;
