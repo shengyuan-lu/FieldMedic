@@ -11,15 +11,15 @@ import (
 // longer, and a filling disk barely waits. Load is already a one-minute average
 // and spikes when short tasks pile up with the CPU idle, so it waits longest.
 var Thresholds = map[string][]Threshold{
-	"cpu":    {{Metric: UsedPct, Max: 90, For: 30 * time.Second}},
-	"memory": {{Metric: UsedPct, Max: 85, For: 30 * time.Second}},
-	"disk":   {{Metric: UsedPct, Max: 80, For: 10 * time.Second}},
-	"load":   {{Metric: UsedPct, Max: 200, For: 2 * time.Minute}},
-	"swap":   {{Metric: UsedPct, Max: 80, For: time.Minute}},
-	"inodes": {{Metric: UsedPct, Max: 90, For: 10 * time.Second}},
+	"cpu":    {{Metric: UsedPct, Max: 90, For: 10 * time.Second}},
+	"memory": {{Metric: UsedPct, Max: 85, For: 10 * time.Second}},
+	"disk":   {{Metric: UsedPct, Max: 80, For: 5 * time.Second}},
+	"load":   {{Metric: UsedPct, Max: 200, For: 30 * time.Second}},
+	"swap":   {{Metric: UsedPct, Max: 80, For: 15 * time.Second}},
+	"inodes": {{Metric: UsedPct, Max: 90, For: 5 * time.Second}},
 	"oom":    {{Metric: RecentKills, Max: 1}}, // a kill already happened
 
-	"containers": {{Metric: Failing, Max: 1, For: 30 * time.Second}},
+	"containers": {{Metric: Failing, Max: 1, For: 10 * time.Second}},
 }
 
 type Threshold struct {

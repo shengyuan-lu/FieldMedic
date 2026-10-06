@@ -383,10 +383,11 @@ func TestNewIncidentAfterEscalation(t *testing.T) {
 
 func TestOpensOnlyAfterTheLimitHolds(t *testing.T) {
 	f := newFixture(t, repairWith("rm /var/log/big.log"))
+	hold := checks.Thresholds["disk"][0].For.Seconds()
 	f.at(0, "disk", 95)
-	f.at(9, "disk", 95)
+	f.at(hold-1, "disk", 95)
 	f.want(t) // a spike
-	f.at(10, "disk", 95)
+	f.at(hold, "disk", 95)
 	if len(f.kinds) == 0 || f.kinds[0] != events.Detect {
 		t.Fatalf("got %v", f.kinds)
 	}
@@ -407,10 +408,11 @@ func TestLongDipRestartsTheWindow(t *testing.T) {
 	f.at(0, "disk", 95)
 	f.at(1, "disk", 40)
 	f.at(16, "disk", 40) // under for clearFor: back to normal
+	hold := checks.Thresholds["disk"][0].For.Seconds()
 	f.at(17, "disk", 95)
-	f.at(26, "disk", 95)
+	f.at(17+hold-1, "disk", 95)
 	f.want(t)
-	f.at(27, "disk", 95)
+	f.at(17+hold, "disk", 95)
 	if len(f.kinds) == 0 || f.kinds[0] != events.Detect {
 		t.Fatalf("got %v", f.kinds)
 	}
