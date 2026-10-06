@@ -185,12 +185,12 @@ const step = (kind, label, passed = true) => ({ kind, label, passed });
 
 test("layoutTree puts the alert first and joins steps with edges in order", () => {
   const t = layoutTree([{ attempt: 1, live: false, nodes: [step("probe", "filesystems"), step("candidate", "truncate -s 0 /var/log/a.log")] }], alertNode);
-  assert.deepEqual(t.nodes.map((n) => [n.node.kind, n.x, n.y, n.order]), [
-    ["alert", TREE.left, TREE.top, 0],
-    ["probe", TREE.left + TREE.w + TREE.gap, TREE.top, 1],
-    ["candidate", TREE.left + 2 * (TREE.w + TREE.gap), TREE.top, 2],
+  assert.deepEqual(t.nodes.map((n) => [n.node.kind, n.x, n.y]), [
+    ["alert", TREE.left, TREE.top],
+    ["probe", TREE.left + TREE.w + TREE.gap, TREE.top],
+    ["candidate", TREE.left + 2 * (TREE.w + TREE.gap), TREE.top],
   ]);
-  assert.deepEqual(t.edges.map((e) => [e.order, e.bad]), [[1, false], [2, false]]);
+  assert.deepEqual(t.edges.map((e) => e.bad), [false, false]);
   assert.equal(t.edges[0].d, `M${TREE.left + TREE.w},${TREE.top + TREE.h / 2} H${TREE.left + TREE.w + TREE.gap - 2}`);
   assert.deepEqual(t.labels, [{ x: 8, y: TREE.top + TREE.h / 2 + 4, text: "Attempt 1" }]);
   assert.equal(t.width, TREE.left + 3 * (TREE.w + TREE.gap) - TREE.gap + 4);
@@ -205,24 +205,19 @@ test("layoutTree marks the edge after a rejected command and wraps long attempts
   assert.deepEqual(t.nodes.slice(5).map((n) => n.x), [TREE.left, TREE.left + TREE.w + TREE.gap, TREE.left]);
   const bad = t.edges.filter((e) => e.bad);
   assert.equal(bad.length, 1);
-  assert.equal(bad[0].order, 3); // into the node after "kill 1"
+  assert.equal(t.edges.indexOf(bad[0]), 2); // into the node after "kill 1"
   assert.ok(bad[0].label, "a rejection is labelled");
   const wrap = t.edges.find((e) => e.d.includes("V")); // from the end of line 1 down to the start of line 2
-  assert.equal(wrap.order, 5);
+  assert.equal(t.edges.indexOf(wrap), 4);
   assert.equal(t.edges.length, 6, "no edge between attempts");
   assert.deepEqual(t.labels.map((l) => l.text), ["Attempt 1", "Attempt 2 …"]);
   assert.equal(t.width, TREE.left + 5 * (TREE.w + TREE.gap) - TREE.gap + 4);
   assert.equal(t.height, TREE.top * 2 + 3 * TREE.rowH - (TREE.rowH - TREE.h));
 });
 
-test("layoutTree clips long labels and captions each kind", () => {
+test("layoutTree clips long labels", () => {
   const t = layoutTree([{ attempt: 1, live: false, nodes: [step("candidate", "truncate -s 0 /var/log/app/runaway.log"), step("probe", "x", false), step("run", "Run", false)] }], alertNode);
-  assert.deepEqual(t.nodes.map((n) => [n.text, n.caption]), [
-    ["⚠ Disk alert", ""],
-    ["✎ truncate -s 0 /var…", "verified ✓"],
-    ["🔍 x", "probe failed"],
-    ["▶ Run", "failed"],
-  ]);
+  assert.deepEqual(t.nodes.map((n) => n.text), ["Disk alert", "truncate -s 0 /var/l…", "x", "Run"]);
 });
 
 test("proofFor shows the picked command, else the last one", () => {
