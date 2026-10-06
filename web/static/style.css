@@ -188,10 +188,6 @@ pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line
 .tree .node.candidate.pass rect, .tree .node.check.pass rect, .tree .node.run.pass rect { fill: var(--ok-bg); stroke: var(--ok); }
 .tree .node.candidate.fail rect, .tree .node.failed rect, .tree .node.check.fail rect, .tree .node.run.fail rect { fill: var(--bad-bg); stroke: var(--bad); }
 .tree .node.escalate rect { fill: var(--busy-bg); stroke: var(--busy); }
-.tree .node.candidate { cursor: pointer; }
-.tree .node.candidate:hover rect, .tree .node.candidate:focus rect { stroke-width: 2.5; }
-.tree .node.picked rect { stroke-width: 3; }
-.tree .node:focus { outline: none; }
 .tree .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 .tree .edge.bad { stroke: var(--bad); stroke-dasharray: 5 4; }
 .tree .edge-label { fill: var(--bad); font-size: 10px; text-anchor: middle; }
@@ -202,8 +198,6 @@ pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line
 .proof code.anatomy .verb { color: #93c5fd; font-weight: 700; }
 .proof code.anatomy .flags { color: #cbd5e1; }
 .proof code.anatomy .target { color: #fcd34d; }
-.proof .parts b.verb { color: var(--accent); }
-.proof .parts b.target { color: var(--busy); }
 .proof ul.checks { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 4px; }
 .proof ul.checks li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
 .proof ul.checks .mark { width: 18px; height: 18px; flex: none; border-radius: 50%; text-align: center; line-height: 18px; font-size: 11px; font-weight: 700; color: #fff; }

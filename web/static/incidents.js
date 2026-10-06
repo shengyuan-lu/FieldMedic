@@ -238,13 +238,6 @@ function layoutTree(rows, alert) {
   return out;
 }
 
-// proofFor is the command whose proof shows under the tree: the one picked if it
-// is still there, else the last one generated. many says there are others to pick.
-function proofFor(rows, picked) {
-  const candidates = rows.flatMap((r) => r.nodes).filter((n) => n.kind === "candidate");
-  return { shown: candidates.includes(picked) ? picked : candidates.at(-1), many: candidates.length > 1 };
-}
-
 // ---- A command's proof: what it is, and what the safety check found.
 
 // anatomy splits a command into what it does, its options, and what it acts on.
@@ -256,7 +249,6 @@ function anatomy(cmd) {
 
 // proofSummary says what the safety check's verdicts on a command add up to.
 function proofSummary(checks) {
-  if (!checks) return "No checklist was recorded for this command (from before checklists were kept).";
   return checks.every((c) => c.passed)
     ? "Every rule held, so the command was allowed to run."
     : "The check stopped at the first broken rule; the command never ran.";
@@ -272,6 +264,6 @@ function foldIncident(evs) {
 if (typeof module !== "undefined") {
   module.exports = {
     STEPS, Kind, Status, Outcome, TREE, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-    repairTree, layoutTree, proofFor, anatomy, proofSummary,
+    repairTree, layoutTree, anatomy, proofSummary,
   };
 }
