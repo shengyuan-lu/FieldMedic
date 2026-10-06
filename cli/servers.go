@@ -216,14 +216,17 @@ func runInjector(ctx context.Context, _ []string) error {
 
 // runFault is one fault process: it runs until the injector or the agent stops it.
 func runFault(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: fieldmedic fault <cpu|memory>")
-	}
-	switch args[0] {
-	case "cpu":
+	switch {
+	case len(args) == 1 && args[0] == "cpu":
 		faults.BurnCPU(ctx)
-	case "memory":
+	case len(args) == 1 && args[0] == "memory":
 		faults.HoldMemory(ctx, faults.MemoryTargetPct, faults.MemoryMaxBytes)
+	case len(args) == 1 && args[0] == "oom":
+		return faults.ExhaustMemory(ctx)
+	case len(args) == 2 && args[0] == "log":
+		return faults.WriteLog(ctx, args[1])
+	case len(args) == 0:
+		return errors.New("usage: fieldmedic fault <cpu|memory|oom|log PATH>")
 	default:
 		return fmt.Errorf("%w: %s", faults.ErrUnknown, args[0])
 	}

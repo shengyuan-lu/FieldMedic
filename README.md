@@ -15,7 +15,7 @@ See `AGENTS.md` for the code layout and rules.
 
 ## Commands
 
-`<fault>` is `cpu`, `memory` or `disk`. `<incident>` is an incident number from `fieldmedic events` or the dashboard.
+`<fault>` is `cpu`, `memory`, `oom`, `disk`, `clutter` or `unhealthy`; `inject` and `recover` take several at once. `<incident>` is an incident number from `fieldmedic events` or the dashboard.
 
 | When | Command | What it does |
 |---|---|---|
@@ -37,8 +37,8 @@ See `AGENTS.md` for the code layout and rules.
 | `fieldmedic status` | Agent health, version, and which faults are on |
 | `fieldmedic events [-n <count>] [-all]` | Recent decisions (default 20); `-all` adds every reading |
 | `fieldmedic faults` | Lists faults and whether each is on |
-| `fieldmedic inject <fault>` | Starts a fault |
-| `fieldmedic recover <fault>` | Stops a fault and cleans up |
+| `fieldmedic inject <fault>...` | Starts faults |
+| `fieldmedic recover <fault>...` | Stops faults and cleans up |
 | `fieldmedic ack <incident>` | Marks an escalated incident as handled by someone |
 | `fieldmedic retry <incident>` | Gives an escalated incident another round of repair attempts |
 

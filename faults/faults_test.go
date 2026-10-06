@@ -3,8 +3,12 @@ package faults
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +34,6 @@ func TestInjectorStartStopIsIdempotent(t *testing.T) {
 		t.Fatalf("after start: %+v, starts=%d", in.List(), f.starts)
 	}
 	in.Stop("fake")
-	in.Stop("fake")
 	if in.List()[0].Active || f.stops != 1 {
 		t.Fatalf("after stop: %+v, stops=%d", in.List(), f.stops)
 	}
@@ -49,6 +52,83 @@ func TestDiskFillIsInactiveOnceRepaired(t *testing.T) {
 	os.Truncate(d.path(), 0) // what the agent does
 	if in.List()[0].Active {
 		t.Fatal("want inactive after the agent truncated the log")
+	}
+}
+
+// A fault the agent repaired reads inactive, but recovering it still cleans up.
+func TestInjectorStopsInactiveFaults(t *testing.T) {
+	u := &Unhealthy{Container: "web", Path: filepath.Join(t.TempDir(), "hung")}
+	in := NewInjector(u)
+	in.Start("unhealthy")
+	os.Remove(u.Path) // as a container restart does
+	if in.List()[0].Active {
+		t.Fatal("want inactive once the file is gone")
+	}
+	os.WriteFile(u.Path, nil, 0o644) // something left behind
+	if err := in.Stop("unhealthy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(u.Path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stop left %s: %v", u.Path, err)
+	}
+}
+
+func TestUnhealthy(t *testing.T) {
+	u := &Unhealthy{Container: "web", Path: filepath.Join(t.TempDir(), "hung")}
+	in := NewInjector(u)
+	if err := in.Start("unhealthy"); err != nil || !in.List()[0].Active {
+		t.Fatalf("start: %v %+v", err, in.List())
+	}
+	if err := in.Stop("unhealthy"); err != nil || in.List()[0].Active {
+		t.Fatalf("stop: %v %+v", err, in.List())
+	}
+	if err := u.Stop(); err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+}
+
+func TestClutter(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs fallocate")
+	}
+	dir := t.TempDir()
+	info, err := host.ReadDisk(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Just over what's used now: a few megabytes in all.
+	c := &Clutter{Dir: dir, TargetPct: info.UsedPct() + 4e6/float64(info.UsedBytes+info.AvailBytes)*100, Self: "sleep"}
+	if err := c.Start(); err != nil { // its writer, "sleep fault log PATH", exits at once
+		t.Fatal(err)
+	}
+	for _, f := range clutterFiles {
+		b, err := os.ReadFile(filepath.Join(c.root(), f.path))
+		if err != nil || !strings.HasPrefix(string(b), f.head) {
+			t.Errorf("%s: %v, starts %q", f.path, err, b[:min(len(b), 16)])
+		}
+	}
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(c.root()); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stop left %s: %v", c.root(), err)
+	}
+	if c.Active() {
+		t.Fatal("active after stop")
+	}
+}
+
+func TestWriteLogAppends(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.log")
+	os.WriteFile(path, []byte("old\n"), 0o644)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := WriteLog(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if lines := strings.Split(strings.TrimSpace(string(b)), "\n"); len(lines) != 2 || lines[0] != "old" || !strings.Contains(lines[1], "GET /api/orders") {
+		t.Fatalf("log:\n%s", b)
 	}
 }
 

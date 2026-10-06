@@ -5,6 +5,7 @@ package faults
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync"
 )
 
@@ -23,14 +24,17 @@ const (
 )
 
 // Defaults are the faults the injector offers. self is the fieldmedic binary,
-// run as "fieldmedic fault NAME" for the faults that are processes; the disk
-// fault writes in dir.
+// run as "fieldmedic fault NAME" for the faults that are processes; the file
+// faults write in dir.
 func Defaults(dir, self string) []Fault {
 	return []Fault{
 		&Process{name: "cpu", desc: "Spin every CPU core at 100%", Command: []string{self, "fault", "cpu"}},
 		&Process{name: "memory", desc: fmt.Sprintf("Hold memory until host usage reaches %d%%", MemoryTargetPct),
 			Command: []string{self, "fault", "memory"}},
+		&Process{name: "oom", desc: "Take memory until the kernel's OOM killer stops it", Command: []string{self, "fault", "oom"}},
 		&DiskFill{Dir: dir, TargetPct: 90},
+		&Clutter{Dir: dir, TargetPct: 90, Self: self},
+		&Unhealthy{Container: "shop-web", Path: filepath.Join(dir, "shop-web.hung")},
 	}
 }
 
@@ -48,7 +52,8 @@ type Status struct {
 	Active      bool   `json:"active"`
 }
 
-// Injector tracks which faults are active and serializes Start/Stop.
+// Injector tracks which faults are active and serializes Start/Stop. Stop always
+// runs, since a fault the agent repaired may have left something behind.
 type Injector struct {
 	mu     sync.Mutex
 	faults []Fault
@@ -105,7 +110,7 @@ func (in *Injector) set(name string, on bool) error {
 		if s.Name() != name {
 			continue
 		}
-		if in.isActive(s) == on {
+		if on && in.isActive(s) {
 			return nil
 		}
 		var err error

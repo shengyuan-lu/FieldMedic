@@ -13,7 +13,7 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 - `events/`: activity feed and event kinds, SQLite history of decisions and incidents (`/var/log/fieldmedic/fieldmedic.db` on the droplet), Prometheus `/metrics` (incident outcomes, repair time, investigation failures)
 - `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders pages; light theme for projectors; `web/*.test.js` run under node), API client
 - `jsonhttp/`: JSON-over-HTTP helpers shared by the servers and clients
-- `faults/`: one failure per file; register in `faults.Defaults`; CPU and memory run as `fieldmedic fault` child processes; injector HTTP API + client
+- `faults/`: one failure per file; register in `faults.Defaults`; CPU, memory, OOM and the clutter fault's log writer run as `fieldmedic fault` child processes; injector HTTP API + client
 - `eval/`: recorded scenarios that score the model through the real harness (`make eval`)
 - `deploy/`: Prometheus config and alert rules (`alerts.yml`, checked by `promtool` in CI), Grafana config
 - `scripts/`: provision (new droplet, from a laptop), deploy, bootstrap, uninstall (keeps the history database), smoke (CI end-to-end), e2e (live repair check), `fieldmedic` (laptop CLI over SSH)
