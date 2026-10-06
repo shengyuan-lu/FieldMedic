@@ -209,8 +209,31 @@ function renderHeader() {
   $("health").textContent = down ? "Unreachable" : h?.status === "ok" ? "Healthy" : h ? "Unhealthy" : "…";
   $("health").className = !down && h?.status === "ok" ? "good" : "bad";
   $("health").title = (h?.problems || []).join("\n");
-  $("model").textContent = h ? h.model || "Off: no GROQ_API_KEY" : "…";
+  if (h) renderModels(h.model);
   $("version").textContent = h?.version || "…";
+}
+
+// renderModels shows the model, or how many there are with the list, in the order
+// they are tried, behind a dropdown. It rebuilds only when the list changes, so an
+// open dropdown stays open.
+function renderModels(joined) {
+  const box = $("model");
+  if (box.dataset.models === joined) return;
+  box.dataset.models = joined;
+  const models = joined ? joined.split(", ") : [];
+  if (models.length < 2) {
+    box.replaceChildren(el("span", "label", "Model"), " ", el("b", "", models[0] || "Off: no GROQ_API_KEY"));
+    return;
+  }
+  const d = el("details", "models");
+  const summary = el("summary");
+  summary.append(el("span", "label", "Models"), " ", el("b", "", String(models.length)));
+  const list = el("ol");
+  list.append(...models.map((m) => el("li", "", m)));
+  const menu = el("div", "menu");
+  menu.append(list, el("p", "muted small", "Tried in this order"));
+  d.append(summary, menu);
+  box.replaceChildren(d);
 }
 
 function renderNav() {
@@ -469,7 +492,6 @@ function svg(tag, attrs = {}, text) {
 function treeView(inc) {
   const rows = repairTree(inc);
   const box = el("div", "tree");
-  box.append(el("span", "label", "Generate → verify → run → check"));
 
   const t = layoutTree(rows, { kind: "alert", label: label(inc.check) + " alert", detail: inc.alert, passed: false });
   const s = svg("svg", { viewBox: `0 0 ${t.width} ${t.height}`, width: t.width, height: t.height, role: "img", "aria-label": "Repair tree" });

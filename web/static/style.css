@@ -32,6 +32,11 @@ a.more:hover { text-decoration: underline; }
 header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 header p { margin: 0; font-size: 13px; }
 .meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.meta details.models { position: relative; }
+.meta details.models summary { cursor: pointer; }
+.meta details.models .menu { position: absolute; right: -11px; top: calc(100% + 9px); z-index: 1; padding: 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 12px rgb(0 0 0 / .08); }
+.meta details.models ol { margin: 0 0 4px; padding-left: 20px; }
+.meta details.models li { padding: 2px 0; white-space: nowrap; }
 .tag { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); white-space: nowrap; }
 .tag .label { display: inline; margin-right: 4px; font-size: 11px; }
 nav { display: flex; gap: 4px; margin: 16px 0 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -96,7 +101,7 @@ button:disabled { opacity: .5; cursor: default; }
 .chip.escalated { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .chips .chip { font-weight: 500; }
-.steps { display: flex; margin: 16px 0 12px; padding: 0; list-style: none; counter-reset: step; }
+.steps { display: flex; margin: 24px 0 20px; padding: 0; list-style: none; counter-reset: step; }
 .steps li { flex: 1; position: relative; padding-top: 26px; text-align: center; font-size: 12px; color: var(--muted); counter-increment: step; }
 .steps li::before { content: counter(step); position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: var(--line); color: var(--muted); font-weight: 700; font-size: 11px; z-index: 1; }
 .steps li::after { content: ""; position: absolute; top: 9px; left: -50%; width: 100%; height: 2px; background: var(--line); }
@@ -107,7 +112,8 @@ button:disabled { opacity: .5; cursor: default; }
 .steps li.now::before { background: var(--busy); color: #fff; }
 .steps li.fail::before { content: "✕"; background: var(--bad); color: #fff; }
 .steps li.skip { opacity: .4; }
-.alert-box { padding: 10px 12px; border-radius: 8px; background: var(--bad-bg); }
+.alert-box { margin: 16px 0 8px; padding: 12px 14px; border-radius: 8px; background: var(--bad-bg); }
+.alert-box .label { margin-bottom: 4px; }
 .attempt-card { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .attempt-card > .row { margin-bottom: 8px; }
 .timeline { list-style: none; margin: 8px 0 0; padding: 0 0 0 16px; border-left: 2px solid var(--line); }
