@@ -457,7 +457,6 @@ function incidentView(inc, onOverview) {
 // the model with the reason, and a passed command runs and is checked afterwards.
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const picked = new Map(); // incident ID -> the candidate whose proof is shown
 
 function svg(tag, attrs = {}, text) {
   const n = document.createElementNS(SVG_NS, tag);
@@ -466,7 +465,7 @@ function svg(tag, attrs = {}, text) {
   return n;
 }
 
-// treeView draws layoutTree's layout. Clicking a command shows its proof below.
+// treeView draws layoutTree's layout.
 function treeView(inc) {
   const rows = repairTree(inc);
   const box = el("div", "tree");
@@ -486,24 +485,16 @@ function treeView(inc) {
     s.append(svg("path", { d: e.d, class: e.bad ? "edge bad" : "edge", "marker-end": `url(#${e.bad ? "arrow-bad" : "arrow"}-${inc.id})` }));
     if (e.label) s.append(svg("text", { x: e.label.x, y: e.label.y, class: "edge-label" }, "told why"));
   }
-  const choice = picked.get(inc.id);
   for (const { node: n, x, y, text } of t.nodes) {
-    const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}${n === choice ? " picked" : ""}`, tabindex: n.kind === "candidate" ? 0 : -1 });
+    const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}` });
     g.append(svg("title", {}, [n.label, n.detail].filter(Boolean).join("\n")),
       svg("rect", { x, y, width: TREE.w, height: TREE.h, rx: 8 }),
       svg("text", { x: x + 10, y: y + TREE.h / 2 + 4, class: "node-label" }, text));
-    if (n.kind === "candidate") {
-      g.onclick = () => { picked.set(inc.id, n); state.dirty = true; render(); };
-      g.onkeydown = (e) => e.key === "Enter" && g.onclick();
-    }
     s.append(g);
   }
   const scroll = el("div", "tree-scroll");
   scroll.append(s);
   box.append(scroll);
-
-  const { shown, many } = proofFor(rows, choice);
-  if (shown) box.append(el("span", "label", many ? "Proof (click a command above to see another)" : "Proof"), proofView(shown.label, shown.checks));
   return box;
 }
 
@@ -514,10 +505,7 @@ function proofView(cmd, checks) {
   const { verb, flags, target } = anatomy(cmd);
   const code = el("code", "anatomy");
   code.append(el("span", "verb", verb), flags && " ", flags && el("span", "flags", flags), target && " ", target && el("span", "target", target));
-  const parts = el("div", "parts small muted");
-  parts.append(el("span", "", "action: "), el("b", "verb", verb), flags ? el("span", "", " · options: ") : "", flags ? el("b", "flags", flags) : "",
-    target ? el("span", "", " · target: ") : "", target ? el("b", "target", target) : "");
-  box.append(code, parts);
+  box.append(code);
   if (checks) {
     const ul = el("ul", "checks");
     for (const c of checks) {
@@ -526,9 +514,8 @@ function proofView(cmd, checks) {
       if (c.why) li.append(el("span", "why", " — " + c.why));
       ul.append(li);
     }
-    box.append(ul);
+    box.append(ul, el("p", "muted small", proofSummary(checks)));
   }
-  box.append(el("p", "muted small", proofSummary(checks)));
   return box;
 }
 

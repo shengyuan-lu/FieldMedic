@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   Kind, Status, Outcome, TREE, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-  repairTree, layoutTree, proofFor, anatomy, proofSummary,
+  repairTree, layoutTree, anatomy, proofSummary,
 } = require("./static/incidents.js");
 
 let nextId = 1;
@@ -220,15 +220,6 @@ test("layoutTree clips long labels", () => {
   assert.deepEqual(t.nodes.map((n) => n.text), ["Disk alert", "truncate -s 0 /var/l…", "x", "Run"]);
 });
 
-test("proofFor shows the picked command, else the last one", () => {
-  const a = step("candidate", "kill 1", false), b = step("candidate", "kill 42");
-  const rows = [{ attempt: 1, nodes: [step("probe", "p"), a, b] }];
-  assert.deepEqual(proofFor(rows, undefined), { shown: b, many: true });
-  assert.deepEqual(proofFor(rows, a), { shown: a, many: true });
-  assert.deepEqual(proofFor(rows, step("candidate", "gone")), { shown: b, many: true }); // from an older render
-  assert.deepEqual(proofFor([{ attempt: 1, nodes: [step("probe", "p")] }], undefined), { shown: undefined, many: false });
-});
-
 test("anatomy splits a command into action, options and target", () => {
   assert.deepEqual(anatomy("truncate -s 0 /var/log/a.log"), { verb: "truncate", flags: "-s 0", target: "/var/log/a.log" });
   assert.deepEqual(anatomy("kill -9 4321"), { verb: "kill", flags: "-9", target: "4321" });
@@ -240,5 +231,4 @@ test("anatomy splits a command into action, options and target", () => {
 test("proofSummary says whether the command was allowed", () => {
   assert.match(proofSummary([{ passed: true }, { passed: true }]), /allowed to run/);
   assert.match(proofSummary([{ passed: true }, { passed: false }]), /never ran/);
-  assert.match(proofSummary(undefined), /No checklist/);
 });
