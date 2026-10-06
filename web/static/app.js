@@ -432,10 +432,9 @@ function incidentView(inc, onOverview) {
   const head = el("div", "incident-head");
   head.append(el("h2", "", `${onOverview ? "Latest Incident: " : ""}Incident ${inc.id} · ${label(inc.check)}`), statusChip(inc.status));
   view.append(head, el("p", "muted small", `Opened ${fmtDate(inc.start)} · last update ${fmtTime(inc.end)}`));
-  view.append(stepBar(inc));
   const alert = el("div", "alert-box");
   alert.append(el("span", "label", "What triggered it"), el("p", "", inc.alert));
-  view.append(alert);
+  view.append(alert, stepBar(inc));
   if (inc.attempts.length || inc.pending.steps.length || inc.pending.rejected.length) view.append(treeView(inc));
 
   inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
@@ -458,7 +457,6 @@ function incidentView(inc, onOverview) {
 // the model with the reason, and a passed command runs and is checked afterwards.
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const replays = new Set(); // incident IDs whose tree animates on its next render
 const picked = new Map(); // incident ID -> the candidate whose proof is shown
 
 function svg(tag, attrs = {}, text) {
@@ -468,17 +466,11 @@ function svg(tag, attrs = {}, text) {
   return n;
 }
 
-// treeView draws layoutTree's layout. Clicking a command shows its proof below;
-// Replay reveals the steps in the order they happened.
+// treeView draws layoutTree's layout. Clicking a command shows its proof below.
 function treeView(inc) {
   const rows = repairTree(inc);
   const box = el("div", "tree");
-  const head = el("div", "row");
-  head.append(el("span", "label", "Generate → verify → run → check"));
-  const replay = el("button", "", "▶ Replay");
-  replay.onclick = () => { replays.add(inc.id); state.dirty = true; render(); };
-  head.append(replay);
-  box.append(head);
+  box.append(el("span", "label", "Generate → verify → run → check"));
 
   const t = layoutTree(rows, { kind: "alert", label: label(inc.check) + " alert", detail: inc.alert, passed: false });
   const s = svg("svg", { viewBox: `0 0 ${t.width} ${t.height}`, width: t.width, height: t.height, role: "img", "aria-label": "Repair tree" });
@@ -489,19 +481,17 @@ function treeView(inc) {
     return m;
   }));
   s.append(defs);
-  if (replays.delete(inc.id)) s.classList.add("replay");
   for (const l of t.labels) s.append(svg("text", { x: l.x, y: l.y, class: "row-label" }, l.text));
   for (const e of t.edges) {
-    s.append(svg("path", { d: e.d, class: e.bad ? "edge bad" : "edge", "marker-end": `url(#${e.bad ? "arrow-bad" : "arrow"}-${inc.id})`, style: `--i:${e.order}` }));
-    if (e.label) s.append(svg("text", { x: e.label.x, y: e.label.y, class: "edge-label", style: `--i:${e.order}` }, "told why"));
+    s.append(svg("path", { d: e.d, class: e.bad ? "edge bad" : "edge", "marker-end": `url(#${e.bad ? "arrow-bad" : "arrow"}-${inc.id})` }));
+    if (e.label) s.append(svg("text", { x: e.label.x, y: e.label.y, class: "edge-label" }, "told why"));
   }
   const choice = picked.get(inc.id);
-  for (const { node: n, x, y, order, text, caption } of t.nodes) {
-    const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}${n === choice ? " picked" : ""}`, style: `--i:${order}`, tabindex: n.kind === "candidate" ? 0 : -1 });
+  for (const { node: n, x, y, text } of t.nodes) {
+    const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}${n === choice ? " picked" : ""}`, tabindex: n.kind === "candidate" ? 0 : -1 });
     g.append(svg("title", {}, [n.label, n.detail].filter(Boolean).join("\n")),
       svg("rect", { x, y, width: TREE.w, height: TREE.h, rx: 8 }),
-      svg("text", { x: x + 10, y: y + 19, class: "node-label" }, text),
-      svg("text", { x: x + 10, y: y + 36, class: "node-caption" }, caption));
+      svg("text", { x: x + 10, y: y + TREE.h / 2 + 4, class: "node-label" }, text));
     if (n.kind === "candidate") {
       g.onclick = () => { picked.set(inc.id, n); state.dirty = true; render(); };
       g.onkeydown = (e) => e.key === "Enter" && g.onclick();

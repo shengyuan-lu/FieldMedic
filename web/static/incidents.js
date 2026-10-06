@@ -189,24 +189,16 @@ function repairTree(inc) {
 
 // ---- Repair tree layout, in SVG units; app.js draws it.
 
-const TREE = { w: 150, h: 46, gap: 52, rowH: 84, left: 92, top: 18, perLine: 5 };
-const NODE_ICONS = { alert: "⚠", probe: "🔍", candidate: "✎", failed: "✗", escalate: "👤", run: "▶", check: "◎" };
-const NODE_CHARS = 19; // of a label that fits in a node
+const TREE = { w: 150, h: 34, gap: 52, rowH: 72, left: 92, top: 18, perLine: 5 };
+const NODE_CHARS = 21; // of a label that fits in a node
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-
-function nodeCaption(n) {
-  if (n.kind === "candidate") return n.passed ? "verified ✓" : "rejected ✗";
-  if (n.kind === "probe") return n.passed ? "read-only probe" : "probe failed";
-  if (n.kind === "run") return n.passed ? "ran" : "failed";
-  return "";
-}
 
 // layoutTree places repairTree's rows, with the alert leading the first attempt.
 // Each attempt starts a line and wraps after TREE.perLine steps. Each node gets an
 // edge from the one before it: along the line, or down to the next line where it
 // wraps. An edge leaving a rejected command is bad: the verifier told the model why,
-// and it carried on. order is when a node or edge appears in a replay.
+// and it carried on.
 function layoutTree(rows, alert) {
   let lines = 0;
   const laid = rows.map((r) => {
@@ -225,7 +217,6 @@ function layoutTree(rows, alert) {
     height: TREE.top * 2 + Math.max(1, lines) * TREE.rowH - (TREE.rowH - TREE.h),
     labels: [], nodes: [], edges: [],
   };
-  let order = 0;
   for (const { r, steps, first } of laid) {
     out.labels.push({ x: 8, y: at(first, 0).y + TREE.h / 2 + 4, text: `Attempt ${r.attempt}${r.live ? " …" : ""}` });
     steps.forEach((n, i) => {
@@ -236,12 +227,12 @@ function layoutTree(rows, alert) {
         const wrapped = p.y !== y;
         const mid = (p.y + TREE.h + y) / 2;
         out.edges.push({
-          order, bad,
+          bad,
           d: wrapped ? `M${p.x + TREE.w / 2},${p.y + TREE.h} V${mid} H${x + TREE.w / 2} V${y - 2}` : `M${p.x + TREE.w},${y + TREE.h / 2} H${x - 2}`,
           label: bad ? (wrapped ? { x: (p.x + x + TREE.w) / 2, y: mid - 5 } : { x: x - TREE.gap / 2, y: y + TREE.h / 2 - 7 }) : null,
         });
       }
-      out.nodes.push({ node: n, x, y, order: order++, text: `${NODE_ICONS[n.kind]} ${clip(n.label, NODE_CHARS)}`, caption: nodeCaption(n) });
+      out.nodes.push({ node: n, x, y, text: clip(n.label, NODE_CHARS) });
     });
   }
   return out;

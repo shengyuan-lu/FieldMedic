@@ -177,16 +177,14 @@ pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line
 
 /* Repair tree: the generate-and-verify loop of one incident. */
 .tree { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
-.tree button { font-size: 13px; }
 .tree-scroll { overflow-x: auto; margin: 8px 0 12px; }
 .tree svg { display: block; max-width: 100%; height: auto; font: 12px system-ui, -apple-system, sans-serif; }
 .tree .row-label { fill: var(--muted); font-weight: 600; }
 .tree .node rect { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
 .tree .node-label { fill: var(--fg); font-weight: 600; }
-.tree .node-caption { fill: var(--muted); font-size: 11px; }
 .tree .node.alert rect { fill: var(--bad-bg); stroke: var(--bad); }
 .tree .node.probe rect { fill: var(--accent-bg); stroke: var(--accent); }
-.tree .node.probe.fail rect { stroke-dasharray: 4 3; }
+.tree .node.probe.fail rect { stroke: var(--bad); stroke-dasharray: 4 3; }
 .tree .node.candidate.pass rect, .tree .node.check.pass rect, .tree .node.run.pass rect { fill: var(--ok-bg); stroke: var(--ok); }
 .tree .node.candidate.fail rect, .tree .node.failed rect, .tree .node.check.fail rect, .tree .node.run.fail rect { fill: var(--bad-bg); stroke: var(--bad); }
 .tree .node.escalate rect { fill: var(--busy-bg); stroke: var(--busy); }
@@ -199,10 +197,6 @@ pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line
 .tree .edge-label { fill: var(--bad); font-size: 10px; text-anchor: middle; }
 .tree .arrow { fill: var(--muted); }
 .tree .arrow-bad { fill: var(--bad); }
-/* Replay reveals the loop one step at a time, in the order it happened. */
-.tree svg.replay .node, .tree svg.replay .edge, .tree svg.replay .edge-label { opacity: 0; animation: reveal .35s ease-out forwards; animation-delay: calc(var(--i) * 550ms); }
-@keyframes reveal { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .tree svg.replay * { animation: none !important; opacity: 1 !important; } }
 
 /* Proof: a command and the safety check's verdict on each rule. */
 .proof code.anatomy .verb { color: #93c5fd; font-weight: 700; }
