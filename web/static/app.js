@@ -12,6 +12,7 @@ const CSRF = { "X-FieldMedic": "1" };
 
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: "Swap", inodes: "Inodes", oom: "OOM kills", containers: "Containers" }; // also the display order
 const NOTES = { containers: "healthy", oom: "last 10 min" };
+const FAULT_NAMES = { oom: "OOM kill", clutter: "Cluttered disk", unhealthy: "Unhealthy container" };
 // "allow" is no longer recorded but stays in history from earlier versions.
 const KIND_LABELS = {
   start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
@@ -795,7 +796,7 @@ async function loadFaults() {
       await loadFaults();
       poll();
     };
-    div.append(el("b", "", label(f.name) + (f.active ? " (running)" : "")), el("span", "", f.description), btn);
+    div.append(el("b", "", (FAULT_NAMES[f.name] || label(f.name)) + (f.active ? " (running)" : "")), el("span", "", f.description), btn);
     return div;
   }));
 }

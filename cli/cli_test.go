@@ -16,16 +16,16 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
-type fakeFault struct{}
+type fakeFault string
 
-func (fakeFault) Name() string        { return "fake" }
+func (f fakeFault) Name() string      { return string(f) }
 func (fakeFault) Description() string { return "test fault" }
 func (fakeFault) Start() error        { return nil }
 func (fakeFault) Stop() error         { return nil }
 
 // startStack runs a real agent API backed by a real injector, both in-process.
 func startStack(t *testing.T) *bytes.Buffer {
-	inj := httptest.NewServer(faults.Handler(faults.NewInjector(fakeFault{}), "test"))
+	inj := httptest.NewServer(faults.Handler(faults.NewInjector(fakeFault("fake"), fakeFault("other")), "test"))
 	t.Cleanup(inj.Close)
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Log: slog.New(slog.DiscardHandler)}
 	a.Tick(context.Background())
@@ -56,6 +56,23 @@ func TestInjectThenStatus(t *testing.T) {
 	}
 }
 
+func TestInjectSeveral(t *testing.T) {
+	out := startStack(t)
+	if code := Run([]string{"inject", "fake", "other"}); code != 0 {
+		t.Fatalf("inject exit %d", code)
+	}
+	if got := out.String(); !strings.Contains(got, "injected fake\ninjected other\n") {
+		t.Fatalf("output:\n%s", got)
+	}
+	if code := Run([]string{"recover", "fake", "nope", "other"}); code != 1 {
+		t.Fatalf("recover with an unknown fault: exit %d, want 1", code)
+	}
+	Run([]string{"faults"})
+	if got := out.String(); !strings.Contains(got, "recovered fake\n") || strings.Contains(got, "recovered other") {
+		t.Fatalf("want it to stop at the unknown fault:\n%s", got)
+	}
+}
+
 func TestAck(t *testing.T) {
 	out := startStack(t)
 	if code := Run([]string{"ack", "4"}); code != 0 {
@@ -74,7 +91,7 @@ func TestBadUsage(t *testing.T) {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
 	}
-	for _, args := range [][]string{{"inject"}, {"ack"}, {"ack", "x"}, {"retry", "1", "2"}, {"retry", "1"}} {
+	for _, args := range [][]string{{"inject"}, {"recover"}, {"ack"}, {"ack", "x"}, {"retry", "1", "2"}, {"retry", "1"}} {
 		if code := Run(args); code != 1 {
 			t.Errorf("%v: exit %d, want 1", args, code)
 		}

@@ -67,26 +67,23 @@ func runFaults(ctx context.Context, _ []string) error {
 }
 
 func runInject(ctx context.Context, args []string) error {
-	name, err := faultArg(args)
-	if err != nil {
-		return err
-	}
-	if err := client().Inject(ctx, name); err != nil {
-		return err
-	}
-	fmt.Fprintf(stdout, "injected %s\n", name)
-	return nil
+	return eachFault(args, "injected", func(name string) error { return client().Inject(ctx, name) })
 }
 
 func runRecover(ctx context.Context, args []string) error {
-	name, err := faultArg(args)
-	if err != nil {
-		return err
+	return eachFault(args, "recovered", func(name string) error { return client().Recover(ctx, name) })
+}
+
+func eachFault(names []string, done string, f func(string) error) error {
+	if len(names) == 0 {
+		return errors.New("expected fault names; see `fieldmedic faults`")
 	}
-	if err := client().Recover(ctx, name); err != nil {
-		return err
+	for _, name := range names {
+		if err := f(name); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		fmt.Fprintf(stdout, "%s %s\n", done, name)
 	}
-	fmt.Fprintf(stdout, "recovered %s\n", name)
 	return nil
 }
 
@@ -121,11 +118,4 @@ func incidentArg(args []string) (int, error) {
 		}
 	}
 	return 0, errors.New("expected one incident number")
-}
-
-func faultArg(args []string) (string, error) {
-	if len(args) != 1 {
-		return "", errors.New("expected one fault name; see `fieldmedic faults`")
-	}
-	return args[0], nil
 }

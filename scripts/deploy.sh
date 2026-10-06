@@ -42,8 +42,15 @@ env_args=()
 [[ -f .env ]] && env_args=(--env-file .env)
 
 # The injector's job is to make the machine sick, so it gets far more room than the agent.
-run fieldmedic-injector "${locked[@]}" --memory 1200m --cpus 0.95 \
+# No swap for it, so the oom fault meets its memory limit, not the host's.
+run fieldmedic-injector "${locked[@]}" --memory 1200m --memory-swap 1200m --cpus 0.95 \
   -v /var/lib/fieldmedic/faults:/faults:z -e FIELDMEDIC_ADDR=:8081 "$image" injector
+
+# An app for FieldMedic to look after. The unhealthy fault creates shop-web.hung in the
+# faults directory to fail its health check; it deletes the file when it starts.
+run shop-web "${locked[@]}" --memory 32m --user 65532 -v /var/lib/fieldmedic/faults:/state:z \
+  --health-cmd 'test ! -e /state/shop-web.hung' --health-interval 2s --health-retries 2 \
+  busybox:1.37 sh -c 'rm -f /state/shop-web.hung; exec httpd -f -p 8000 -h /tmp'
 
 # The Docker socket is root on the host, so the agent never gets it. This proxy passes
 # on only container reads (list, inspect, logs) and restarts, inside the fieldmedic network.

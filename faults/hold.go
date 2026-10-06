@@ -2,6 +2,7 @@ package faults
 
 import (
 	"context"
+	"os"
 	"runtime"
 	"time"
 
@@ -40,6 +41,28 @@ func HoldMemory(ctx context.Context, targetPct float64, maxBytes uint64) {
 		case <-t.C:
 		}
 	}
+}
+
+// oomMaxBytes caps ExhaustMemory where no memory limit stops it first.
+const oomMaxBytes = 2 << 30
+
+// ExhaustMemory takes memory until the kernel's OOM killer stops this process. It
+// volunteers as the first victim, so nothing else dies.
+func ExhaustMemory(ctx context.Context) error {
+	if err := os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0); err != nil {
+		return err
+	}
+	var held [][]byte
+	for size := uint64(0); size < oomMaxBytes; size += hogChunk {
+		b := make([]byte, hogChunk)
+		for i := 0; i < len(b); i += pageSize {
+			b[i] = 1
+		}
+		held = append(held, b)
+	}
+	<-ctx.Done()
+	runtime.KeepAlive(held)
+	return nil
 }
 
 type hog struct {
