@@ -30,15 +30,12 @@ const (
 // InvestigateTimeout bounds one investigation, retries and rate-limit waits included.
 const InvestigateTimeout = 2 * time.Minute
 
-// InvestigateFunc runs one investigation of check's alert with model. record tags
-// events with the incident.
+// InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
 type InvestigateFunc func(ctx context.Context, model, check, briefing string, record RecordFunc) (Decision, error)
 
 type Doctor struct {
 	Policy safety.Policy
-	// Models are the models FieldMedic may ask, in order of preference. An
-	// investigation uses the first that isn't rate limited or unreachable; each Groq
-	// model has its own quota, so one running out doesn't stop repairs.
+	// Models in order of preference; one that is rate limited or unreachable is skipped until it's back.
 	Models      []string
 	Version     string // of this agent, kept with every incident event
 	Investigate InvestigateFunc
@@ -267,9 +264,7 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		data[events.KeyError] = err.Error()
 		data[events.KeyFailure] = failure(err)
 		if wait, ok := modelDown(err); ok {
-			// Not the model's judgement, so it costs no attempt and pages no one: the
-			// incident stays open and the next reading tries the next model, or this
-			// one once it is back.
+			// Not the model's judgement, so it costs no attempt and pages no one.
 			inc.attempts--
 			now := d.now()
 			if d.downUntil == nil {
@@ -357,9 +352,7 @@ func failure(err error) string {
 	return events.FailureOther
 }
 
-// modelDown reports whether err means the model couldn't be asked at all (rate
-// limited, an outage, no network) and how long to wait before asking again:
-// the provider's hint for a rate limit, else a minute.
+// modelDown reports whether the model couldn't be asked at all, and for how long to skip it.
 func modelDown(err error) (time.Duration, bool) {
 	var api *llm.APIError
 	var network *url.Error
@@ -373,8 +366,7 @@ func modelDown(err error) (time.Duration, bool) {
 	return 0, false
 }
 
-// downSummary says which model is out, for how long, and what happens next: the
-// next model takes over, or nothing runs until the first one is back.
+// downSummary says which model is out and what happens next.
 func (d *Doctor) downSummary(model string, err error, wait time.Duration, now time.Time) string {
 	limited := failure(err) == events.FailureRateLimited
 	what := fmt.Sprintf("%s is rate limited for another %s", model, wait.Round(time.Second))

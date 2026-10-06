@@ -31,14 +31,21 @@ a.more:hover { text-decoration: underline; }
 /* Header and navigation */
 header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 header p { margin: 0; font-size: 13px; }
-.meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-.meta details.models { position: relative; }
-.meta details.models summary { cursor: pointer; }
-.meta details.models .menu { position: absolute; right: -11px; top: calc(100% + 9px); z-index: 1; padding: 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 12px rgb(0 0 0 / .08); }
-.meta details.models ol { margin: 0 0 4px; padding-left: 20px; }
-.meta details.models li { padding: 2px 0; white-space: nowrap; }
-.tag { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); white-space: nowrap; }
-.tag .label { display: inline; margin-right: 4px; font-size: 11px; }
+.meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.models { position: relative; }
+.models summary { display: flex; align-items: baseline; gap: 4px; margin: 0; color: inherit; font-size: inherit; list-style: none; }
+.models summary::-webkit-details-marker { display: none; }
+.models .chevron { align-self: center; width: 6px; height: 6px; margin: 0 2px 3px 4px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
+.models[open] .chevron { margin-bottom: -3px; transform: rotate(-135deg); }
+.models .menu { position: absolute; right: -11px; top: calc(100% + 10px); z-index: 1; min-width: 240px; padding: 10px 6px 6px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .1); }
+.models .menu > .label { padding: 0 8px 6px; font-size: 11px; }
+.models .model { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; }
+.models .model.primary { background: var(--accent-bg); }
+.models .rank { width: 20px; height: 20px; border-radius: 50%; background: var(--line); color: var(--muted); font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.models .primary .rank { background: var(--accent); color: #fff; }
+.models .model .muted { font-size: 12px; }
+.tag { display: inline-flex; align-items: baseline; gap: 4px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); white-space: nowrap; }
+.tag .label { font-size: 11px; }
 nav { display: flex; gap: 4px; margin: 16px 0 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 nav a { padding: 8px 12px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 nav a.on { color: var(--fg); border-bottom-color: var(--accent); }
@@ -181,7 +188,7 @@ a.btn.primary { background: var(--accent); border-color: var(--accent); color: #
 pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line); margin-top: 6px; }
 .auto { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 
-/* Repair tree: the generate-and-verify loop of one incident. */
+/* Repair tree */
 .tree { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .tree-scroll { overflow-x: auto; margin: 8px 0 12px; }
 .tree svg { display: block; max-width: 100%; height: auto; font: 12px system-ui, -apple-system, sans-serif; }
@@ -200,7 +207,6 @@ pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line
 .tree .arrow { fill: var(--muted); }
 .tree .arrow-bad { fill: var(--bad); }
 
-/* Proof: a command and the safety check's verdict on each rule. */
 .proof code.anatomy .verb { color: #93c5fd; font-weight: 700; }
 .proof code.anatomy .flags { color: #cbd5e1; }
 .proof code.anatomy .target { color: #fcd34d; }

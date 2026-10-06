@@ -87,10 +87,7 @@ func (p Policy) check(command string, t *trail) (Action, error) {
 	return a, nil
 }
 
-// Parse checks command without looking at the machine: no shell syntax, one of the
-// allowed commands, an absolute path, a PID other than init's, a nice value of 1 to
-// 19, a container that isn't FieldMedic's. The eval checks scenarios with it too.
-// Path is still absolute. docker says whether docker restart is on offer.
+// Parse checks command without looking at the machine; the eval uses it too. docker says whether docker restart is on offer.
 func Parse(command string, docker bool) (Action, error) { return parse(command, docker, nil) }
 
 func parse(command string, docker bool, t *trail) (Action, error) {
@@ -156,7 +153,7 @@ func parse(command string, docker bool, t *trail) (Action, error) {
 	return Action{}, broke(RuleCommand, errors.New("only "+allowed+" are allowed"))
 }
 
-// regularFile returns the absolute path relative to Root if it names a regular file there.
+// regularFile returns path relative to Root if it names a regular file there.
 func (p Policy) regularFile(path string) (string, error) {
 	root, err := p.openRoot()
 	if err != nil {

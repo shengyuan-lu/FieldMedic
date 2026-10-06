@@ -60,7 +60,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 		last, problems := a.Health()
 		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems, LastEvent: a.Events.LastID()}
 		if a.Doctor != nil {
-			h.Model = strings.Join(a.Doctor.Models, ", ") // in the order they are tried
+			h.Model = strings.Join(a.Doctor.Models, ", ")
 		}
 		code := http.StatusOK
 		if len(problems) > 0 {

@@ -32,8 +32,7 @@ const (
 	RiskHigh   Risk = "high"
 )
 
-// Investigation limits for the live agent and the eval alike: enough steps to look
-// at processes, files and logs, and a token cap so a confused model can't run up a bill.
+// Investigation limits, shared with the eval. The token cap stops a confused model running up a bill.
 const (
 	MaxSteps  = 12
 	MaxTokens = 60_000
@@ -44,14 +43,12 @@ type ChatFunc func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (l
 type RecordFunc func(kind events.Kind, summary string, data map[string]any)
 
 type Investigation struct {
-	Chat  ChatFunc
-	Tools []Tool
-	First *Call                      // collected before the first model call; optional
-	Gate  func(command string) error // the safety check
-	// Explain lists the rules a command passed and the one it broke, for the
-	// dashboard; optional.
-	Explain   func(command string) []safety.Verdict
-	Restart   bool // docker restart is allowed
+	Chat      ChatFunc
+	Tools     []Tool
+	First     *Call                                 // collected before the first model call; optional
+	Gate      func(command string) error            // the safety check
+	Explain   func(command string) []safety.Verdict // for the dashboard; optional
+	Restart   bool                                  // docker restart is allowed
 	Record    RecordFunc
 	MaxSteps  int // model calls
 	MaxTokens int // input + output across the loop

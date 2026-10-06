@@ -207,7 +207,7 @@ test("layoutTree marks the edge after a rejected command and wraps long attempts
   assert.equal(bad.length, 1);
   assert.equal(t.edges.indexOf(bad[0]), 2); // into the node after "kill 1"
   assert.ok(bad[0].label, "a rejection is labelled");
-  const wrap = t.edges.find((e) => e.d.includes("V")); // from the end of line 1 down to the start of line 2
+  const wrap = t.edges.find((e) => e.d.includes("V"));
   assert.equal(t.edges.indexOf(wrap), 4);
   assert.equal(t.edges.length, 6, "no edge between attempts");
   assert.deepEqual(t.labels.map((l) => l.text), ["Attempt 1", "Attempt 2 …"]);

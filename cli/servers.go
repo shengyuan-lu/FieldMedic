@@ -89,17 +89,13 @@ func runAgent(ctx context.Context, args []string) error {
 	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector, hist), log)
 }
 
-// defaultModels support tool calling on Groq, in order of preference: 120b for its
-// judgement, 20b as a fast spare, and qwen, untested and the priciest on a paid
-// plan, last. Each has its own free-tier quota. Low reasoning effort keeps their
-// thinking, the bulk of their output tokens, short; tune it with
-// FIELDMEDIC_REASONING_EFFORT.
+// defaultModels call tools on Groq, each with its own free-tier quota. Low effort
+// keeps their thinking, most of their output tokens, short.
 const (
 	defaultModels = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
 	defaultEffort = "low"
 )
 
-// models is FIELDMEDIC_MODELS: comma-separated, in order of preference.
 func models() []string {
 	var list []string
 	for _, m := range strings.Split(env("FIELDMEDIC_MODELS", defaultModels), ",") {
@@ -110,7 +106,6 @@ func models() []string {
 	return list
 }
 
-// groqChat is the model for both the live agent and the eval.
 func groqChat(key, model, effort string) agent.ChatFunc {
 	groq := llm.Client{URL: llm.GroqURL, Key: key, ReasoningEffort: effort}
 	return func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error) {
@@ -235,9 +230,7 @@ func runFault(ctx context.Context, args []string) error {
 	return nil
 }
 
-// runHealthcheck backs the container's HEALTHCHECK. With -model it also looks up
-// every model, which spends no quota; the HEALTHCHECK leaves that out so a Groq
-// outage doesn't mark the agent unhealthy.
+// runHealthcheck backs the HEALTHCHECK, which leaves out -model so a Groq outage doesn't mark the agent unhealthy.
 func runHealthcheck(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	model := fs.Bool("model", false, "also check the model API: key, network, and each model")

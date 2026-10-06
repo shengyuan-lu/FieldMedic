@@ -138,8 +138,7 @@ func (a *Agent) Health() (time.Time, []string) {
 		problems = append(problems, "event store: "+err.Error())
 	}
 	if a.HostRoot != "" {
-		// Without the host's filesystem the agent can neither read it nor repair it. An
-		// empty directory is the mount point left behind when the mount is missing.
+		// An empty directory is the mount point left behind when the mount is missing.
 		if entries, err := os.ReadDir(a.HostRoot); err != nil {
 			problems = append(problems, "host filesystem: "+err.Error())
 		} else if len(entries) == 0 {

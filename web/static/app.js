@@ -16,7 +16,7 @@ const NOTES = { containers: "healthy", oom: "last 10 min" };
 const KIND_LABELS = {
   start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
   detect: "Incident opened", tool: "Tool call", propose: "Decision", allow: "Approved", reject: "Blocked", execute: "Ran command",
-  verify: "Fixed", escalate: "Needs a person", resolve: "Cleared", notify: "Operator paged", operator: "Operator",
+  verify: "Repaired", escalate: "Needs a person", resolve: "Cleared", notify: "Operator paged", operator: "Operator",
 };
 const STATUS_LABELS = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Cleared on its own" };
 
@@ -213,9 +213,7 @@ function renderHeader() {
   $("version").textContent = h?.version || "…";
 }
 
-// renderModels shows the model, or how many there are with the list, in the order
-// they are tried, behind a dropdown. It rebuilds only when the list changes, so an
-// open dropdown stays open.
+// Rebuilds only when the list changes, so an open dropdown stays open.
 function renderModels(joined) {
   const box = $("model");
   if (box.dataset.models === joined) return;
@@ -227,14 +225,23 @@ function renderModels(joined) {
   }
   const d = el("details", "models");
   const summary = el("summary");
-  summary.append(el("span", "label", "Models"), " ", el("b", "", String(models.length)));
-  const list = el("ol");
-  list.append(...models.map((m) => el("li", "", m)));
+  summary.append(el("span", "label", "Models"), el("b", "", String(models.length)), el("span", "chevron"));
   const menu = el("div", "menu");
-  menu.append(list, el("p", "muted small", "Tried in this order"));
+  menu.append(el("span", "label", "Fallback order"));
+  models.forEach((m, i) => {
+    const [provider, name] = m.includes("/") ? m.split("/", 2) : ["", m];
+    const row = el("div", "model" + (i === 0 ? " primary" : ""));
+    row.append(el("span", "rank", String(i + 1)), el("b", "", name), el("span", "muted", provider));
+    menu.append(row);
+  });
   d.append(summary, menu);
   box.replaceChildren(d);
 }
+
+document.addEventListener("click", (e) => {
+  const d = document.querySelector("details.models[open]");
+  if (d && !d.contains(e.target)) d.open = false;
+});
 
 function renderNav() {
   const page = route().page;
@@ -273,7 +280,7 @@ function renderBanner() {
     title = hot.map((n) => `${label(n)} at ${fmtValue(state.readings[n])}`).join(", ") + ", over the limit";
     detail = "FieldMedic opens an incident if this lasts a few more seconds.";
   } else if (inc?.status === Status.REPAIRED && Date.now() - new Date(inc.end) < 120000) {
-    title = `Incident ${inc.id} fixed in ${inc.seconds?.toFixed(1)}s`;
+    title = `Incident ${inc.id} repaired in ${inc.seconds?.toFixed(1)}s`;
     detail = capitalize(inc.attempts.at(-1)?.decision?.summary || "");
     href = "#incident-" + inc.id;
   }
@@ -475,9 +482,7 @@ function incidentView(inc, onOverview) {
   return view;
 }
 
-// ---- Repair tree: the incident as the generate-and-verify loop it ran. The model
-// generates commands, the safety check verifies each one, a rejection goes back to
-// the model with the reason, and a passed command runs and is checked afterwards.
+// ---- Repair tree
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -488,7 +493,6 @@ function svg(tag, attrs = {}, text) {
   return n;
 }
 
-// treeView draws layoutTree's layout.
 function treeView(inc) {
   const rows = repairTree(inc);
   const box = el("div", "tree");
@@ -520,8 +524,7 @@ function treeView(inc) {
   return box;
 }
 
-// proofView is a command next to the safety check's verdict on each rule it went
-// through, in order: what was verified before anything ran.
+// proofView is a command and the safety check's verdict on each rule, in order.
 function proofView(cmd, checks) {
   const box = el("div", "proof");
   const { verb, flags, target } = anatomy(cmd);
@@ -590,7 +593,7 @@ function entry(cls, title, time, ...body) {
 
 function outcomeChip(a) {
   if (a.error) return el("span", "chip escalated", "Failed");
-  if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Fixed");
+  if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Repaired");
   if (a.outcome === Outcome.PERSISTED) return el("span", "chip escalated", "Didn't fix it");
   if (a.decision && !a.decision.command) return el("span", "chip", "Asked for a person");
   if (a.ran) return el("span", "chip open", "Checking the result");
