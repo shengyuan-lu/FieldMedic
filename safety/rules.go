@@ -17,8 +17,7 @@ const (
 	RuleContainer Rule = "Not one of FieldMedic's containers"
 )
 
-// RuleError is a command breaking rule. Its message is the underlying error's, so
-// the model and the logs read the same as without it.
+// RuleError is a command breaking Rule; its message is the underlying error's.
 type RuleError struct {
 	Rule Rule
 	Err  error
@@ -29,7 +28,7 @@ func (e *RuleError) Unwrap() error { return e.Err }
 
 func broke(r Rule, err error) error { return &RuleError{r, err} }
 
-// trail collects the rules a command passed, as Check passes them; nil collects nothing.
+// trail collects the rules a command passed; nil collects nothing.
 type trail []Rule
 
 func (t *trail) pass(r Rule) {
@@ -45,8 +44,7 @@ type Verdict struct {
 	Why    string `json:"why,omitempty"` // why it failed
 }
 
-// Explain runs Check and reports it as a list of verified conditions, for the
-// dashboard: every rule the command passed, in order, then the one it broke.
+// Explain is Check as the rules the command passed, in order, then the one it broke.
 func (p Policy) Explain(command string) []Verdict {
 	var t trail
 	_, err := p.check(command, &t)

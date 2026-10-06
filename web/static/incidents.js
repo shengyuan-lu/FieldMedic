@@ -160,13 +160,11 @@ function stats(state) {
   };
 }
 
-// passedChecks says whether a command passed every rule it was checked against;
-// events from before checklists were recorded count as passing.
+// Events from before checklists were recorded count as passing.
 const passedChecks = (checks) => !checks || checks.every((c) => c.passed);
 
-// repairTree lays an incident out as the generate-and-verify loop it ran: for each
-// attempt, a row of the probes the model ran and each command it generated with the
-// verifier's verdict, in order, then the run and the check that followed.
+// repairTree is one row per attempt: probes and generated commands in order, then
+// the run and the check that followed.
 function repairTree(inc) {
   const attempts = [...inc.attempts];
   if (inc.pending.steps.length || inc.pending.rejected.length) attempts.push(inc.pending);
@@ -181,24 +179,22 @@ function repairTree(inc) {
     else if (d) nodes.push({ kind: "escalate", label: "Ask a person", detail: d.reason || d.summary, passed: true });
     if (a.runError) nodes.push({ kind: "run", label: "Run", detail: a.runError, passed: false });
     else if (a.ran) nodes.push({ kind: "run", label: "Run", passed: true });
-    if (a.outcome === Outcome.FIXED) nodes.push({ kind: "check", label: "Fixed", detail: a.verify, passed: true });
+    if (a.outcome === Outcome.FIXED) nodes.push({ kind: "check", label: "Repaired", detail: a.verify, passed: true });
     if (a.outcome === Outcome.PERSISTED) nodes.push({ kind: "check", label: "Still over", passed: false });
     return { attempt: i + 1, live: a === inc.pending, nodes };
   });
 }
 
-// ---- Repair tree layout, in SVG units; app.js draws it.
+// ---- Repair tree layout, in SVG units
 
 const TREE = { w: 150, h: 34, gap: 52, rowH: 72, left: 92, top: 18, perLine: 5 };
-const NODE_CHARS = 21; // of a label that fits in a node
+const NODE_CHARS = 21; // that fit in a node
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-// layoutTree places repairTree's rows, with the alert leading the first attempt.
-// Each attempt starts a line and wraps after TREE.perLine steps. Each node gets an
-// edge from the one before it: along the line, or down to the next line where it
-// wraps. An edge leaving a rejected command is bad: the verifier told the model why,
-// and it carried on.
+// layoutTree places repairTree's rows, the alert leading the first. Each attempt
+// starts a line and wraps after TREE.perLine steps. An edge leaving a rejected
+// command is bad: the model was told why and carried on.
 function layoutTree(rows, alert) {
   let lines = 0;
   const laid = rows.map((r) => {
@@ -238,16 +234,12 @@ function layoutTree(rows, alert) {
   return out;
 }
 
-// ---- A command's proof: what it is, and what the safety check found.
-
-// anatomy splits a command into what it does, its options, and what it acts on.
 function anatomy(cmd) {
   const f = cmd.trim().split(/\s+/);
   const verbs = f[0] === "docker" ? 2 : 1;
   return { verb: f.slice(0, verbs).join(" "), flags: f.slice(verbs, -1).join(" "), target: f.length > verbs ? f.at(-1) : "" };
 }
 
-// proofSummary says what the safety check's verdicts on a command add up to.
 function proofSummary(checks) {
   return checks.every((c) => c.passed)
     ? "Every rule held, so the command was allowed to run."
