@@ -32,7 +32,7 @@ func (f *fakeFaults) Stop(context.Context, string) error { return nil }
 func setup(t *testing.T) (*agent.Agent, *fakeFaults, Client) {
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, nil), Metrics: events.NewMetrics(), Log: slog.New(slog.DiscardHandler)}
 	fc := &fakeFaults{}
-	srv := httptest.NewServer(Handler(a, fc, nil, Login{}))
+	srv := httptest.NewServer(Handler(a, fc, nil, nil))
 	t.Cleanup(srv.Close)
 	return a, fc, Client{BaseURL: srv.URL}
 }
@@ -173,7 +173,7 @@ func TestHistoryEndpoints(t *testing.T) {
 	}
 	defer db.Close()
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, db), Log: slog.New(slog.DiscardHandler)}
-	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db, Login{}))
+	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db, nil))
 	defer srv.Close()
 	for i := 1; i <= 3; i++ {
 		a.Record(events.Detect, "disk full", map[string]any{events.KeyIncident: i, events.KeyCheck: "disk"})
@@ -219,7 +219,7 @@ func TestOperatorActionNeedsAKnownIncident(t *testing.T) {
 	defer db.Close()
 	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, db), Metrics: events.NewMetrics(), Log: slog.New(slog.DiscardHandler)}
 	a.Record(events.Detect, "cpu", map[string]any{events.KeyIncident: 3})
-	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db, Login{}))
+	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db, nil))
 	defer srv.Close()
 	c := Client{BaseURL: srv.URL}
 	if err := c.Ack(context.Background(), 3); err != nil {
@@ -253,7 +253,7 @@ func TestEscalationEmail(t *testing.T) {
 	a.Record(events.Escalate, "Not fixed after 2 attempts", map[string]any{events.KeyIncident: 4,
 		events.KeyEscalation: agent.Escalation{Incident: 4, Check: "cpu", Reason: "Not fixed after 2 attempts", Reading: "CPU 98.0% busy"}})
 	a.Record(events.Detect, "disk", map[string]any{events.KeyIncident: 5, events.KeyCheck: "disk"})
-	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db, Login{}))
+	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db, nil))
 	defer srv.Close()
 
 	var m struct{ Subject, HTML string }

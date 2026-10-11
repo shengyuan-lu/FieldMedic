@@ -53,11 +53,11 @@ type History interface {
 const csrfHeader = "X-FieldMedic"
 
 // Handler serves the API and dashboard. hist may be nil, which turns off the
-// history endpoints. With a login, changes from the internet need a session.
-func Handler(a *agent.Agent, fc Faults, hist History, login Login) http.Handler {
+// history endpoints. With users, changes from the internet need a session.
+func Handler(a *agent.Agent, fc Faults, hist History, users Users) http.Handler {
 	started := time.Now().UTC()
 	mux := http.NewServeMux()
-	auth := newSignIn(login)
+	auth := &signIn{users: users}
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
 		if csrfOK(w, r) {
 			auth.login(w, r)
@@ -69,7 +69,7 @@ func Handler(a *agent.Agent, fc Faults, hist History, login Login) http.Handler 
 		}
 	})
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		jsonhttp.Write(w, http.StatusOK, map[string]any{"needed": auth.needed(r), "signed_in": auth.needed(r) && auth.allowed(r), "user": auth.User})
+		jsonhttp.Write(w, http.StatusOK, map[string]any{"needed": auth.needed(r), "user": auth.user(r)})
 	})
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))

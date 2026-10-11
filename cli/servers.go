@@ -99,8 +99,7 @@ func runAgent(ctx context.Context, args []string) error {
 	if db != nil {
 		hist = db
 	}
-	return serve(ctx, env("FIELDMEDIC_ADDR", defaultAddr), web.Handler(a, injector, hist,
-		web.Login{User: env("FIELDMEDIC_DASHBOARD_USER", "admin"), Password: os.Getenv("FIELDMEDIC_DASHBOARD_PASSWORD")}), log)
+	return serve(ctx, env("FIELDMEDIC_ADDR", defaultAddr), web.Handler(a, injector, hist, web.ParseUsers(os.Getenv("FIELDMEDIC_DASHBOARD_USERS"))), log)
 }
 
 // defaultModels call tools on Groq, each with its own free-tier quota. Low effort
