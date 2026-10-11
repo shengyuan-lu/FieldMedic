@@ -23,7 +23,7 @@ import (
 )
 
 // defaultAddr is where the agent serves its API and dashboard.
-const defaultAddr = ":8080"
+const defaultAddr = ":7700"
 
 func runAgent(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
@@ -90,7 +90,7 @@ func runAgent(ctx context.Context, args []string) error {
 		go pruneDaily(ctx, db, log)
 	}
 	go a.Run(ctx)
-	injector := faults.Client{BaseURL: env("FIELDMEDIC_INJECTOR_URL", "http://localhost:8081")}
+	injector := faults.Client{BaseURL: env("FIELDMEDIC_INJECTOR_URL", "http://localhost:7701")}
 	var hist web.History
 	if db != nil {
 		hist = db
@@ -256,7 +256,7 @@ func runInjector(ctx context.Context, _ []string) error {
 		log.Warn("cleanup failed", "err", err)
 	}
 	defer in.StopAll()
-	return serve(ctx, env("FIELDMEDIC_ADDR", ":8081"), faults.Handler(in, Version), log)
+	return serve(ctx, env("FIELDMEDIC_ADDR", ":7701"), faults.Handler(in, Version), log)
 }
 
 // runFault is one fault process: it runs until the injector or the agent stops it.

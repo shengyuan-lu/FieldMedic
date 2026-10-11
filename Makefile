@@ -6,7 +6,7 @@ test:
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
 	node --test web/*.test.js
 
-# Local agent + injector; dashboard at http://localhost:8080.
+# Local agent + injector; dashboard at http://localhost:7700.
 run:
 	go run . injector & go run . agent; kill %1
 
@@ -49,10 +49,10 @@ logs:
 install:
 	mkdir -p ~/.local/bin && ln -sf "$(CURDIR)/scripts/fieldmedic" ~/.local/bin/fieldmedic
 
-# Tunnel to the droplet: FieldMedic dashboard on :8080, Prometheus on :9090.
+# Tunnel to the droplet: FieldMedic dashboard on :7700, Prometheus on :9090.
 dashboard:
-	(sleep 1; open http://localhost:8080) & \
-	  ssh -N -L 8080:localhost:8080 -L 9090:localhost:9090 $(HOST)
+	(sleep 1; open http://localhost:7700) & \
+	  ssh -N -L 7700:localhost:7700 -L 9090:localhost:9090 $(HOST)
 
 ssh:
 	ssh $(HOST)
