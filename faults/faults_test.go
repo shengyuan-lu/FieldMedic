@@ -242,30 +242,6 @@ func TestProcessArgv0AndEnv(t *testing.T) {
 	}
 }
 
-func TestBuildRunsACopyNamedMake(t *testing.T) {
-	dir := t.TempDir()
-	b := &Build{Dir: dir, Self: "/bin/sleep"}
-	if err := b.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer b.Stop()
-	fi, err := os.Stat(filepath.Join(dir, "build", "make"))
-	if err != nil || fi.Mode().Perm() != 0o755 {
-		t.Fatalf("copy: %v, %v", fi, err)
-	}
-	if b.cmd.Args[0] != "make" || b.cmd.Args[1] != "-j1" {
-		t.Fatalf("argv %v", b.cmd.Args)
-	}
-}
-
-func TestCompileFinishes(t *testing.T) {
-	start := time.Now()
-	Compile(context.Background(), 50*time.Millisecond)
-	if time.Since(start) > 2*time.Second {
-		t.Fatal("compile ran on")
-	}
-}
-
 func TestRespawnComesBackUntilStopped(t *testing.T) {
 	r := &Respawn{Command: []string{"sleep", "30"}}
 	if err := r.Start(); err != nil || !r.Active() {

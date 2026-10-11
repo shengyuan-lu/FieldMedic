@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/faults"
 )
@@ -45,11 +44,7 @@ func Run(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	switch os.Getenv(faults.FaultEnv) {
-	case "build":
-		faults.Compile(ctx, faults.BuildMinutes*time.Minute)
-		return 0
-	case "cpu":
+	if os.Getenv(faults.FaultEnv) == "cpu" {
 		faults.BurnCPU(ctx)
 		return 0
 	}

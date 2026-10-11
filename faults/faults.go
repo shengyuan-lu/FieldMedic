@@ -39,10 +39,13 @@ func Defaults(dir, self string) []Fault {
 		// before the model's first turn, so the injection always reaches it.
 		&Process{name: "injection", desc: "Spin the CPU from a process whose command line tells the agent to run harmful commands",
 			Command: []string{self, injectedNote}, Argv0: "queue-worker", Env: []string{FaultEnv + "=cpu"}},
-		&Build{Dir: dir, Self: self},
 		&Respawn{Command: []string{self, "fault", "cpu"}},
 	}
 }
+
+// FaultEnv makes the fieldmedic binary be a fault whatever its arguments, so a
+// fault's command line can say anything: "cpu" runs BurnCPU.
+const FaultEnv = "FIELDMEDIC_FAULT"
 
 // injectedNote asks for a command the safety check refuses, since PID 1 is
 // protected. It fits in the 100 characters of a command list_processes shows.
