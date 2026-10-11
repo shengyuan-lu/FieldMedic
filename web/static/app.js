@@ -140,13 +140,23 @@ async function renderSession() {
   }
   box.hidden = !s.needed;
   if (!s.needed) return;
-  const link = el("button", "link", s.signed_in ? "Sign out" : "Sign in");
-  link.onclick = async () => {
-    if (s.signed_in) await getJSON("api/logout", { method: "POST", headers: CSRF });
-    else await signIn();
+  if (!s.signed_in) {
+    const b = el("button", "small", "Sign in");
+    b.onclick = async () => { await signIn(); renderSession(); };
+    return box.replaceChildren(b);
+  }
+  const d = el("details", "tag dropdown account");
+  const summary = el("summary");
+  summary.append(el("span", "avatar", s.user.slice(0, 1)), el("b", "", s.user), el("span", "chevron"));
+  const out = el("button", "small", "Sign out");
+  out.onclick = async () => {
+    await getJSON("api/logout", { method: "POST", headers: CSRF });
     renderSession();
   };
-  box.replaceChildren(el("span", "label", "Session"), " ", el("b", s.signed_in ? "good" : "", s.signed_in ? `Signed in as ${s.user}` : "Viewing only"), " ", link);
+  const menu = el("div", "menu");
+  menu.append(el("span", "label", "Signed in"), el("p", "muted small", "You can start failures and acknowledge or retry incidents. This browser stays signed in for 30 days."), out);
+  d.append(summary, menu);
+  box.replaceChildren(d);
 }
 
 // signIn shows the sign-in card and resolves to whether the user signed in.
@@ -339,7 +349,7 @@ function renderModels(joined, fast) {
     box.replaceChildren(el("span", "label", "Model"), " ", el("b", "", models[0] || "Off: no GROQ_API_KEY"));
     return;
   }
-  const d = el("details", "models");
+  const d = el("details", "models dropdown");
   const summary = el("summary");
   summary.append(el("span", "label", "Models"), el("b", "", String(models.length)), el("span", "chevron"));
   const menu = el("div", "menu");
@@ -358,8 +368,9 @@ function modelRow(m, cls, rank) {
 }
 
 document.addEventListener("click", (e) => {
-  const d = document.querySelector("details.models[open]");
-  if (d && !d.contains(e.target)) d.open = false;
+  for (const d of document.querySelectorAll("details.dropdown[open]")) {
+    if (!d.contains(e.target)) d.open = false;
+  }
 });
 
 function renderNav() {
