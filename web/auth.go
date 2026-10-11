@@ -19,18 +19,21 @@ const (
 	sessionFor    = 30 * 24 * time.Hour
 )
 
-// signIn asks for a password before changes from the internet, then keeps the
-// browser signed in. Its key comes from the password, so changing that signs
+// Login is who may change things from the internet; an empty Password lets anyone.
+type Login struct{ User, Password string }
+
+// signIn asks for the login before changes from the internet, then keeps the
+// browser signed in. Its key comes from the login, so changing that signs
 // everyone out.
 type signIn struct {
-	password string
-	key      []byte
-	mu       sync.Mutex // one guess at a time, and a second's wait after a miss
+	Login
+	key []byte
+	mu  sync.Mutex // one guess at a time, and a second's wait after a miss
 }
 
-func newSignIn(password string) *signIn {
-	k := sha256.Sum256([]byte("fieldmedic session\x00" + password))
-	return &signIn{password: password, key: k[:]}
+func newSignIn(l Login) *signIn {
+	k := sha256.Sum256([]byte("fieldmedic session\x00" + l.User + "\x00" + l.Password))
+	return &signIn{Login: l, key: k[:]}
 }
 
 // viaProxy is a request Caddy forwarded from the internet. The agent's own port
@@ -42,8 +45,11 @@ func origin(r *http.Request) string {
 	return cmp.Or(r.Header.Get("X-Forwarded-Proto"), "http") + "://" + r.Host
 }
 
+// needed is whether r's changes take signing in.
+func (s *signIn) needed(r *http.Request) bool { return s.Password != "" && viaProxy(r) }
+
 func (s *signIn) allowed(r *http.Request) bool {
-	if s.password == "" || !viaProxy(r) {
+	if !s.needed(r) {
 		return true
 	}
 	c, err := r.Cookie(sessionCookie)
@@ -69,22 +75,33 @@ func (s *signIn) mac(msg string) string {
 }
 
 func (s *signIn) login(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Password string }
+	var body Login
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	s.mu.Lock()
-	ok := s.password != "" && subtle.ConstantTimeCompare([]byte(body.Password), []byte(s.password)) == 1
+	ok := s.Password != "" && subtle.ConstantTimeCompare([]byte(body.User), []byte(s.User)) == 1 &&
+		subtle.ConstantTimeCompare([]byte(body.Password), []byte(s.Password)) == 1
 	if !ok {
 		time.Sleep(time.Second)
 	}
 	s.mu.Unlock()
 	if !ok {
-		http.Error(w, "wrong password", http.StatusUnauthorized)
+		http.Error(w, "wrong username or password", http.StatusUnauthorized)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: s.token(time.Now().Add(sessionFor)), Path: "/",
-		MaxAge: int(sessionFor.Seconds()), HttpOnly: true, Secure: strings.HasPrefix(origin(r), "https:"), SameSite: http.SameSiteStrictMode})
+	setSession(w, r, s.token(time.Now().Add(sessionFor)), int(sessionFor.Seconds()))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *signIn) logout(w http.ResponseWriter, r *http.Request) {
+	setSession(w, r, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setSession sets the cookie for maxAge seconds, or with a negative one deletes it.
+func setSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: strings.HasPrefix(origin(r), "https:"), SameSite: http.SameSiteStrictMode})
 }

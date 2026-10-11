@@ -27,7 +27,7 @@ See `AGENTS.md` for the code layout and rules.
 | | `make deploy` | Redeploys the current `main` |
 | | `make rollback SHA=<sha>` | Deploys an older commit |
 | | `make provision IP=<ip>` | Sets up a brand-new droplet (needs `GROQ_API_KEY`) |
-| Droplet | https://157-230-175-5.sslip.io | Dashboard, open to view; the first change asks for `FIELDMEDIC_DASHBOARD_PASSWORD` from the droplet's `.env` and keeps you signed in for 30 days |
+| Droplet | https://157-230-175-5.sslip.io | Dashboard, open to view; the first change asks you to sign in as `admin` with `FIELDMEDIC_DASHBOARD_PASSWORD` from the droplet's `.env` and keeps you signed in for 30 days |
 | | `make dashboard` | Dashboard via SSH tunnel at :7700, Prometheus at :9090 |
 | | `make e2e [FAULT=<fault>]` | Injects a fault (default `disk`); passes if FieldMedic verifies a fix within 120s |
 | | `make logs` / `make ssh` | Follow the agent's logs / open a shell on the droplet |

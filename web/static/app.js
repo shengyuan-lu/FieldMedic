@@ -128,14 +128,37 @@ async function post(path) {
   }
 }
 
+// renderSession shows in the header whether changes need signing in, and if so
+// whether this browser is signed in.
+async function renderSession() {
+  const box = $("session");
+  let s;
+  try {
+    s = await getJSON("api/session");
+  } catch {
+    return;
+  }
+  box.hidden = !s.needed;
+  if (!s.needed) return;
+  const link = el("button", "link", s.signed_in ? "Sign out" : "Sign in");
+  link.onclick = async () => {
+    if (s.signed_in) await getJSON("api/logout", { method: "POST", headers: CSRF });
+    else await signIn();
+    renderSession();
+  };
+  box.replaceChildren(el("span", "label", "Session"), " ", el("b", s.signed_in ? "good" : "", s.signed_in ? `Signed in as ${s.user}` : "Viewing only"), " ", link);
+}
+
 // signIn asks for the dashboard password and resolves to whether it was right.
 function signIn() {
   return new Promise((resolve) => {
     const dlg = el("dialog", "signin");
     const form = el("form");
+    const user = el("input");
+    Object.assign(user, { type: "text", name: "username", autocomplete: "username", required: true, placeholder: "Username", value: "admin" });
     const input = el("input");
-    Object.assign(input, { type: "password", autocomplete: "current-password", required: true, placeholder: "Password" });
-    const msg = el("p", "muted small", "Changing anything here takes the dashboard password. You'll stay signed in for 30 days.");
+    Object.assign(input, { type: "password", name: "password", autocomplete: "current-password", required: true, placeholder: "Password" });
+    const msg = el("p", "muted small", "Changing anything here takes signing in. You'll stay signed in for 30 days.");
     const cancel = el("button", "", "Cancel");
     cancel.type = "button";
     const done = (ok) => { dlg.close(); dlg.remove(); resolve(ok); };
@@ -143,17 +166,18 @@ function signIn() {
     form.onsubmit = async (e) => {
       e.preventDefault();
       try {
-        await getJSON("api/login", { method: "POST", headers: { ...CSRF, "Content-Type": "application/json" }, body: JSON.stringify({ password: input.value }) });
+        await getJSON("api/login", { method: "POST", headers: { ...CSRF, "Content-Type": "application/json" }, body: JSON.stringify({ user: user.value, password: input.value }) });
         done(true);
+        renderSession();
       } catch {
-        msg.textContent = "That password isn't right.";
+        msg.textContent = "That username or password isn't right.";
         msg.className = "bad small";
         input.select();
       }
     };
     const row = el("div", "row actions");
     row.append(el("button", "primary", "Sign in"), cancel);
-    form.append(el("h3", "", "Sign in"), msg, input, row);
+    form.append(el("h3", "", "Sign in"), msg, user, input, row);
     dlg.append(form);
     document.body.append(dlg);
     dlg.showModal();
@@ -983,3 +1007,4 @@ setInterval(() => { // keeps the reconnect countdown moving
 }, 1000);
 show();
 poll();
+renderSession();
