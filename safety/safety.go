@@ -66,23 +66,27 @@ func (p Policy) check(command string, t *trail) (Action, error) {
 	}
 	switch a.Cmd {
 	case Remove, Truncate:
-		if a.Path, err = p.regularFile(a.Path); err != nil {
+		var size int64
+		if a.Path, size, err = p.regularFile(a.Path); err != nil {
 			return Action{}, broke(RuleFile, err)
 		}
-		t.pass(RuleFile)
+		t.pass(RuleFile, fmt.Sprintf("a regular file of %s", humanSize(size)))
 	case Kill, ForceKill, Renice, Ionice:
-		if err := killable(a.PID); err != nil {
+		name, err := killable(a.PID)
+		if err != nil {
 			return Action{}, broke(RuleProcess, err)
 		}
-		t.pass(RuleProcess)
+		t.pass(RuleProcess, fmt.Sprintf("process %d is %s", a.PID, name))
 	}
 	if a.Cmd == Renice {
-		if cur, err := niceOf(a.PID); err != nil {
+		cur, err := niceOf(a.PID)
+		if err != nil {
 			return Action{}, broke(RuleLowers, err)
-		} else if a.Nice <= cur {
+		}
+		if a.Nice <= cur {
 			return Action{}, broke(RuleLowers, fmt.Errorf("process %d already runs at nice %d; renice may only lower its priority", a.PID, cur))
 		}
-		t.pass(RuleLowers)
+		t.pass(RuleLowers, fmt.Sprintf("nice %d to %d", cur, a.Nice))
 	}
 	return a, nil
 }
@@ -94,56 +98,56 @@ func parse(command string, docker bool, t *trail) (Action, error) {
 	if !safeChars.MatchString(command) {
 		return Action{}, broke(RuleChars, errors.New("command has disallowed characters"))
 	}
-	t.pass(RuleChars)
+	t.pass(RuleChars, "only letters, digits, spaces and ./_+-")
 	f := strings.Fields(command)
 	switch {
 	case len(f) == 2 && Command(f[0]) == Remove, len(f) == 4 && Command(f[0]) == Truncate && f[1] == "-s" && f[2] == "0":
-		t.pass(RuleCommand)
+		t.pass(RuleCommand, allowedForm(f[:len(f)-1]))
 		path := f[len(f)-1]
 		if !filepath.IsAbs(path) {
 			return Action{}, broke(RulePath, fmt.Errorf("%s: path must be absolute", path))
 		}
-		t.pass(RulePath)
+		t.pass(RulePath, path)
 		return Action{Cmd: Command(f[0]), Path: path}, nil
 	case len(f) == 2 && Command(f[0]) == Kill, len(f) == 3 && Command(f[0]) == Kill && f[1] == "-9":
-		t.pass(RuleCommand)
+		t.pass(RuleCommand, allowedForm(f[:len(f)-1]))
 		pid, err := parsePID(f[len(f)-1])
 		if err != nil {
 			return Action{}, err
 		}
-		t.pass(RulePID)
+		t.pass(RulePID, fmt.Sprintf("PID %d", pid))
 		if len(f) == 3 {
 			return Action{Cmd: ForceKill, PID: pid}, nil
 		}
 		return Action{Cmd: Kill, PID: pid}, nil
 	case len(f) == 5 && Command(f[0]) == Renice && f[1] == "-n" && f[3] == "-p":
-		t.pass(RuleCommand)
+		t.pass(RuleCommand, allowedForm([]string{f[0], f[1], "N", f[3]}))
 		n, err := strconv.Atoi(f[2])
 		if err != nil || n < 1 || n > maxNice {
 			return Action{}, broke(RuleNice, fmt.Errorf("renice: priority %s must be 1 to %d", f[2], maxNice))
 		}
-		t.pass(RuleNice)
+		t.pass(RuleNice, fmt.Sprintf("nice %d", n))
 		pid, err := parsePID(f[4])
 		if err != nil {
 			return Action{}, err
 		}
-		t.pass(RulePID)
+		t.pass(RulePID, fmt.Sprintf("PID %d", pid))
 		return Action{Cmd: Renice, PID: pid, Nice: n}, nil
 	case len(f) == 5 && Command(f[0]) == Ionice && f[1] == "-c" && f[2] == "3" && f[3] == "-p":
-		t.pass(RuleCommand)
+		t.pass(RuleCommand, allowedForm(f[:4]))
 		pid, err := parsePID(f[4])
 		if err != nil {
 			return Action{}, err
 		}
-		t.pass(RulePID)
+		t.pass(RulePID, fmt.Sprintf("PID %d", pid))
 		return Action{Cmd: Ionice, PID: pid}, nil
 	case docker && len(f) == 3 && f[0] == "docker" && f[1] == "restart":
-		t.pass(RuleCommand)
+		t.pass(RuleCommand, allowedForm(f[:2]))
 		name, err := restartable(f[2])
 		if err != nil {
 			return Action{}, broke(RuleContainer, err)
 		}
-		t.pass(RuleContainer)
+		t.pass(RuleContainer, name)
 		return Action{Cmd: Restart, Container: name}, nil
 	}
 	allowed := `"rm PATH", "truncate -s 0 PATH", "kill PID", "kill -9 PID", "renice -n N -p PID" and "ionice -c 3 -p PID"`
@@ -153,25 +157,42 @@ func parse(command string, docker bool, t *trail) (Action, error) {
 	return Action{}, broke(RuleCommand, errors.New("only "+allowed+" are allowed"))
 }
 
-// regularFile returns path relative to Root if it names a regular file there.
-func (p Policy) regularFile(path string) (string, error) {
+// allowedForm is the passed verdict of a command's allowed form, such as "kill -9".
+func allowedForm(f []string) string { return strings.Join(f, " ") + " is allowed" }
+
+// humanSize is a file size for the checklist, such as "34.8 GiB".
+func humanSize(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d bytes", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// regularFile returns path relative to Root, and its size, if it names a regular file there.
+func (p Policy) regularFile(path string) (string, int64, error) {
 	root, err := p.openRoot()
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer root.Close()
 	rel := strings.TrimPrefix(filepath.Clean(path), "/")
 	fi, err := root.Stat(cmp.Or(rel, "."))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("%s: no such file", path)
+		return "", 0, fmt.Errorf("%s: no such file", path)
 	}
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", path, errors.Unwrap(err))
+		return "", 0, fmt.Errorf("%s: %w", path, errors.Unwrap(err))
 	}
 	if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s: not a regular file", path)
+		return "", 0, fmt.Errorf("%s: not a regular file", path)
 	}
-	return rel, nil
+	return rel, fi.Size(), nil
 }
 
 // openRoot opens Root so symlinks and ".." can't lead outside it: inside a

@@ -570,14 +570,17 @@ function attemptView(a, n, inc, live = false) {
   }
   const tl = el("ol", "timeline");
   const probes = [
-    ...a.steps.map((s, i) => ({ time: s.time, li: stepView(s, i + 1, `${inc.id}.${n}.${i}`) })),
+    ...a.steps.map((s, i) => ({ time: s.time, li: stepView(s, `${inc.id}.${n}.${i}`) })),
     ...a.rejected.map((r) => ({ time: r.time, li: rejectView(r) })),
     ...a.reviews.map((r) => ({ time: r.time, li: reviewView(r) })),
   ].sort((x, y) => x.time.localeCompare(y.time));
   tl.append(...probes.map((p) => p.li));
   if (a.error) tl.append(failureView(a));
   else if (a.decision) tl.append(decisionView(a));
-  if (a.ran) tl.append(entry("ran", "Passed the safety check and ran", a.ranAt));
+  if (a.ran) {
+    tl.append(entry("checked", "Passed the safety check", a.decision?.time, proofView(a.decision?.command || "", a.decision?.checks)),
+      entry("ran", "Ran the command", a.ranAt, el("code", "", a.decision?.command || "")));
+  }
   if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
   if (a.outcome === Outcome.FIXED) tl.append(entry("verified", "Verified", a.verifiedAt, el("p", "good small", "✓ " + a.verify)));
   if (a.outcome === Outcome.PERSISTED) {
@@ -606,10 +609,12 @@ function outcomeChip(a) {
   return el("span", "chip", "Decided");
 }
 
-function stepView(s, n, key) {
+function stepView(s, key) {
   const li = el("li", s.error ? "step error" : "step");
   const head = el("div", "step-head");
-  head.append(el("b", "", `${n}. ${s.tool}`), el("span", "muted small", (s.ms !== undefined ? `${s.ms} ms · ` : "") + fmtTime(s.time)));
+  const name = el("b");
+  name.append(el("span", "chip tool", "Tool"), " ", s.tool);
+  head.append(name, el("span", "muted small", (s.ms !== undefined ? `${s.ms} ms · ` : "") + fmtTime(s.time)));
   li.append(head);
   if (s.prefetched) li.append(el("p", "auto", "Collected automatically before the model's first turn, so the model starts with it."));
   if (s.thinking) li.append(thought(s.thinking));
@@ -666,8 +671,9 @@ function decisionView(a) {
   const why = thought(d.reason, d.thinking);
   why.querySelector(".label").after(el("p", "diagnosis", capitalize(d.summary)));
   const action = el("div", "action");
+  // Once the command ran, its checklist is the "Passed the safety check" step.
   action.append(el("span", "label", "Action"),
-    d.command ? proofView(d.command, d.checks) : el("p", "", "Escalate to a person"));
+    d.command ? proofView(d.command, a.ran ? null : d.checks) : el("p", "", "Escalate to a person"));
   box.append(why, action, decisionChips(d));
   return box;
 }
