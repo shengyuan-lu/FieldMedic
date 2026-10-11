@@ -72,13 +72,28 @@ func (s *Store) LastIncident() (int, error) {
 	return n, err
 }
 
-// Prune deletes events older than cutoff and reports how many went.
+// Prune deletes events older than cutoff, keeping every event of an incident
+// that was still going then, gives the space back to the disk, and reports how
+// many events went.
 func (s *Store) Prune(cutoff time.Time) (int64, error) {
-	res, err := s.db.Exec(`DELETE FROM events WHERE time < ?`, cutoff.UTC().Format(time.RFC3339Nano))
+	res, err := s.db.Exec(`
+DELETE FROM events WHERE time < ?1 AND (incident IS NULL OR incident IN (
+	SELECT incident FROM events WHERE incident IS NOT NULL GROUP BY incident HAVING MAX(time) < ?1))`,
+		cutoff.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return n, err
+	}
+	// Deleted rows only free pages inside the file; VACUUM shrinks it, and the
+	// checkpoint empties the write-ahead log it fills.
+	if _, err := s.db.Exec(`VACUUM`); err != nil {
+		return n, err
+	}
+	_, err = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return n, err
 }
 
 func (s *Store) query(q string, args ...any) ([]Event, error) {
