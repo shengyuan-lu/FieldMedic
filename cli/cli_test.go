@@ -129,3 +129,28 @@ func TestNotifiers(t *testing.T) {
 		t.Fatalf("from %q", m.From)
 	}
 }
+
+func TestCloseUnfinished(t *testing.T) {
+	db, err := events.OpenStore(t.TempDir() + "/fm.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	log := events.NewLog(100, db)
+	log.Add(events.Detect, "cpu", map[string]any{events.KeyIncident: 1, events.KeyCheck: "cpu"})
+	log.Add(events.Detect, "disk", map[string]any{events.KeyIncident: 2, events.KeyCheck: "disk"})
+	log.Add(events.Verify, "fixed", map[string]any{events.KeyIncident: 2})
+	if err := closeUnfinished(db, log.Add); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := db.Unfinished(); len(left) != 0 {
+		t.Fatalf("still unfinished: %+v", left)
+	}
+	evs, _ := db.Incident(1)
+	if last := evs[len(evs)-1]; last.Kind != events.Resolve || !strings.HasPrefix(last.Summary, "Closed when FieldMedic restarted") {
+		t.Fatalf("incident 1 ends with %+v", last)
+	}
+	if evs, _ := db.Incident(2); len(evs) != 2 {
+		t.Fatalf("closed a repaired incident: %+v", evs)
+	}
+}

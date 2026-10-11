@@ -290,3 +290,28 @@ func TestStatsReviewsAndCost(t *testing.T) {
 		t.Fatalf("priced a model with no price: %v", *st.Cost)
 	}
 }
+
+func TestUnfinished(t *testing.T) {
+	s := open(t)
+	add(t, s, 1, 0, Detect, "open", inc(1, KeyCheck, "cpu"))
+	add(t, s, 2, 1, Detect, "escalated", inc(2))
+	add(t, s, 3, 2, Escalate, "operator", inc(2))
+	add(t, s, 4, 3, Detect, "escalated, then cleared", inc(3))
+	add(t, s, 5, 4, Escalate, "operator", inc(3))
+	add(t, s, 6, 5, Resolve, "cleared", inc(3))
+	add(t, s, 7, 6, Detect, "repaired", inc(4))
+	add(t, s, 8, 7, Verify, "fixed", inc(4))
+	add(t, s, 9, 8, Detect, "cleared", inc(5))
+	add(t, s, 10, 9, Resolve, "cleared", inc(5))
+	add(t, s, 11, 10, Detect, "retried", inc(6))
+	add(t, s, 12, 11, Escalate, "operator", inc(6))
+	add(t, s, 13, 12, Operator, "retry", inc(6, KeyAction, "retry"))
+	list, err := s.Unfinished()
+	var ids []int
+	for _, i := range list {
+		ids = append(ids, i.ID)
+	}
+	if err != nil || !slices.Equal(ids, []int{6, 2, 1}) {
+		t.Fatalf("unfinished %v, %v", ids, err)
+	}
+}

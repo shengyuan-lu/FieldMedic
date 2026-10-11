@@ -68,6 +68,8 @@ type incident struct {
 	ranAt    time.Time // when it ran
 	busy     bool      // an investigation is running
 	cancel   context.CancelFunc
+	reading  string   // the latest reading while over the limit
+	evidence []string // what the last investigation's tools returned
 }
 
 // Step handles one check result without blocking: investigations run in the
@@ -123,6 +125,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %s limit", r.Summary, limit), data)
 	}
 	inc := d.cur
+	inc.reading = r.Summary
 	if inc.busy {
 		return
 	}
@@ -298,6 +301,10 @@ func (d *Doctor) decide(inc *incident, model string, dec Decision, took time.Dur
 		}
 		return safety.Action{}, false
 	}
+	if errors.Is(err, context.Canceled) { // FieldMedic is stopping, say for a deploy; the model is fine
+		d.record(inc, events.Error, "Investigation stopped: FieldMedic is shutting down", data)
+		return safety.Action{}, false
+	}
 	if err != nil {
 		data[events.KeyError] = err.Error()
 		data[events.KeyFailure] = failure(err)
@@ -321,6 +328,7 @@ func (d *Doctor) decide(inc *incident, model string, dec Decision, took time.Dur
 		}
 		return safety.Action{}, false
 	}
+	inc.evidence = dec.Evidence
 	if dec.Command != "" {
 		data[events.KeyChecks] = d.Policy.Explain(dec.Command)
 	}
@@ -481,7 +489,8 @@ func failureSummary(err error) string {
 // escalate hands the incident to the operator. dec, when the model chose to
 // escalate, carries its diagnosis and suggested next steps.
 func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
-	e := Escalation{Incident: inc.id, Check: inc.check, Reason: reason, History: inc.history}
+	e := Escalation{Incident: inc.id, Check: inc.check, Reason: reason, Reading: inc.reading, History: inc.history,
+		Evidence: inc.evidence[max(0, len(inc.evidence)-maxEvidence):]}
 	if dec != nil {
 		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps
 	}
@@ -502,14 +511,19 @@ func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
 	}
 }
 
-// Escalation is what the operator is told when FieldMedic gives up.
+// maxEvidence is how many tool results an escalation carries, the latest ones.
+const maxEvidence = 4
+
+// Escalation is what a person is told when FieldMedic gives up.
 type Escalation struct {
 	Incident  int      `json:"incident"`
 	Check     string   `json:"check"`
 	Reason    string   `json:"reason"`
+	Reading   string   `json:"reading,omitempty"` // the latest, such as "CPU 98.0% busy"
 	Diagnosis string   `json:"diagnosis,omitempty"`
 	NextSteps []string `json:"next_steps,omitempty"`
 	History   []string `json:"history,omitempty"`
+	Evidence  []string `json:"evidence,omitempty"` // tool results from the last investigation
 }
 
 // record tags every event with its incident so the dashboard can group them.

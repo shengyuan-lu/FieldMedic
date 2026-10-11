@@ -185,3 +185,19 @@ func TestNotifyAllTriesEveryChannel(t *testing.T) {
 		t.Fatalf("data %v", data)
 	}
 }
+
+func TestEmailShowsWhatFieldMedicLookedAt(t *testing.T) {
+	e := esc
+	e.Reading = "CPU 98.0% busy"
+	e.Evidence = []string{"list_processes {\"sort_by\":\"cpu\"}:\npid=42 cpu=97% cmd=\"dnf makecache\"", "load {}:\nload 2.10 on 1 CPU"}
+	_, html, _ := escalationEmail(e, "")
+	for _, want := range []string{"<b>Now:</b> CPU 98.0% busy", "What FieldMedic looked at", `list_processes {&#34;sort_by&#34;:&#34;cpu&#34;}`,
+		"pid=42 cpu=97% cmd=&#34;dnf makecache&#34;", ">load</div>", "load 2.10 on 1 CPU"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if !strings.Contains(escalationText(e, ""), "Now: CPU 98.0% busy\n") {
+		t.Error("text email lacks the reading")
+	}
+}

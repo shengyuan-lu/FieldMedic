@@ -31,6 +31,8 @@ type Incident struct {
 	Reviews   int       `json:"reviews"`  // fast-model decisions sent for a second opinion
 	Tokens    int       `json:"tokens"`
 	Version   string    `json:"version,omitempty"` // of the agent that handled it
+
+	unfinished bool // open, or escalated and not yet back under its limit
 }
 
 // Incidents returns incidents newest first, limit at a time from offset.
@@ -73,12 +75,20 @@ LIMIT ? OFFSET ?`, limit, offset)
 			return nil, err
 		}
 		inc.Status = status(verified.Int64, escalated.Int64, retried.Int64, resolved.Int64)
+		inc.unfinished = inc.Status == StatusOpen || inc.Status == StatusEscalated && resolved.Int64 < escalated.Int64
 		if secs.Valid {
 			inc.Seconds = &secs.Float64
 		}
 		out = append(out, inc)
 	}
 	return out, rows.Err()
+}
+
+// Unfinished returns the incidents still open or awaiting a person. Only the agent
+// that opened them can finish them, so after a restart nothing else will.
+func (s *Store) Unfinished() ([]Incident, error) {
+	all, err := s.Incidents(-1, 0)
+	return slices.DeleteFunc(all, func(i Incident) bool { return !i.unfinished }), err
 }
 
 // status decides as the dashboard does (web/static/incidents.js): the latest of a
