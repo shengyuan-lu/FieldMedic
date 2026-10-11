@@ -40,7 +40,7 @@ const KIND_LABELS = {
   detect: "Incident opened", tool: "Tool call", propose: "Decision", allow: "Approved", reject: "Blocked", execute: "Ran command",
   verify: "Repaired", escalate: "Needs a person", resolve: "Cleared", notify: "Person notified", operator: "Operator", quiet: "Paused", review: "Second opinion",
 };
-const STATUS_LABELS = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Cleared on its own" };
+const STATUS_LABELS = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Cleared on its own", [Status.CLOSED]: "Closed by a restart" };
 
 const state = {
   last: 0,
@@ -476,7 +476,7 @@ function stepBar(inc) {
   const ol = el("ol", "steps");
   STEPS.forEach((name, i) => {
     let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === Status.OPEN ? "now" : "done") : "";
-    if ((inc.status === Status.ESCALATED || inc.status === Status.RESOLVED) && i > step) s = "skip";
+    if ([Status.ESCALATED, Status.RESOLVED, Status.CLOSED].includes(inc.status) && i > step) s = "skip";
     ol.append(el("li", s, name));
   });
   return ol;
@@ -686,7 +686,7 @@ function checklist(checks) {
 
 function closedNote(inc) {
   const p = el("p", "verdict small muted");
-  p.textContent = inc.status === Status.RESOLVED || inc.escalation
+  p.textContent = inc.status === Status.RESOLVED || inc.status === Status.CLOSED || inc.escalation
     ? "Closed: " + inc.resolved + "."
     : inc.resolved;
   return p;
@@ -950,6 +950,7 @@ async function renderHistory() {
     ["Recovery rate", decided ? Math.round((100 * s.repaired) / decided) + "%" : "–"],
     ["Needed a person", s.escalated],
     ["Cleared on their own", s.resolved],
+    ["Closed by a restart", s.closed],
     ["Open", s.open],
     ["Unsafe commands blocked", s.rejected],
     ["Median repair time", fmtSeconds(s.median_seconds)],

@@ -10,7 +10,7 @@ const Kind = Object.freeze({
   NOTIFY: "notify", OPERATOR: "operator", QUIET: "quiet",
 });
 
-const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved" });
+const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved", CLOSED: "closed" });
 
 // Outcome of an attempt that ran a command.
 const Outcome = Object.freeze({ FIXED: "fixed", PERSISTED: "persisted" });
@@ -108,7 +108,7 @@ function addEvent(state, e) {
       if (d.action === "retry") inc.status = Status.OPEN;
       break;
     case Kind.RESOLVE:
-      if (inc.status === Status.OPEN) inc.status = Status.RESOLVED;
+      if (inc.status === Status.OPEN) inc.status = d.restart ? Status.CLOSED : Status.RESOLVED;
       inc.resolved = e.summary;
       break;
   }

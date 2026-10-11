@@ -206,7 +206,7 @@ func closeUnfinished(db *events.Store, record agent.RecordFunc) error {
 	list, err := db.Unfinished()
 	for _, inc := range list {
 		record(events.Resolve, "Closed when FieldMedic restarted; a new incident opens if the problem is still there",
-			map[string]any{events.KeyIncident: inc.ID, events.KeyCheck: inc.Check})
+			map[string]any{events.KeyIncident: inc.ID, events.KeyCheck: inc.Check, events.KeyRestart: true})
 	}
 	return err
 }
