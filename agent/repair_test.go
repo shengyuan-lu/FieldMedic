@@ -658,3 +658,23 @@ func TestSlowCommandDoesNotBlockOtherChecks(t *testing.T) {
 	f.d.Wait()
 	f.want(t, events.Detect, events.Tool, events.Propose, events.Execute)
 }
+
+func TestStoppedInvestigationKeepsItsTokens(t *testing.T) {
+	started := make(chan struct{})
+	f := newFixture(t)
+	f.d.Investigate = func(ctx context.Context, _, _, _ string, _ RecordFunc) (Decision, error) {
+		close(started)
+		<-ctx.Done()
+		return Decision{Steps: 3, Usage: llm.Usage{Input: 900, Output: 40}}, ctx.Err()
+	}
+	f.feed(0, "disk", 95)
+	f.feed(10, "disk", 95)
+	<-started
+	f.feed(12, "disk", 40)
+	f.feed(27, "disk", 40)
+	f.d.Wait()
+	f.want(t, events.Detect, events.Resolve, events.Error)
+	if d := f.data[2]; d[events.KeyInputTokens] != 900 || d[events.KeyModel] != "m" || d[events.KeyFailure] != nil {
+		t.Fatalf("stopped investigation: %v", d)
+	}
+}

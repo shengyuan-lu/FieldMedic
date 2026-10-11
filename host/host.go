@@ -17,7 +17,8 @@ type Machine interface {
 	Processes(ctx context.Context) ([]Process, error)
 	Filesystems() ([]Filesystem, error)
 	Memory() (Memory, error)
-	Load() (Load, error)
+	// Load is the load averages, with how the CPUs spent the last second.
+	Load(ctx context.Context) (Load, error)
 	OOMKills() (uint64, error)
 	// LargestFiles returns up to n of the biggest regular files under dir, staying
 	// on dir's filesystem. Partial is true when the walk stopped early.

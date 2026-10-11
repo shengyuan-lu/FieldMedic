@@ -19,3 +19,12 @@ func TestBreaches(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadCountsOnlyWhileContended(t *testing.T) {
+	for contended, want := range map[float64]int{0: 0, 1: 1} {
+		r := Result{Data: map[string]any{UsedPct: 300.0, Contended: contended}}
+		if got := Breaches("load", r); len(got) != want {
+			t.Errorf("contended=%v: %d breaches, want %d", contended, len(got), want)
+		}
+	}
+}

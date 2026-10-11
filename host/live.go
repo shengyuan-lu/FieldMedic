@@ -107,8 +107,17 @@ func (l *Live) Filesystems() ([]Filesystem, error) {
 	return out, nil
 }
 
-func (*Live) Memory() (Memory, error)   { return ReadMemory() }
-func (*Live) Load() (Load, error)       { return ReadLoad() }
+func (*Live) Memory() (Memory, error) { return ReadMemory() }
+func (*Live) Load(ctx context.Context) (Load, error) {
+	l, err := ReadLoad()
+	if err != nil {
+		return l, err
+	}
+	c, q, err := SampleCPU(ctx, time.Second)
+	l.CPU, l.Queue = &c, q
+	return l, err
+}
+
 func (*Live) OOMKills() (uint64, error) { return OOMKills() }
 
 func (l *Live) LargestFiles(dir string, n int) ([]File, bool, error) {

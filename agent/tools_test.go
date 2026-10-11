@@ -348,3 +348,36 @@ func TestContainerStats(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestLoadShowsHowTheCPUsSpentTheirTime(t *testing.T) {
+	m := machine()
+	m.LoadAvg.CPU = &host.CPUShare{User: 8, System: 4, IOWait: 1, Idle: 87}
+	m.LoadAvg.Queue = host.RunQueue{Running: 1}
+	for _, tl := range Tools(m, 950) {
+		if tl.Name == "load" {
+			out, _ := tl.Run(context.Background(), json.RawMessage(`{}`))
+			if !strings.Contains(out, "last second: user 8% system 4% iowait 1% steal 0% idle 87%; 1 running, 0 blocked") {
+				t.Fatalf("got %q", out)
+			}
+		}
+	}
+}
+
+func TestPressureOnlyWithPSI(t *testing.T) {
+	has := func(m *host.Snapshot) bool {
+		for _, tl := range Tools(m, 950) {
+			if tl.Name == pressureTool {
+				return true
+			}
+		}
+		return false
+	}
+	m := machine()
+	if !has(m) {
+		t.Fatal("pressure tool missing")
+	}
+	m.Pressures = nil
+	if has(m) {
+		t.Fatal("offered the pressure tool on a kernel without PSI")
+	}
+}

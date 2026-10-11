@@ -31,7 +31,7 @@ func All(root string) []Check {
 		CPU{Sample: time.Second},
 		Memory{},
 		Disk{Root: root},
-		Load{},
+		Load{Sample: time.Second},
 		Swap{},
 		Inodes{Root: root},
 		&OOM{Window: 10 * time.Minute},

@@ -14,6 +14,8 @@ import (
 type Load struct {
 	Load1, Load5, Load15 float64
 	CPUs                 int
+	CPU                  *CPUShare `json:",omitempty"` // over the last second; nil if not sampled
+	Queue                RunQueue
 }
 
 // PerCPUPct is the one-minute load as a share of the cores: 100 means every core
