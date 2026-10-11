@@ -6,7 +6,7 @@ On-box LLM agent that diagnoses and repairs Linux machines. CS 329M, Shengyuan L
 
 - **Observe → investigate → repair → verify.** Checks run every second. A check that stays over its limit opens an incident: the model (on Groq) investigates with read-only tools, then proposes one command or escalates. A fix counts once the check stays under for 15s; two failed attempts escalate to an operator.
 - **Safety is separate from the model.** Every command passes an allowlist first (`rm`, `truncate`, `kill`, `renice`, `ionice`, `docker restart`). Init, systemd, sshd, Docker and FieldMedic itself are off limits.
-- **One binary, a few containers.** `fieldmedic agent` (the doctor) and `fieldmedic injector` (makes the machine sick) run on a DigitalOcean droplet beside a Docker socket proxy, Prometheus, Grafana and Node Exporter. Every decision is an event: on the dashboard, in metrics, in SQLite.
+- **One binary, a few containers.** `fieldmedic agent` (the doctor) and `fieldmedic injector` (makes the machine sick) run on a DigitalOcean droplet beside a Docker socket proxy, Prometheus, Grafana, Node Exporter and Caddy, which serves the dashboard over HTTPS behind a password. Every decision is an event: on the dashboard, in metrics, in SQLite.
 - **Every incident is a repair tree.** The dashboard draws each incident as the loop it ran: read-only probes, each command the model generated, the safety check's verdict on it (a rejection goes back to the model with the reason), then the run and the check that followed. Each command in the timeline lists the rules it passed or broke.
 
 ![Repair tree of a CPU incident: two commands rejected by the safety check, a kill that didn't help, then kill -9 fixed it](docs/repair-tree.png)
@@ -27,7 +27,8 @@ See `AGENTS.md` for the code layout and rules.
 | | `make deploy` | Redeploys the current `main` |
 | | `make rollback SHA=<sha>` | Deploys an older commit |
 | | `make provision IP=<ip>` | Sets up a brand-new droplet (needs `GROQ_API_KEY`) |
-| Droplet | `make dashboard` | Dashboard via SSH tunnel at :7700, Prometheus at :9090 |
+| Droplet | https://157-230-175-5.sslip.io | Dashboard, user `fieldmedic`; the password is `FIELDMEDIC_DASHBOARD_PASSWORD` in the droplet's `.env` |
+| | `make dashboard` | Dashboard via SSH tunnel at :7700, Prometheus at :9090 |
 | | `make e2e [FAULT=<fault>]` | Injects a fault (default `disk`); passes if FieldMedic verifies a fix within 120s |
 | | `make logs` / `make ssh` | Follow the agent's logs / open a shell on the droplet |
 | | `make install` | Adds the `fieldmedic` command to your laptop |
