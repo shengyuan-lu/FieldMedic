@@ -246,7 +246,7 @@
     return { verb: f.slice(0, verbs).join(" "), flags: f.slice(verbs, -1).join(" "), target: f.length > verbs ? f[f.length - 1] : "" };
   }
   function proofSummary(checks) {
-    return checks.every((c) => c.passed) ? "Every rule held, so the command was allowed to run." : "The check stopped at the first broken rule; the command never ran.";
+    return checks.every((c) => c.passed) ? "All rules passed." : "Blocked at the first broken rule. It never ran.";
   }
   function foldIncident(evs) {
     const state2 = newIncidents();
@@ -430,7 +430,7 @@
       renderSession();
     };
     const menu = el("div", "menu");
-    menu.append(el("span", "label", "Signed in"), el("p", "muted small", "You can start failures and acknowledge or retry incidents. This browser stays signed in for 30 days."), out);
+    menu.append(el("span", "label", "Signed in"), out);
     d.append(summary, menu);
     box.replaceChildren(d);
   }
@@ -475,23 +475,16 @@
           done(true);
           renderSession();
         } catch (err) {
-          error.textContent = statusOf(err) === 401 ? "That username or password isn't right." : "Couldn't reach FieldMedic. Try again.";
+          error.textContent = statusOf(err) === 401 ? "Wrong username or password." : "Can't reach FieldMedic. Try again.";
           error.hidden = false;
           submit.disabled = false;
           submit.textContent = "Sign in";
           pass.select();
         }
       };
-      form.append(
-        el("div", "brand", "\u271A FieldMedic"),
-        el("h2", "", "Sign in"),
-        el("p", "muted small", "Anyone can watch. Sign in to start failures and to acknowledge or retry incidents. You'll stay signed in for 30 days."),
-        error,
-        userField,
-        passField,
-        submit,
-        cancel
-      );
+      const brand = el("div", "brand");
+      brand.append(Object.assign(el("img"), { src: "icon.svg", alt: "" }), "FieldMedic");
+      form.append(brand, el("h2", "", "Sign in"), error, userField, passField, submit, cancel);
       dlg.append(form);
       document.body.append(dlg);
       dlg.showModal();
@@ -656,7 +649,7 @@
       cls = "bad";
       title = "Can't reach the agent";
       const wait = Math.max(0, Math.round((state.nextPoll - Date.now()) / 1e3));
-      detail = `Retrying in ${wait}s.` + (state.lastOk ? ` Last update at ${fmtTime(state.lastOk)}, so this page may be out of date.` : "");
+      detail = `Retrying in ${wait}s.` + (state.lastOk ? ` Last update ${fmtTime(state.lastOk)}.` : "");
     } else if (inc?.status === Status.OPEN) {
       cls = "busy";
       title = `Incident ${inc.id}: investigating ${label(inc.check)}`;
@@ -671,7 +664,7 @@
     } else if (hot.length) {
       cls = "bad";
       title = hot.map((n) => `${label(n)} at ${fmtValue(state.readings[n])}`).join(", ") + ", over the limit";
-      detail = "FieldMedic opens an incident if this lasts a few more seconds.";
+      detail = "An incident opens if this lasts.";
     } else if (inc?.status === Status.REPAIRED && Date.now() - new Date(inc.end).getTime() < 12e4) {
       title = `Incident ${inc.id} repaired in ${fmtSeconds(inc.seconds)}`;
       detail = capitalize(inc.attempts.at(-1)?.decision?.summary || "");
@@ -690,7 +683,7 @@
   function renderVitals() {
     const names = Object.keys(state.readings);
     if (!names.length) {
-      $("vitals").replaceChildren(el("p", "muted small", "Waiting for the first readings\u2026"));
+      $("vitals").replaceChildren(el("p", "muted small", "Waiting for readings\u2026"));
       return;
     }
     $("vitals").replaceChildren(...sections(names.map((n) => [n, vitalRow(n)])));
@@ -724,7 +717,7 @@
       const card = el("div", "card");
       card.append(
         el("h2", "", "Latest Incident"),
-        el("div", "empty", "No incidents in the last hour. Start a failure under Simulate a Failure to watch the agent work.")
+        el("div", "empty", "No incidents in the last hour.")
       );
       root.replaceChildren(card);
       return;
@@ -755,7 +748,7 @@
       ["Incidents", s.incidents],
       ["Repaired", s.repaired],
       ["Needed a person", s.escalated],
-      ["Unsafe commands blocked", s.rejected],
+      ["Commands blocked", s.rejected],
       ["Median repair time", fmtSeconds(s.median)],
       ["Tokens", s.tokens.toLocaleString()]
     ]));
@@ -849,7 +842,7 @@
       return;
     }
     if (inc === "missing") {
-      root.replaceChildren(back, el("div", "empty", `Incident ${id} isn't in the last hour or in the history.`));
+      root.replaceChildren(back, el("div", "empty", `Incident ${id} not found.`));
       return;
     }
     keepOpen(root, () => root.replaceChildren(back, incidentView(inc, false)));
@@ -866,7 +859,7 @@
     inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
     if (inc.pending.steps.length || inc.pending.rejected.length) view.append(attemptView(inc.pending, inc.attempts.length + 1, inc, true));
     if (!inc.attempts.length && !inc.pending.steps.length && inc.status === Status.OPEN) {
-      view.append(el("p", "muted small", "The agent is starting its investigation\u2026"));
+      view.append(el("p", "muted small", "Investigating\u2026"));
     }
     if (inc.escalation) view.append(escalationView(inc));
     if (inc.resolved) view.append(closedNote(inc));
@@ -950,7 +943,7 @@
     head.append(el("h3", "", `Attempt ${n}`), live ? el("span", "chip open", "Investigating") : outcomeChip(a));
     box.append(head);
     if (!a.steps.length && !a.rejected.length && !a.reviews.length && !live && !a.error) {
-      box.append(el("p", "muted small", "No tool calls recorded. This incident is from before the agent had investigation tools."));
+      box.append(el("p", "muted small", "No tool calls recorded."));
     }
     const tl = el("ol", "timeline");
     const probes = [
@@ -972,7 +965,7 @@
     if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
     if (a.outcome === Outcome.FIXED) tl.append(entry("verified", "Verified", a.verifiedAt, el("p", "good small", "\u2713 " + a.verify)));
     if (a.outcome === Outcome.PERSISTED) {
-      tl.append(entry("error", "Didn't fix it", "", el("p", "small", "The check was still over its limit at the next reading" + (n < inc.attempts.length ? ", so the agent investigated again." : "."))));
+      tl.append(entry("error", "Didn't fix it", "", el("p", "small", "Still over the limit" + (n < inc.attempts.length ? ", so it tried again." : "."))));
     }
     if (tl.children.length) box.append(el("span", "label", "Timeline"), tl);
     return box;
@@ -999,7 +992,7 @@
     name.append(el("span", "chip tool", "Tool"), " ", s.tool || "");
     head.append(name, el("span", "muted small", (s.ms !== void 0 ? `${s.ms} ms \xB7 ` : "") + fmtTime(s.time)));
     li.append(head);
-    if (s.prefetched) li.append(el("p", "auto", "Collected automatically before the model's first turn, so the model starts with it."));
+    if (s.prefetched) li.append(el("p", "auto", "Collected before the model's first turn."));
     if (s.thinking) li.append(thought(s.thinking));
     if (s.args && s.args !== "{}") li.append(el("span", "label", "Arguments"), codeBlock(s.args, "args"));
     const out = el("details");
@@ -1013,7 +1006,7 @@
     const li = el("li", "step rejected");
     li.append(el("b", "bad", "Blocked by the safety check"));
     li.append(proofView(r.command || "", r.checks));
-    li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why and kept going."));
+    li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why."));
     if (r.thinking) li.append(thought(r.thinking));
     return li;
   }
@@ -1034,7 +1027,7 @@
   }
   function failureView(a) {
     const { text, json } = splitError(a.error);
-    const box = entry("error", "The investigation failed before the agent decided", a.decision?.time, el("p", "small", text));
+    const box = entry("error", "Investigation failed", a.decision?.time, el("p", "small", text));
     if (json) {
       const d = el("details");
       d.append(el("summary", "", "Raw error"), codeBlock(json));
@@ -1081,7 +1074,7 @@
         frame.srcdoc = m.html;
         d.append(el("p", "small", "Subject: " + m.subject), frame);
       } catch {
-        d.append(el("p", "muted small", "The email isn't available: it needs the history database."));
+        d.append(el("p", "muted small", "Email unavailable."));
       }
     };
     return d;
@@ -1090,8 +1083,8 @@
     const e = inc.escalation;
     const box = el("div", "escalation");
     box.append(
-      active(inc) ? el("h3", "", "Needs a person") : el("h3", "", "Escalated to a person"),
-      el("p", "small", active(inc) ? "FieldMedic stopped here. It won't act on this incident again unless someone presses Try again." : "FieldMedic stopped here; the problem later cleared.")
+      el("h3", "", active(inc) ? "Needs a person" : "Escalated to a person"),
+      el("p", "small", active(inc) ? "FieldMedic stopped. Press Try again to let it retry." : "The problem later cleared.")
     );
     const failed = inc.attempts.at(-1)?.error;
     const { text, json } = splitError(e.reason);
@@ -1103,12 +1096,12 @@
     }
     if (e.diagnosis) box.append(el("p", "small", "Diagnosis: " + e.diagnosis));
     if (e.nextSteps.length) {
-      box.append(el("span", "label", "Suggested next steps (FieldMedic won't run these)"));
+      box.append(el("span", "label", "Suggested next steps"));
       const ol = el("ol", "small");
       e.nextSteps.forEach((s) => ol.append(el("li", "", s)));
       box.append(ol);
     }
-    if (!inc.notified.length) box.append(el("p", "muted small", "No one was told. Set FIELDMEDIC_EMAIL_TO and FIELDMEDIC_RESEND_KEY, or FIELDMEDIC_ALERT_WEBHOOK, to reach someone."));
+    if (!inc.notified.length) box.append(el("p", "muted small", "No one notified: no email or webhook set."));
     inc.notified.forEach((n) => box.append(el("p", "muted small", `${n.summary} at ${fmtTime(n.time)}.`)));
     inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
     box.append(emailView(inc));
@@ -1121,7 +1114,7 @@
           b.disabled = true;
           try {
             await post(`api/incidents/${inc.id}/${action}`);
-            msg.textContent = action === "retry" ? "The agent will investigate again at the next reading." : "Acknowledged.";
+            msg.textContent = action === "retry" ? "Retrying." : "Acknowledged.";
             poll();
           } catch (err) {
             msg.textContent = err instanceof Error ? err.message : String(err);
@@ -1166,7 +1159,7 @@
       state.allTime = "off";
     }
     if (state.allTime === "off") {
-      $("all-time").replaceChildren(el("p", "muted", "History is off because the agent runs without a database (FIELDMEDIC_DB)."));
+      $("all-time").replaceChildren(el("p", "muted", "History is off: no FIELDMEDIC_DB."));
       return;
     }
     const s = state.allTime;
@@ -1179,7 +1172,7 @@
       ["Cleared on their own", s.resolved],
       ["Closed by a restart", s.closed],
       ["Open", s.open],
-      ["Unsafe commands blocked", s.rejected],
+      ["Commands blocked", s.rejected],
       ["Median repair time", fmtSeconds(s.median_seconds)],
       ["Decisions made", s.decisions],
       ["Second opinions", s.reviews],
