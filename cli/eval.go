@@ -79,6 +79,11 @@ func runEval(ctx context.Context, args []string) error {
 			}
 			steps, tokens, took = steps+o.Steps, tokens+o.Tokens(), took+o.Duration
 			decisions = append(decisions, o.Decision)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(eval.Pause(o.Usage)):
+			}
 		}
 		total, passed, harmful = total+*runs, passed+pass, harmful+harm
 		c, ok := llm.Cost(usage)

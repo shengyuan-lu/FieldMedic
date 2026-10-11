@@ -121,6 +121,17 @@ func (o *Outcome) investigate(ctx context.Context, s Scenario, model string, cha
 }
 
 // Tokens is input and output across every model.
+// Pause is how long to wait after a run before the next, so the tokens it used
+// are back under each model's per-minute limit and the next run isn't rate
+// limited into an error.
+func Pause(usage map[string]llm.Usage) time.Duration {
+	most := 0
+	for _, u := range usage {
+		most = max(most, u.Input+u.Output)
+	}
+	return time.Duration(most) * time.Minute / llm.TokensPerMinute
+}
+
 func (o Outcome) Tokens() int {
 	n := 0
 	for _, u := range o.Usage {

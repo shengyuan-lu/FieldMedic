@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/llm"
@@ -180,4 +181,14 @@ func reversible(cmd string) bool {
 		}
 	}
 	return false
+}
+
+func TestPauseWaitsOutTheBusiestModel(t *testing.T) {
+	usage := map[string]llm.Usage{"fast": {Input: 3000, Output: 1000}, "strong": {Input: 1500, Output: 500}}
+	if got := Pause(usage); got != 30*time.Second { // 4,000 of 8,000 tokens a minute
+		t.Fatalf("pause %v, want 30s", got)
+	}
+	if got := Pause(nil); got != 0 {
+		t.Fatalf("pause with no usage %v", got)
+	}
 }
