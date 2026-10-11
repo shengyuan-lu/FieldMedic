@@ -1,0 +1,8 @@
+# The public dashboard: HTTPS from Let's Encrypt, and a password on every page.
+{$FIELDMEDIC_SITE} {
+	basic_auth {
+		{$FIELDMEDIC_DASHBOARD_USER} {$FIELDMEDIC_DASHBOARD_HASH}
+	}
+	encode gzip
+	reverse_proxy fieldmedic:7700
+}

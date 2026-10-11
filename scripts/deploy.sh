@@ -16,7 +16,7 @@ docker image inspect "$image" &>/dev/null || docker pull -q "$image" >/dev/null
 docker network inspect fieldmedic &>/dev/null || docker network create fieldmedic >/dev/null
 
 # Files the containers read; a change to any of them counts as a config change.
-files_hash=$({ cat deploy/prometheus.yml deploy/alerts.yml deploy/grafana/* .env 2>/dev/null || true; } | sha256sum | cut -c1-16) # .env is optional
+files_hash=$({ cat deploy/prometheus.yml deploy/alerts.yml deploy/grafana/* deploy/Caddyfile .env 2>/dev/null || true; } | sha256sum | cut -c1-16) # .env is optional
 
 # run NAME ARGS...: (re)create container NAME, attached to the fieldmedic network, logs
 # capped at 30 MB. A running container with the same image and settings is left
@@ -83,6 +83,14 @@ run fieldmedic-prometheus --memory 256m -p 127.0.0.1:9090:9090 \
   -v "$PWD/deploy/alerts.yml:/etc/prometheus/alerts.yml:ro,z" \
   -v fieldmedic-prometheus:/prometheus prom/prometheus:v3.15.0 \
   --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=1GB
+
+# The public dashboard, once .env has a password hash: Caddy serves HTTPS on the
+# droplet's sslip.io name (its IP with dashes), which needs no domain of our own.
+if grep -q '^FIELDMEDIC_DASHBOARD_HASH=' .env 2>/dev/null; then
+  run fieldmedic-caddy --memory 64m -p 80:80 -p 443:443 "${env_args[@]}" \
+    -e FIELDMEDIC_SITE="$(tr . - < deploy/host).sslip.io" \
+    -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro,z" -v fieldmedic-caddy:/data caddy:2.11.4
+fi
 
 grafana=/etc/grafana/provisioning
 run fieldmedic-grafana --memory 384m -p 127.0.0.1:3000:3000 \

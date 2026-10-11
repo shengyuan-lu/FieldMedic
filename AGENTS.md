@@ -1,6 +1,6 @@
 # FieldMedic
 
-On-box LLM agent that diagnoses and repairs a Linux machine: observe → investigate with read-only tools → propose one command → safety check → execute → verify, or escalate to an operator. Runs in a locked-down container on a DigitalOcean droplet as one binary, two processes: `fieldmedic agent` (the doctor) and `fieldmedic injector` (makes the machine sick, for demos and tests), beside a Docker socket proxy, Prometheus, Grafana and Node Exporter.
+On-box LLM agent that diagnoses and repairs a Linux machine: observe → investigate with read-only tools → propose one command → safety check → execute → verify, or escalate to an operator. Runs in a locked-down container on a DigitalOcean droplet as one binary, two processes: `fieldmedic agent` (the doctor) and `fieldmedic injector` (makes the machine sick, for demos and tests), beside a Docker socket proxy, Prometheus, Grafana, Node Exporter and Caddy (the public dashboard: HTTPS and a password, `deploy/Caddyfile`).
 
 ## Layout
 
