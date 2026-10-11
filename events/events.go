@@ -70,7 +70,8 @@ const (
 	KeyOutput     = "output"
 	KeyPrefetched = "prefetched"
 
-	KeyAction = "action" // what an operator did: ack or retry
+	KeyAction  = "action"  // what an operator did: ack or retry
+	KeyChannel = "channel" // how an operator was told: email or webhook
 
 	KeyChecks = "checks" // the safety check's verdict on each rule, on a propose or reject
 )

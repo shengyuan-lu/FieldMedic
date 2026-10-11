@@ -730,7 +730,8 @@ function escalationView(inc) {
     e.nextSteps.forEach((s) => ol.append(el("li", "", s)));
     box.append(ol);
   }
-  box.append(el("p", "muted small", inc.notified ? `Operator paged at ${fmtTime(inc.notified.time)}.` : "No one was paged. Set FIELDMEDIC_ALERT_WEBHOOK to page someone."));
+  if (!inc.notified.length) box.append(el("p", "muted small", "No one was told. Set FIELDMEDIC_EMAIL_TO and FIELDMEDIC_RESEND_KEY, or FIELDMEDIC_ALERT_WEBHOOK, to reach someone."));
+  inc.notified.forEach((n) => box.append(el("p", "muted small", `${n.summary} at ${fmtTime(n.time)}.`)));
   inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
 
   if (active(inc)) {

@@ -74,7 +74,8 @@ test("a fix that didn't help, then escalation with next steps", () => {
     ev(Kind.PROPOSE, { incident: 2, command: "kill 43" }),
     ev(Kind.EXECUTE, { incident: 2 }),
     ev(Kind.ESCALATE, { incident: 2, diagnosis: "respawning", next_steps: ["check the supervisor"] }, "Still over the limit after 2 attempts"),
-    ev(Kind.NOTIFY, { incident: 2 }),
+    ev(Kind.NOTIFY, { incident: 2, channel: "email" }, "Operator notified by email"),
+    ev(Kind.NOTIFY, { incident: 2, channel: "webhook" }, "Operator notified by webhook"),
   );
   const inc = s.list[0];
   assert.equal(inc.status, Status.ESCALATED);
@@ -84,7 +85,7 @@ test("a fix that didn't help, then escalation with next steps", () => {
   assert.equal(inc.attempts[1].outcome, Outcome.PERSISTED);
   assert.deepEqual(inc.escalation.nextSteps, ["check the supervisor"]);
   assert.equal(inc.escalation.diagnosis, "respawning");
-  assert.ok(inc.notified.ok);
+  assert.deepEqual(inc.notified.map((n) => n.summary), ["Operator notified by email", "Operator notified by webhook"]);
   assert.equal(active(inc), true);
   addEvent(s, ev(Kind.RESOLVE, { incident: 2 }, "CPU 4%"));
   assert.equal(active(inc), false, "an escalation that cleared needs no one");

@@ -55,7 +55,8 @@ In `/home/fieldmedic/fieldmedic/.env` on the droplet:
 | `FIELDMEDIC_FAST_MODEL` | Investigates first; unless it proposes a confident, low-risk repair, the first available of the models gives a second opinion (default `openai/gpt-oss-20b`; `none` turns this off) |
 | `FIELDMEDIC_REASONING_EFFORT` | `low` (default), `medium` or `high` |
 | `FIELDMEDIC_ALERT_WEBHOOK` | Slack, Discord or any URL, told about escalations |
-| `FIELDMEDIC_DASHBOARD_URL` | Linked from those messages |
+| `FIELDMEDIC_RESEND_KEY`, `FIELDMEDIC_EMAIL_TO` | Email escalations through Resend (outbound SMTP is blocked on the droplet); `FIELDMEDIC_EMAIL_FROM` defaults to `onboarding@resend.dev`, which only delivers to the Resend account's own address |
+| `FIELDMEDIC_DASHBOARD_URL` | Linked from escalation messages |
 | `FIELDMEDIC_HEARTBEAT_URL` | Pinged every minute while healthy |
 | `FIELDMEDIC_INTERVAL_SECONDS` | Seconds between checks (default 1) |
 

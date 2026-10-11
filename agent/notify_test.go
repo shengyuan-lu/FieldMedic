@@ -73,7 +73,7 @@ func TestSendGivesUp(t *testing.T) {
 	}))
 	defer srv.Close()
 	err := (Webhook{URL: srv.URL, Backoff: time.Millisecond}).Send(context.Background(), esc)
-	if err == nil || !strings.Contains(err.Error(), "410") || n.Load() != webhookAttempts {
+	if err == nil || !strings.Contains(err.Error(), "410") || n.Load() != notifyAttempts {
 		t.Fatalf("got %v after %d requests", err, n.Load())
 	}
 }
@@ -87,5 +87,38 @@ func TestSendStopsWhenCanceled(t *testing.T) {
 	defer cancel()
 	if err := (Webhook{URL: srv.URL, Backoff: time.Hour}).Send(ctx, esc); err != context.DeadlineExceeded {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestEmail(t *testing.T) {
+	var got map[string]any
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		json.NewDecoder(r.Body).Decode(&got)
+		w.Write([]byte(`{"id":"e1"}`))
+	}))
+	defer srv.Close()
+	m := Email{Key: "re_test", From: "FieldMedic <onboarding@resend.dev>", To: "ops@example.com", Dashboard: "http://localhost:8080", URL: srv.URL}
+	if err := m.Send(context.Background(), esc); err != nil {
+		t.Fatal(err)
+	}
+	to, _ := got["to"].([]any)
+	if auth != "Bearer re_test" || got["from"] != m.From || len(to) != 1 || to[0] != "ops@example.com" ||
+		got["subject"] != "FieldMedic incident 7 (cpu) needs an operator" || !strings.Contains(got["text"].(string), "#incident-7") {
+		t.Fatalf("auth %q, sent %v", auth, got)
+	}
+}
+
+func TestEmailRejected(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		http.Error(w, `{"message":"API key is invalid"}`, http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	err := Email{Key: "bad", To: "ops@example.com", URL: srv.URL, Backoff: time.Millisecond}.Send(context.Background(), esc)
+	if err == nil || !strings.Contains(err.Error(), "API key is invalid") || n.Load() != notifyAttempts {
+		t.Fatalf("got %v after %d requests", err, n.Load())
 	}
 }
