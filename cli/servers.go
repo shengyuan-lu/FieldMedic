@@ -71,7 +71,7 @@ func runAgent(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		a.Doctor = newDoctor(a, key, root, opened, docker)
+		a.Doctor = newDoctor(a, key, root, opened, docker, db)
 	}
 	if *once {
 		a.Tick(ctx)
@@ -126,8 +126,9 @@ func groqChat(key, model, effort string) agent.ChatFunc {
 	}
 }
 
-// newDoctor sets up repairs; opened is the last incident number used.
-func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker) *agent.Doctor {
+// newDoctor sets up repairs; opened is the last incident number used. docker
+// and db may be nil.
+func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker, db *events.Store) *agent.Doctor {
 	chats := map[string]agent.ChatFunc{}
 	for _, m := range allModels() {
 		chats[m] = groqChat(key, m, env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
@@ -137,6 +138,12 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 	if docker != nil {
 		tools = append(tools, agent.ContainerTools(docker)...)
 		policy.Containers = docker
+	}
+	if url := os.Getenv("FIELDMEDIC_PROMETHEUS_URL"); url != "" {
+		tools = append(tools, agent.MetricTools(host.Prometheus{URL: url})...)
+	}
+	if db != nil {
+		tools = append(tools, agent.HistoryTools(db)...)
 	}
 	d := &agent.Doctor{
 		Policy:  policy,

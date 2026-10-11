@@ -70,7 +70,7 @@ func TestIncidentsAndStats(t *testing.T) {
 	add(t, s, 1, 0, Detect, "disk", inc(1, KeyCheck, "disk", KeyVersion, "new"))
 	add(t, s, 2, 1, Reject, "blocked", inc(1))
 	add(t, s, 3, 2, Propose, "log filled the disk", inc(1, KeyInputTokens, 1000, KeyOutputTokens, 50))
-	add(t, s, 4, 3, Execute, "ran", inc(1))
+	add(t, s, 4, 3, Execute, "ran", inc(1, KeyCommand, "rm /var/log/big.log"))
 	add(t, s, 5, 12, Verify, "repaired", inc(1, "seconds", 12.0))
 	// 2: escalated.
 	add(t, s, 6, 20, Detect, "cpu", inc(2, KeyCheck, "cpu", KeyVersion, "old"))
@@ -96,7 +96,7 @@ func TestIncidentsAndStats(t *testing.T) {
 		}
 	}
 	one := list[3]
-	if one.Check != "disk" || one.Diagnosis != "log filled the disk" || one.Attempts != 1 || one.Rejected != 1 || one.Version != "new" || one.Tokens != 1050 ||
+	if one.Check != "disk" || one.Diagnosis != "log filled the disk" || one.Attempts != 1 || one.Rejected != 1 || one.Version != "new" || one.Tokens != 1050 || one.Command != "rm /var/log/big.log" || list[2].Command != "" ||
 		one.Seconds == nil || *one.Seconds != 12 || !one.End.Equal(t0.Add(12*time.Second)) {
 		t.Fatalf("incident 1 %+v", one)
 	}
