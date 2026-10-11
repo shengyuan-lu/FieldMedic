@@ -11,7 +11,7 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 - `safety/`: `Policy`: `rm PATH` and `truncate -s 0 PATH` on any regular file; `kill [-9] PID`, `renice -n N -p PID` (only lowering), `ionice -c 3 -p PID` and `docker restart NAME` unless protected; runs allowed commands. Kept apart from `agent/` as the independent check
 - `llm/`: OpenAI-compatible chat with tool calling (Groq), retries with backoff
 - `events/`: activity feed and event kinds, SQLite history of decisions and incidents (`/var/log/fieldmedic/fieldmedic.db` on the droplet), Prometheus `/metrics` (incident outcomes, repair time, investigation failures)
-- `web/`: agent HTTP API, dashboard (`web/static/`: `incidents.js` folds events into incidents, `app.js` renders pages; light theme for projectors; `web/*.test.js` run under node), API client
+- `web/`: agent HTTP API, dashboard in TypeScript (`web/src/`: `incidents.ts` folds events into incidents, `app.ts` renders pages; `make web` bundles them into `web/static/app.js`, which is committed so Go builds need no Node; light theme for projectors; `web/*.test.ts` run under node), API client
 - `jsonhttp/`: JSON-over-HTTP helpers shared by the servers and clients
 - `faults/`: one failure per file; register in `faults.Defaults`; CPU, memory, OOM and the clutter fault's log writer run as `fieldmedic fault` child processes; injector HTTP API + client
 - `eval/`: recorded scenarios that score the model through the real harness (`make eval`)

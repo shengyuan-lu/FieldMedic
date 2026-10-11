@@ -1,28 +1,65 @@
 // Folds repair events (those carrying data.incident) into incidents, and lays an
 // incident out as a repair tree. No DOM here, so it runs under node for tests.
-const STEPS = ["Detected", "Investigated", "Safety check", "Executed", "Verified"];
+export const STEPS = ["Detected", "Investigated", "Safety check", "Executed", "Verified"];
 
 // Mirrors the event kinds in events/events.go.
-const Kind = Object.freeze({
+export const Kind = Object.freeze({
   START: "start", OBSERVE: "observe", ALERT: "alert", ERROR: "error", INJECT: "inject", RECOVER: "recover",
   DETECT: "detect", TOOL: "tool", PROPOSE: "propose", REVIEW: "review", REJECT: "reject",
   EXECUTE: "execute", VERIFY: "verify", ESCALATE: "escalate", RESOLVE: "resolve",
   NOTIFY: "notify", OPERATOR: "operator", QUIET: "quiet",
-});
+} as const);
+export type Kind = (typeof Kind)[keyof typeof Kind];
 
-const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved", CLOSED: "closed" });
+export const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved", CLOSED: "closed" } as const);
+export type Status = (typeof Status)[keyof typeof Status];
 
 // Outcome of an attempt that ran a command.
-const Outcome = Object.freeze({ FIXED: "fixed", PERSISTED: "persisted" });
+export const Outcome = Object.freeze({ FIXED: "fixed", PERSISTED: "persisted" } as const);
+export type Outcome = (typeof Outcome)[keyof typeof Outcome];
+
+// Verdict is how a command fared against one safety rule (safety.Verdict).
+export interface Verdict { rule: string; passed: boolean; why?: string }
+
+// EventData is what the agent records with an event (the events.Key* constants).
+export interface EventData {
+  incident?: number; check?: string; model?: string; version?: string;
+  tool?: string; args?: string; output?: string; error?: string; failure?: string; thinking?: string; latency_ms?: number; prefetched?: boolean;
+  command?: string; reason?: string; diagnosis?: string; cause?: string; confidence?: number; risk?: string; steps?: number;
+  checks?: Verdict[]; next_steps?: string[]; input_tokens?: number; output_tokens?: number;
+  seconds?: number; action?: string; restart?: boolean; channel?: string; total?: number;
+  [key: string]: unknown;
+}
+
+export interface AgentEvent { id: number; time: string; kind: string; summary: string; data?: EventData }
+
+export interface Step { time: string; tool?: string; args?: string; output?: string; error?: string; thinking?: string; ms?: number; prefetched: boolean }
+export interface Rejected { time: string; command?: string; reason?: string; diagnosis?: string; thinking?: string; checks?: Verdict[] }
+// Decision is a model's decision with its event's data: also a review's.
+export interface Decision extends EventData { summary: string; time: string; tokens: number }
+
+export interface Attempt {
+  steps: Step[]; rejected: Rejected[]; reviews: Decision[]; decision: Decision | null; error: string;
+  ran: boolean; ranAt: string; runError: string; outcome: Outcome | null; verify: string; verifiedAt: string;
+}
+
+export interface Incident {
+  id: number; check: string; start: string; end: string; detail: string; alert: string; status: Status;
+  attempts: Attempt[]; pending: Attempt; seconds: number | null; rev: number;
+  escalation: { time: string; reason: string; diagnosis: string; nextSteps: string[] } | null;
+  notified: { time: string; summary: string }[]; operator: { time: string; action?: string; summary: string }[]; resolved: string;
+}
+
+export interface Incidents { list: Incident[]; byId: Map<number, Incident>; rev: number }
 
 // rev counts the events folded in, so views can tell when something changed.
-function newIncidents() {
+export function newIncidents(): Incidents {
   return { list: [], byId: new Map(), rev: 0 };
 }
 
-function newIncident(id, e) {
+function newIncident(id: number, e: AgentEvent): Incident {
   return {
-    id, check: e.data.check || "", start: e.time, end: e.time, detail: e.summary, alert: e.summary,
+    id, check: e.data?.check || "", start: e.time, end: e.time, detail: e.summary, alert: e.summary,
     status: Status.OPEN, attempts: [], pending: newAttempt(), seconds: null, rev: 0,
     escalation: null, notified: [], operator: [], resolved: "",
   };
@@ -30,14 +67,14 @@ function newIncident(id, e) {
 
 // An attempt is one investigation: tool steps, turned-back and reviewed proposals,
 // then a decision (or an error), then maybe a command run and its outcome.
-function newAttempt() {
+function newAttempt(): Attempt {
   return { steps: [], rejected: [], reviews: [], decision: null, error: "", ran: false, ranAt: "", runError: "", outcome: null, verify: "", verifiedAt: "" };
 }
 
-const tokensOf = (d) => (d.input_tokens || 0) + (d.output_tokens || 0);
+const tokensOf = (d: EventData) => (d.input_tokens || 0) + (d.output_tokens || 0);
 
-function addEvent(state, e) {
-  const d = e.data || {};
+export function addEvent(state: Incidents, e: AgentEvent) {
+  const d: EventData = e.data || {};
   const id = d.incident;
   if (id === undefined) return;
   let inc = state.byId.get(id);
@@ -90,7 +127,7 @@ function addEvent(state, e) {
       break;
     case Kind.VERIFY:
       inc.status = Status.REPAIRED;
-      inc.seconds = d.seconds;
+      inc.seconds = d.seconds ?? null;
       inc.detail = e.summary;
       if (last) { last.outcome = Outcome.FIXED; last.verify = e.summary; last.verifiedAt = e.time; }
       break;
@@ -116,17 +153,17 @@ function addEvent(state, e) {
 
 // settle marks the previous attempt's command as not having fixed the problem once
 // FieldMedic starts investigating again.
-function settle(inc) {
+function settle(inc: Incident) {
   const last = inc.attempts.at(-1);
   if (last?.ran && !last.outcome && !started(inc.pending)) {
     last.outcome = Outcome.PERSISTED;
   }
 }
 
-const started = (a) => a.steps.length > 0 || a.rejected.length > 0 || a.reviews.length > 0;
+const started = (a: Attempt) => a.steps.length > 0 || a.rejected.length > 0 || a.reviews.length > 0;
 
 // How far an incident got: index into STEPS of the last step reached, and whether it failed there.
-function progress(inc) {
+export function progress(inc: Incident): { step: number; failed: boolean } {
   const a = inc.attempts.at(-1);
   const investigating = started(inc.pending);
   if (inc.status === Status.REPAIRED) return { step: 4, failed: false };
@@ -142,10 +179,10 @@ function progress(inc) {
 
 // Whether the incident still needs FieldMedic or a person: open, or escalated and
 // not yet cleared.
-const active = (inc) => inc.status === Status.OPEN || (inc.status === Status.ESCALATED && !inc.resolved);
+export const active = (inc: Incident) => inc.status === Status.OPEN || (inc.status === Status.ESCALATED && !inc.resolved);
 
 // Drops finished incidents that ended before cutoff (a Date). Active ones stay.
-function pruneIncidents(state, cutoff) {
+export function pruneIncidents(state: Incidents, cutoff: Date) {
   const kept = state.list.filter((i) => active(i) || new Date(i.end) >= cutoff);
   if (kept.length === state.list.length) return; // so views keyed on rev stay put
   state.list = kept;
@@ -153,9 +190,9 @@ function pruneIncidents(state, cutoff) {
   state.rev++;
 }
 
-function stats(state) {
+export function stats(state: { list: Incident[] }) {
   const all = state.list;
-  const times = all.filter((i) => i.status === Status.REPAIRED && i.seconds != null).map((i) => i.seconds).sort((a, b) => a - b);
+  const times = all.flatMap((i) => (i.status === Status.REPAIRED && i.seconds != null ? [i.seconds] : [])).sort((a, b) => a - b);
   const attempts = all.flatMap((i) => i.attempts);
   return {
     incidents: all.length,
@@ -169,17 +206,20 @@ function stats(state) {
 }
 
 // Events from before checklists were recorded count as passing.
-const passedChecks = (checks) => !checks || checks.every((c) => c.passed);
+const passedChecks = (checks?: Verdict[]) => !checks || checks.every((c) => c.passed);
+
+export interface TreeNode { time?: string; kind: string; label: string; detail?: string; checks?: Verdict[]; passed: boolean }
+export interface TreeRow { attempt: number; live: boolean; nodes: TreeNode[] }
 
 // repairTree is one row per attempt: probes and generated commands in order, then
 // the run and the check that followed.
-function repairTree(inc) {
+export function repairTree(inc: Incident): TreeRow[] {
   const attempts = [...inc.attempts];
   if (started(inc.pending)) attempts.push(inc.pending);
   return attempts.map((a, i) => {
-    const nodes = [
-      ...a.steps.map((s) => ({ time: s.time, kind: "probe", label: s.tool, detail: s.args, passed: !s.error })),
-      ...a.rejected.map((r) => ({ time: r.time, kind: "candidate", label: r.command, detail: r.reason, checks: r.checks, passed: false })),
+    const nodes: TreeNode[] = [
+      ...a.steps.map((s) => ({ time: s.time, kind: "probe", label: s.tool || "", detail: s.args, passed: !s.error })),
+      ...a.rejected.map((r) => ({ time: r.time, kind: "candidate", label: r.command || "", detail: r.reason, checks: r.checks, passed: false })),
       ...a.reviews.map((r) => ({ time: r.time, kind: "review", label: "Second opinion", detail: r.summary, passed: true })),
     ].sort((x, y) => x.time.localeCompare(y.time));
     const d = a.decision;
@@ -196,15 +236,22 @@ function repairTree(inc) {
 
 // ---- Repair tree layout, in SVG units
 
-const TREE = { w: 150, h: 34, gap: 52, rowH: 72, left: 92, top: 18, perLine: 5 };
+export const TREE = { w: 150, h: 34, gap: 52, rowH: 72, left: 92, top: 18, perLine: 5 };
 const NODE_CHARS = 21; // that fit in a node
 
-const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 // layoutTree places repairTree's rows, the alert leading the first. Each attempt
 // starts a line and wraps after TREE.perLine steps. An edge leaving a rejected
 // command is bad: the model was told why and carried on.
-function layoutTree(rows, alert) {
+export interface Layout {
+  width: number; height: number;
+  labels: { x: number; y: number; text: string }[];
+  nodes: { node: TreeNode; x: number; y: number; text: string }[];
+  edges: { bad: boolean; d: string; label: { x: number; y: number } | null }[];
+}
+
+export function layoutTree(rows: TreeRow[], alert: TreeNode): Layout {
   let lines = 0;
   const laid = rows.map((r) => {
     const steps = r.attempt === 1 ? [alert, ...r.nodes] : r.nodes;
@@ -212,12 +259,12 @@ function layoutTree(rows, alert) {
     lines += Math.max(1, Math.ceil(steps.length / TREE.perLine));
     return { r, steps, first };
   });
-  const at = (first, i) => ({
+  const at = (first: number, i: number) => ({
     x: TREE.left + (i % TREE.perLine) * (TREE.w + TREE.gap),
     y: TREE.top + (first + Math.floor(i / TREE.perLine)) * TREE.rowH,
   });
   const cols = Math.min(TREE.perLine, Math.max(1, ...laid.map((l) => l.steps.length)));
-  const out = {
+  const out: Layout = {
     width: TREE.left + cols * (TREE.w + TREE.gap) - TREE.gap + 4,
     height: TREE.top * 2 + Math.max(1, lines) * TREE.rowH - (TREE.rowH - TREE.h),
     labels: [], nodes: [], edges: [],
@@ -243,28 +290,21 @@ function layoutTree(rows, alert) {
   return out;
 }
 
-function anatomy(cmd) {
+export function anatomy(cmd: string) {
   const f = cmd.trim().split(/\s+/);
   const verbs = f[0] === "docker" ? 2 : 1;
-  return { verb: f.slice(0, verbs).join(" "), flags: f.slice(verbs, -1).join(" "), target: f.length > verbs ? f.at(-1) : "" };
+  return { verb: f.slice(0, verbs).join(" "), flags: f.slice(verbs, -1).join(" "), target: f.length > verbs ? f[f.length - 1] : "" };
 }
 
-function proofSummary(checks) {
+export function proofSummary(checks: Verdict[]) {
   return checks.every((c) => c.passed)
     ? "Every rule held, so the command was allowed to run."
     : "The check stopped at the first broken rule; the command never ran.";
 }
 
 // Folds a whole incident's events, e.g. one loaded from history.
-function foldIncident(evs) {
+export function foldIncident(evs: AgentEvent[]): Incident | null {
   const state = newIncidents();
   evs.forEach((e) => addEvent(state, e));
   return state.list[0] || null;
-}
-
-if (typeof module !== "undefined") {
-  module.exports = {
-    STEPS, Kind, Status, Outcome, TREE, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-    repairTree, layoutTree, anatomy, proofSummary,
-  };
 }

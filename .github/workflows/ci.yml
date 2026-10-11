@@ -15,7 +15,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.22.2 # runs the .ts tests as they are
       - run: make test
+      - name: The committed dashboard bundle matches its TypeScript
+        run: git diff --exit-code web/static/app.js
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.7.0-0.dev.0.20261009230814-452d5bb86b45 ./... # v0.8.1 cannot read Go 1.27.2 export data
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
