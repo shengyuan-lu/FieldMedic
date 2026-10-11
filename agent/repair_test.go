@@ -678,3 +678,15 @@ func TestStoppedInvestigationKeepsItsTokens(t *testing.T) {
 		t.Fatalf("stopped investigation: %v", d)
 	}
 }
+
+func TestShutdownIsNotAnOutage(t *testing.T) {
+	f := newFixture(t)
+	f.d.Models = []string{"a", "b"}
+	f.failThen(&url.Error{Op: "Post", URL: "x", Err: context.Canceled})
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Error)
+	if f.summaries[1] != "Investigation stopped: FieldMedic is shutting down" || f.d.downUntil["a"] != (time.Time{}) || len(f.notified) != 0 {
+		t.Fatalf("summary %q, a down until %v, notified %v", f.summaries[1], f.d.downUntil["a"], f.notified)
+	}
+}

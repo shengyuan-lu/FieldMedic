@@ -298,6 +298,10 @@ func (d *Doctor) decide(inc *incident, model string, dec Decision, took time.Dur
 		}
 		return safety.Action{}, false
 	}
+	if errors.Is(err, context.Canceled) { // FieldMedic is stopping, say for a deploy; the model is fine
+		d.record(inc, events.Error, "Investigation stopped: FieldMedic is shutting down", data)
+		return safety.Action{}, false
+	}
 	if err != nil {
 		data[events.KeyError] = err.Error()
 		data[events.KeyFailure] = failure(err)
