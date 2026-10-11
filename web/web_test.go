@@ -267,6 +267,17 @@ func TestEscalationEmail(t *testing.T) {
 		!strings.Contains(m.HTML, `href="`+srv.URL+`/#incident-4"`) {
 		t.Fatalf("subject %q, html %d bytes", m.Subject, len(m.HTML))
 	}
+	req, _ := http.NewRequest("GET", srv.URL+"/api/incidents/4/email", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	json.NewDecoder(resp.Body).Decode(&m)
+	resp.Body.Close()
+	if want := `href="https://` + strings.TrimPrefix(srv.URL, "http://") + `/#incident-4"`; !strings.Contains(m.HTML, want) {
+		t.Errorf("behind HTTPS, the link should be %s", want)
+	}
 	for path, code := range map[string]int{"/api/incidents/5/email": http.StatusNotFound, "/api/incidents/x/email": http.StatusBadRequest} {
 		if resp, _ := http.Get(srv.URL + path); resp.StatusCode != code {
 			t.Errorf("%s: %d, want %d", path, resp.StatusCode, code)

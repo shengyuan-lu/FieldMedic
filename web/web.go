@@ -2,6 +2,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"fmt"
@@ -133,7 +134,9 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 				if err != nil {
 					return nil, err
 				}
-				subject, html, err := agent.EscalationEmail(e, "http://"+r.Host)
+				// The link goes where the viewer is: Caddy says the scheme it served.
+				dashboard := cmp.Or(r.Header.Get("X-Forwarded-Proto"), "http") + "://" + r.Host
+				subject, html, err := agent.EscalationEmail(e, dashboard)
 				return map[string]string{"subject": subject, "html": html}, err
 			})
 		})
