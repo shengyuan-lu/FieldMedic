@@ -67,8 +67,9 @@ nav .count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 
 
 /* Vitals as compact rows */
 .vital { display: grid; grid-template-columns: 90px 1fr auto; align-items: center; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-.vital-group + .vital-group { margin-top: 14px; }
-.vital-group > .label + .vital { border-top: 0; padding-top: 4px; }
+.group + .group { margin-top: 14px; }
+.group > .label { margin-bottom: 4px; }
+.group > .label + .vital { border-top: 0; padding-top: 0; }
 .vital .name { font-weight: 600; font-size: 14px; }
 .vital .value { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; white-space: nowrap; }
 .vital .bar { position: relative; height: 6px; border-radius: 3px; background: var(--line); }
@@ -86,7 +87,7 @@ nav .count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 
 .stat .label { font-size: 11px; }
 
 /* Simulate a failure */
-.faults { display: grid; gap: 8px; }
+.faults .group { display: grid; gap: 8px; }
 .fault { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; padding: 8px 10px; background: var(--card); border-radius: 8px; border-left: 3px solid transparent; }
 .fault b { font-size: 14px; }
 .fault span { grid-column: 1; font-size: 12px; color: var(--muted); }
