@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,7 +13,13 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
 
-const webhookAttempts = 3
+// notifyAttempts is how many times each notifier tries to deliver an escalation.
+const notifyAttempts = 3
+
+// Notifier tells an operator about an escalation.
+type Notifier interface {
+	Send(ctx context.Context, e Escalation) error
+}
 
 // Webhook tells an operator when FieldMedic escalates. The body works for Slack
 // ("text") and Discord ("content") as is, and carries the escalation as JSON for
@@ -25,17 +32,43 @@ type Webhook struct {
 
 func (w Webhook) Send(ctx context.Context, e Escalation) error {
 	text := escalationText(e, w.Dashboard)
-	body, err := json.Marshal(map[string]any{"text": text, "content": text, "escalation": e})
+	return postJSON(ctx, w.URL, "", map[string]any{"text": text, "content": text, "escalation": e}, w.Backoff)
+}
+
+// ResendURL is Resend's send-email endpoint. Email goes over HTTPS because cloud
+// providers commonly block outbound SMTP, as DigitalOcean does.
+const ResendURL = "https://api.resend.com/emails"
+
+// Email sends escalations through Resend's API.
+type Email struct {
+	Key       string // Resend API key
+	From, To  string
+	Dashboard string        // linked from the message; optional
+	URL       string        // ResendURL if empty
+	Backoff   time.Duration // as for Webhook
+}
+
+func (m Email) Send(ctx context.Context, e Escalation) error {
+	msg := map[string]any{
+		"from":    m.From,
+		"to":      []string{m.To},
+		"subject": fmt.Sprintf("FieldMedic incident %d (%s) needs an operator", e.Incident, e.Check),
+		"text":    escalationText(e, m.Dashboard),
+	}
+	return postJSON(ctx, cmp.Or(m.URL, ResendURL), m.Key, msg, m.Backoff)
+}
+
+// postJSON posts v to url, with key as a bearer token if set, retrying failures
+// after backoff (2s if 0), doubling each time.
+func postJSON(ctx context.Context, url, key string, v any, backoff time.Duration) error {
+	body, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	wait := w.Backoff
-	if wait == 0 {
-		wait = 2 * time.Second
-	}
+	wait := cmp.Or(backoff, 2*time.Second)
 	for try := 1; ; try++ {
-		err = w.post(ctx, body)
-		if err == nil || try == webhookAttempts {
+		err = post(ctx, url, key, body)
+		if err == nil || try == notifyAttempts {
 			return err
 		}
 		select {
@@ -47,14 +80,17 @@ func (w Webhook) Send(ctx context.Context, e Escalation) error {
 	}
 }
 
-func (w Webhook) post(ctx context.Context, body []byte) error {
+func post(ctx context.Context, url, key string, body []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
 	return jsonhttp.Do(req, nil)
 }
 

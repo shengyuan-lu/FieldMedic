@@ -24,7 +24,7 @@ function newIncident(id, e) {
   return {
     id, check: e.data.check || "", start: e.time, end: e.time, detail: e.summary, alert: e.summary,
     status: Status.OPEN, attempts: [], pending: newAttempt(), seconds: null, rev: 0,
-    escalation: null, notified: null, operator: [], resolved: "",
+    escalation: null, notified: [], operator: [], resolved: "",
   };
 }
 
@@ -101,7 +101,7 @@ function addEvent(state, e) {
       inc.escalation = { time: e.time, reason: e.summary, diagnosis: d.diagnosis || "", nextSteps: d.next_steps || [] };
       break;
     case Kind.NOTIFY:
-      inc.notified = { time: e.time, ok: true };
+      inc.notified.push({ time: e.time, summary: e.summary });
       break;
     case Kind.OPERATOR:
       inc.operator.push({ time: e.time, action: d.action, summary: e.summary });

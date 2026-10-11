@@ -166,19 +166,39 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 			}, briefing)
 		},
 	}
-	if url := os.Getenv("FIELDMEDIC_ALERT_WEBHOOK"); url != "" {
-		hook := agent.Webhook{URL: url, Dashboard: os.Getenv("FIELDMEDIC_DASHBOARD_URL")}
+	if n := notifiers(); len(n) > 0 {
 		d.Notify = func(e agent.Escalation) {
-			data := map[string]any{events.KeyIncident: e.Incident}
-			if err := hook.Send(context.Background(), e); err != nil {
-				data[events.KeyError] = err.Error()
-				a.Record(events.Error, "Operator notification failed: "+err.Error(), data)
-				return
+			for _, c := range n {
+				data := map[string]any{events.KeyIncident: e.Incident, events.KeyChannel: c.name}
+				if err := c.Send(context.Background(), e); err != nil {
+					data[events.KeyError] = err.Error()
+					a.Record(events.Error, "Operator notification by "+c.name+" failed: "+err.Error(), data)
+					continue
+				}
+				a.Record(events.Notify, "Operator notified by "+c.name, data)
 			}
-			a.Record(events.Notify, "Operator notified", data)
 		}
 	}
 	return d
+}
+
+type channel struct {
+	name string
+	agent.Notifier
+}
+
+// notifiers are the ways to reach an operator that the environment configures.
+func notifiers() []channel {
+	dashboard := os.Getenv("FIELDMEDIC_DASHBOARD_URL")
+	var list []channel
+	if key, to := os.Getenv("FIELDMEDIC_RESEND_KEY"), os.Getenv("FIELDMEDIC_EMAIL_TO"); key != "" && to != "" {
+		from := env("FIELDMEDIC_EMAIL_FROM", "FieldMedic <onboarding@resend.dev>")
+		list = append(list, channel{"email", agent.Email{Key: key, From: from, To: to, Dashboard: dashboard}})
+	}
+	if url := os.Getenv("FIELDMEDIC_ALERT_WEBHOOK"); url != "" {
+		list = append(list, channel{"webhook", agent.Webhook{URL: url, Dashboard: dashboard}})
+	}
+	return list
 }
 
 // retention is how long decisions stay in the store.
