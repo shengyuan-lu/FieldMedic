@@ -546,17 +546,20 @@ function proofView(cmd, checks) {
   const code = el("code", "anatomy");
   code.append(el("span", "verb", verb), flags && " ", flags && el("span", "flags", flags), target && " ", target && el("span", "target", target));
   box.append(code);
-  if (checks) {
-    const ul = el("ul", "checks");
-    for (const c of checks) {
-      const li = el("li", c.passed ? "pass" : "fail");
-      li.append(el("span", "mark", c.passed ? "✓" : "✗"), el("span", "", c.rule));
-      if (c.why) li.append(el("span", "why", " — " + c.why));
-      ul.append(li);
-    }
-    box.append(ul, el("p", "muted small", proofSummary(checks)));
-  }
+  if (checks) box.append(checklist(checks), el("p", "muted small", proofSummary(checks)));
   return box;
+}
+
+// checklist is each rule the safety check verified, with what showed it held or why it broke.
+function checklist(checks) {
+  const ul = el("ul", "checks");
+  for (const c of checks) {
+    const li = el("li", c.passed ? "pass" : "fail");
+    li.append(el("span", "mark", c.passed ? "✓" : "✗"), el("span", "", c.rule));
+    if (c.why) li.append(el("span", "why", " — " + c.why));
+    ul.append(li);
+  }
+  return ul;
 }
 
 function closedNote(inc) {
@@ -588,7 +591,9 @@ function attemptView(a, n, inc, live = false) {
   if (a.error) tl.append(failureView(a));
   else if (a.decision) tl.append(decisionView(a));
   if (a.ran) {
-    tl.append(entry("checked", "Passed the safety check", a.decision?.time, proofView(a.decision?.command || "", a.decision?.checks)),
+    const proof = el("div", "proof");
+    if (a.decision?.checks) proof.append(checklist(a.decision.checks));
+    tl.append(entry("checked", "Passed the safety check", a.decision?.time, proof),
       entry("ran", "Ran the command", a.ranAt, el("code", "", a.decision?.command || "")));
   }
   if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
