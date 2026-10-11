@@ -98,10 +98,8 @@ func SampleCPU(ctx context.Context, sample time.Duration) (CPUShare, RunQueue, e
 	if err != nil {
 		return CPUShare{}, RunQueue{}, err
 	}
-	select {
-	case <-ctx.Done():
-		return CPUShare{}, RunQueue{}, ctx.Err()
-	case <-time.After(sample):
+	if err := sleep(ctx, sample); err != nil {
+		return CPUShare{}, RunQueue{}, err
 	}
 	b, q, err := readStat()
 	if err != nil {

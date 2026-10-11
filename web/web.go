@@ -158,11 +158,11 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 		switch r.PathValue("action") {
 		case "start":
 			if err = fc.Start(r.Context(), name); err == nil {
-				a.Record(events.Inject, "Injected "+name+" fault", map[string]any{"fault": name})
+				a.Record(events.Inject, "Injected "+name+" fault", map[string]any{events.KeyFault: name})
 			}
 		case "stop":
 			if err = fc.Stop(r.Context(), name); err == nil {
-				a.Record(events.Recover, "Cleared "+name+" fault", map[string]any{"fault": name})
+				a.Record(events.Recover, "Cleared "+name+" fault", map[string]any{events.KeyFault: name})
 			}
 		default:
 			http.NotFound(w, r)

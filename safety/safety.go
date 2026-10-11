@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // No quotes, globs, redirects or separators, so nothing can smuggle in a second command.
@@ -70,7 +72,7 @@ func (p Policy) check(command string, t *trail) (Action, error) {
 		if a.Path, size, err = p.regularFile(a.Path); err != nil {
 			return Action{}, broke(RuleFile, err)
 		}
-		t.pass(RuleFile, fmt.Sprintf("a regular file of %s", humanSize(size)))
+		t.pass(RuleFile, fmt.Sprintf("a regular file of %s", host.HumanBytes(size)))
 	case Kill, ForceKill, Renice, Ionice:
 		name, err := killable(a.PID)
 		if err != nil {
@@ -159,20 +161,6 @@ func parse(command string, docker bool, t *trail) (Action, error) {
 
 // allowedForm is the passed verdict of a command's allowed form, such as "kill -9".
 func allowedForm(f []string) string { return strings.Join(f, " ") + " is allowed" }
-
-// humanSize is a file size for the checklist, such as "34.8 GiB".
-func humanSize(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d bytes", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
-}
 
 // regularFile returns path relative to Root, and its size, if it names a regular file there.
 func (p Policy) regularFile(path string) (string, int64, error) {

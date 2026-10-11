@@ -121,7 +121,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 		d.Opened++
 		d.cur = &incident{id: d.Opened, check: check, start: now}
 		data := judged(check, r)
-		data["max"] = limit.Max
+		data[events.KeyMax] = limit.Max
 		d.record(d.cur, events.Detect, fmt.Sprintf("%s, over the %s limit", r.Summary, limit), data)
 	}
 	inc := d.cur
@@ -376,10 +376,10 @@ func decisionData(inc *incident, model string, dec Decision, took time.Duration)
 		events.KeyInputTokens:  dec.Usage.Input,
 		events.KeyOutputTokens: dec.Usage.Output,
 		events.KeyCommand:      dec.Command,
-		"attempt":              inc.attempts,
+		events.KeyAttempt:      inc.attempts,
 		events.KeySteps:        dec.Steps,
 		events.KeyLatencyMS:    took.Milliseconds(),
-		"cause":                dec.Cause,
+		events.KeyCause:        dec.Cause,
 		events.KeyConfidence:   dec.Confidence,
 		events.KeyRisk:         dec.Risk,
 		events.KeyReason:       dec.Reason,

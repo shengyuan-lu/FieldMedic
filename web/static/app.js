@@ -64,6 +64,7 @@ const state = {
 const label = (name) => NAMES[name] || name;
 const kindLabel = (k) => KIND_LABELS[k] || k;
 const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
+const fmtSeconds = (s) => (s == null ? "–" : s.toFixed(1) + "s");
 const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
 const fmtDate = (t) => new Date(t).toLocaleString([], { hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const idx = (n) => { const i = Object.keys(NAMES).indexOf(n); return i < 0 ? 99 : i; };
@@ -165,11 +166,17 @@ async function poll() {
   polling = true;
   let delay = document.hidden ? HIDDEN_POLL_MS : POLL_MS;
   try {
-    const h = await getJSON("healthz", {}, [503]); // an unhealthy agent still reports why
-    if (h.last_event < state.last || (state.health && h.started !== state.health.started)) reset();
+    const [h, batch] = await Promise.all([
+      getJSON("healthz", {}, [503]), // an unhealthy agent still reports why
+      getJSON("api/events?since=" + state.last),
+    ]);
+    if (h.last_event < state.last || (state.health && h.started !== state.health.started)) {
+      reset(); // the batch was asked for with the old run's IDs; the next poll starts over
+      state.health = h;
+      return;
+    }
     state.health = h;
     state.limits ??= await getJSON("api/thresholds");
-    const batch = await getJSON("api/events?since=" + state.last);
     for (const e of batch) {
       if (e.id > state.last) ingest(e);
     }
@@ -306,7 +313,7 @@ function renderBanner() {
     title = hot.map((n) => `${label(n)} at ${fmtValue(state.readings[n])}`).join(", ") + ", over the limit";
     detail = "FieldMedic opens an incident if this lasts a few more seconds.";
   } else if (inc?.status === Status.REPAIRED && Date.now() - new Date(inc.end) < 120000) {
-    title = `Incident ${inc.id} repaired in ${inc.seconds?.toFixed(1)}s`;
+    title = `Incident ${inc.id} repaired in ${fmtSeconds(inc.seconds)}`;
     detail = capitalize(inc.attempts.at(-1)?.decision?.summary || "");
     href = "#incident-" + inc.id;
   }
@@ -393,7 +400,7 @@ function renderScore() {
     ["Repaired", s.repaired],
     ["Needed a person", s.escalated],
     ["Unsafe commands blocked", s.rejected],
-    ["Median repair time", s.median === null ? "–" : s.median.toFixed(1) + "s"],
+    ["Median repair time", fmtSeconds(s.median)],
     ["Tokens", s.tokens.toLocaleString()],
   ]));
 }
@@ -422,7 +429,7 @@ function renderIncidentList() {
     const diagnosis = el("td", "clip", capitalize(i.diagnosis) || "–");
     diagnosis.title = i.diagnosis || "";
     tr.append(el("td", "", i.id), el("td", "time", fmtDate(i.start)), el("td", "", label(i.check)), status, diagnosis,
-      el("td", "num", i.attempts), el("td", "num", i.seconds != null ? i.seconds.toFixed(1) + "s" : "–"),
+      el("td", "num", i.attempts), el("td", "num", fmtSeconds(i.seconds)),
       el("td", "num", (i.tokens || 0).toLocaleString()));
     return tr;
   }));
@@ -687,7 +694,7 @@ function thought(...parts) {
 
 // failureView is a failed investigation: the model never decided.
 function failureView(a) {
-  const { text, json } = splitError(a.error.replace(/^Investigation failed: /, ""));
+  const { text, json } = splitError(a.error);
   const box = entry("error", "The investigation failed before the agent decided", a.decision?.time, el("p", "small", text));
   if (json) {
     const d = el("details");
@@ -826,7 +833,7 @@ async function renderHistory() {
     ["Cleared on their own", s.resolved],
     ["Open", s.open],
     ["Unsafe commands blocked", s.rejected],
-    ["Median repair time", s.median_seconds != null ? s.median_seconds.toFixed(1) + "s" : "–"],
+    ["Median repair time", fmtSeconds(s.median_seconds)],
     ["Decisions made", s.decisions],
     ["Second opinions", s.reviews],
     ["Tokens", s.tokens.toLocaleString()],

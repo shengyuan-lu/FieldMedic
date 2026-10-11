@@ -22,10 +22,8 @@ func (*Live) DiskActivity(ctx context.Context) ([]DiskActivity, error) {
 	if err != nil {
 		return nil, err
 	}
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(diskSample):
+	if err := sleep(ctx, diskSample); err != nil {
+		return nil, err
 	}
 	after, err := readDiskstats()
 	if err != nil {

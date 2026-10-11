@@ -121,8 +121,8 @@ func Tools(m host.Machine, self int) []Tool {
 					return "", err
 				}
 				return fmt.Sprintf("RAM %s total, %s available (%.1f%% used)\nSwap %s total, %.1f%% used\nOOM kills since boot: %d\n",
-					humanBytes(int64(mem.TotalBytes)), humanBytes(int64(mem.AvailableBytes)), mem.UsedPct(),
-					humanBytes(int64(mem.SwapTotalBytes)), mem.SwapUsedPct(), ooms), nil
+					host.HumanBytes(int64(mem.TotalBytes)), host.HumanBytes(int64(mem.AvailableBytes)), mem.UsedPct(),
+					host.HumanBytes(int64(mem.SwapTotalBytes)), mem.SwapUsedPct(), ooms), nil
 			}),
 		},
 		{
@@ -159,7 +159,7 @@ func Tools(m host.Machine, self int) []Tool {
 				}
 				var b strings.Builder
 				for _, f := range files {
-					fmt.Fprintf(&b, "%10s  modified %s ago  %q\n", humanBytes(f.Size), humanAge(time.Since(f.Modified).Seconds()), f.Path)
+					fmt.Fprintf(&b, "%10s  modified %s ago  %q\n", host.HumanBytes(f.Size), humanAge(time.Since(f.Modified).Seconds()), f.Path)
 				}
 				if len(files) == 0 {
 					b.WriteString("(no files)\n")
@@ -184,7 +184,7 @@ func Tools(m host.Machine, self int) []Tool {
 				}
 				var b strings.Builder
 				for _, d := range dirs {
-					fmt.Fprintf(&b, "%10s  %d entries  %q\n", humanBytes(d.Bytes), d.Entries, d.Path)
+					fmt.Fprintf(&b, "%10s  %d entries  %q\n", host.HumanBytes(d.Bytes), d.Entries, d.Path)
 				}
 				if len(dirs) == 0 {
 					b.WriteString("(empty)\n")
@@ -467,7 +467,7 @@ func connectionSummary(conns []host.Conn) string {
 }
 
 // compactBytes is humanBytes without the space, for key=value output.
-func compactBytes(n int64) string { return strings.ReplaceAll(humanBytes(n), " ", "") }
+func compactBytes(n int64) string { return strings.ReplaceAll(host.HumanBytes(n), " ", "") }
 
 func processNames(ps []host.Process) map[int]string {
 	names := make(map[int]string, len(ps))
@@ -540,19 +540,6 @@ func trim(s string, n int) string {
 		n--
 	}
 	return s[:n] + "…"
-}
-
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 func humanAge(secs float64) string {

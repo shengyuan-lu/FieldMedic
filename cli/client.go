@@ -16,7 +16,7 @@ import (
 )
 
 func client() web.Client {
-	return web.Client{BaseURL: env("FIELDMEDIC_URL", "http://localhost:8080")}
+	return web.Client{BaseURL: env("FIELDMEDIC_URL", "http://localhost"+defaultAddr)}
 }
 
 func runStatus(ctx context.Context, _ []string) error {
