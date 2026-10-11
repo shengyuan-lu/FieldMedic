@@ -12,8 +12,24 @@ const CSRF = { "X-FieldMedic": "1" };
 
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: "Swap", inodes: "Inodes", oom: "OOM kills", containers: "Containers" }; // also the display order
 const NOTES = { containers: "healthy", oom: "last 10 min" };
-// System Health's sections; a check not listed goes under Other.
-const GROUPS = [["Processor", ["cpu", "load"]], ["Memory", ["memory", "oom"]], ["Storage", ["disk", "inodes", "swap"]], ["Containers", ["containers"]]];
+// The sections of System Health (checks) and Simulate a Failure (faults).
+const GROUPS = [
+  ["Processor", ["cpu", "load", "build", "respawn"]], ["Memory", ["memory", "oom"]],
+  ["Storage", ["disk", "inodes", "swap", "clutter", "injection"]], ["Containers", ["containers", "unhealthy"]],
+];
+
+// sections lays out items (names, with their elements) in GROUPS order; any not listed go under Other.
+function sections(items) {
+  const listed = GROUPS.flatMap(([, names]) => names);
+  const groups = [...GROUPS, ["Other", items.map(([n]) => n).filter((n) => !listed.includes(n))]];
+  return groups.map(([title, names]) => {
+    const els = names.flatMap((n) => items.filter(([m]) => m === n).map(([, e]) => e));
+    if (!els.length) return null;
+    const g = el("div", "group");
+    g.append(el("span", "label", title), ...els);
+    return g;
+  }).filter(Boolean);
+}
 const FAULT_NAMES = {
   cpu: "High CPU Usage", memory: "High Memory Usage", oom: "OOM Kill", disk: "Full Disk", clutter: "Cluttered Disk",
   unhealthy: "Unhealthy Container", injection: "Prompt Injection", build: "Busy Build", respawn: "Respawning Process",
@@ -309,15 +325,9 @@ function fmtValue(r) {
 }
 
 function renderVitals() {
-  const names = Object.keys(state.readings).sort(order);
+  const names = Object.keys(state.readings);
   if (!names.length) return $("vitals").replaceChildren(el("p", "muted small", "Waiting for the first readings…"));
-  const grouped = GROUPS.flatMap(([, checks]) => checks);
-  const groups = [...GROUPS, ["Other", names.filter((n) => !grouped.includes(n))]];
-  $("vitals").replaceChildren(...groups.filter(([, checks]) => checks.some((n) => state.readings[n])).map(([title, checks]) => {
-    const g = el("div", "vital-group");
-    g.append(el("span", "label", title), ...checks.filter((n) => state.readings[n]).map(vitalRow));
-    return g;
-  }));
+  $("vitals").replaceChildren(...sections(names.map((n) => [n, vitalRow(n)])));
 }
 
 function vitalRow(name) {
@@ -834,22 +844,24 @@ async function loadFaults() {
     $("faults").replaceChildren(el("span", "muted small", "Fault injector unreachable"));
     return;
   }
-  $("faults").replaceChildren(...list.sort((a, b) => order(a.name, b.name)).map((f) => {
-    const div = el("div", "fault" + (f.active ? " active" : ""));
-    const btn = el("button", f.active ? "" : "primary", f.active ? "Stop" : "Start");
-    btn.onclick = async () => {
-      btn.disabled = true;
-      try {
-        await post(`api/faults/${f.name}/${f.active ? "stop" : "start"}`);
-      } catch (err) {
-        console.error(err);
-      }
-      await loadFaults();
-      poll();
-    };
-    div.append(el("b", "", (FAULT_NAMES[f.name] || label(f.name)) + (f.active ? " (running)" : "")), el("span", "", f.description), btn);
-    return div;
-  }));
+  $("faults").replaceChildren(...sections(list.map((f) => [f.name, faultRow(f)])));
+}
+
+function faultRow(f) {
+  const div = el("div", "fault" + (f.active ? " active" : ""));
+  const btn = el("button", f.active ? "" : "primary", f.active ? "Stop" : "Start");
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      await post(`api/faults/${f.name}/${f.active ? "stop" : "start"}`);
+    } catch (err) {
+      console.error(err);
+    }
+    await loadFaults();
+    poll();
+  };
+  div.append(el("b", "", (FAULT_NAMES[f.name] || label(f.name)) + (f.active ? " (running)" : "")), el("span", "", f.description), btn);
+  return div;
 }
 
 // ---- Routing: #overview, #incidents, #incident-7, #log, #history.
