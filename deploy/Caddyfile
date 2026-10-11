@@ -1,6 +1,8 @@
-# The public dashboard: HTTPS from Let's Encrypt, and a password on every page.
+# The public dashboard over HTTPS from Let's Encrypt. Anyone may look; changing
+# anything (the fault buttons, ack, retry: every POST) takes the password.
 {$FIELDMEDIC_SITE} {
-	basic_auth {
+	@change not method GET HEAD
+	basic_auth @change {
 		{$FIELDMEDIC_DASHBOARD_USER} {$FIELDMEDIC_DASHBOARD_HASH}
 	}
 	encode gzip
