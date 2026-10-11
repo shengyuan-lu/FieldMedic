@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FieldMedic</title>
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
   <header>
     <div>
-      <h1>FieldMedic</h1>
+      <h1 class="brand"><img src="icon.svg" alt="">FieldMedic</h1>
       <p class="muted">On-Box LLM Agent for Linux Diagnosis and Repair</p>
     </div>
     <div class="meta">
@@ -42,12 +43,12 @@
       </section>
       <section class="card">
         <h2>Agent Performance</h2>
-        <p class="hint">Last hour. All-time numbers are under History.</p>
+        <p class="hint">Last hour</p>
         <div class="score" id="score"></div>
       </section>
       <section class="card">
         <h2>Simulate a Failure</h2>
-        <p class="hint">Make this server sick on purpose and watch FieldMedic respond.</p>
+        <p class="hint">Break this server on purpose</p>
         <div id="faults" class="faults"><span class="muted small">Fault injector unreachable</span></div>
       </section>
     </aside>
@@ -56,7 +57,6 @@
   <div data-page="incidents" hidden>
     <section class="card">
       <h2>Incidents</h2>
-      <p class="hint">An incident opens when a check stays over its limit. Select one to see how the agent handled it.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Incident</th><th>Started</th><th>Check</th><th>Outcome</th><th>Diagnosis</th><th class="num">Attempts</th><th class="num">Time to Repair</th><th class="num">Tokens</th></tr></thead>
@@ -80,7 +80,6 @@
           <button id="show-all">Everything</button>
         </div>
       </div>
-      <p class="hint">Every alert, tool call, decision and command, newest first. "Everything" adds the raw readings taken each second.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Time</th><th>Type</th><th>Details</th></tr></thead>
@@ -93,7 +92,7 @@
   <div data-page="history" hidden>
     <section class="card">
       <h2>All Time</h2>
-      <p class="hint">Every incident since FieldMedic started keeping history (90 days).</p>
+      <p class="hint">Last 90 days</p>
       <div class="score wide" id="all-time"></div>
     </section>
   </div>

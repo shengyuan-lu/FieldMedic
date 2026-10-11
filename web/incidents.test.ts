@@ -280,6 +280,6 @@ test("anatomy splits a command into action, options and target", () => {
 
 test("proofSummary says whether the command was allowed", () => {
   const v = (passed: boolean) => ({ rule: "r", passed });
-  assert.match(proofSummary([v(true), v(true)]), /allowed to run/);
+  assert.match(proofSummary([v(true), v(true)]), /All rules passed/);
   assert.match(proofSummary([v(true), v(false)]), /never ran/);
 });

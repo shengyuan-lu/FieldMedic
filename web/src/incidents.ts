@@ -298,8 +298,8 @@ export function anatomy(cmd: string) {
 
 export function proofSummary(checks: Verdict[]) {
   return checks.every((c) => c.passed)
-    ? "Every rule held, so the command was allowed to run."
-    : "The check stopped at the first broken rule; the command never ran.";
+    ? "All rules passed."
+    : "Blocked at the first broken rule. It never ran.";
 }
 
 // Folds a whole incident's events, e.g. one loaded from history.
