@@ -14,6 +14,50 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
 
+// maxEvidence is how many tool results an escalation carries, the latest ones.
+const maxEvidence = 4
+
+// Escalation is what a person is told when FieldMedic gives up.
+type Escalation struct {
+	Incident  int      `json:"incident"`
+	Check     string   `json:"check"`
+	Reason    string   `json:"reason"`
+	Reading   string   `json:"reading,omitempty"` // the latest, such as "CPU 98.0% busy"
+	Diagnosis string   `json:"diagnosis,omitempty"`
+	NextSteps []string `json:"next_steps,omitempty"`
+	History   []string `json:"history,omitempty"`
+	Evidence  []string `json:"evidence,omitempty"` // tool results from the last investigation
+}
+
+// EscalationOf is the escalation an escalate event recorded. Events from before
+// they carried the whole escalation give what they have.
+func EscalationOf(ev events.Event) (Escalation, error) {
+	var e Escalation
+	if raw, ok := ev.Data[events.KeyEscalation]; ok {
+		b, err := json.Marshal(raw) // a struct in memory, a map once stored
+		if err != nil {
+			return e, err
+		}
+		return e, json.Unmarshal(b, &e)
+	}
+	e.Reason = ev.Summary
+	e.Check, _ = ev.Data[events.KeyCheck].(string)
+	e.Diagnosis, _ = ev.Data[events.KeyDiagnosis].(string)
+	if id, ok := ev.Data[events.KeyIncident].(float64); ok {
+		e.Incident = int(id)
+	} else if id, ok := ev.Data[events.KeyIncident].(int); ok {
+		e.Incident = id
+	}
+	if steps, ok := ev.Data[events.KeyNextSteps].([]any); ok {
+		for _, s := range steps {
+			if s, ok := s.(string); ok {
+				e.NextSteps = append(e.NextSteps, s)
+			}
+		}
+	}
+	return e, nil
+}
+
 // notifyAttempts is how many times each notifier tries to deliver an escalation.
 const notifyAttempts = 3
 

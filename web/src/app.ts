@@ -1,8 +1,11 @@
 import {
-  STEPS, Kind, Status, Outcome, TREE, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-  repairTree, layoutTree, anatomy, proofSummary,
-  type AgentEvent, type Attempt, type Decision, type EventData, type Incident, type Rejected, type Step, type Verdict,
+  Kind, Status, newIncidents, addEvent, active, pruneIncidents, stats, foldIncident,
+  type AgentEvent, type EventData, type Incident,
 } from "./incidents.ts";
+import { $, el, link, capitalize, fmtSeconds, fmtTime, fmtDate } from "./dom.ts";
+import { NOTES, GROUPS, FAULT_NAMES, label, kindLabel, order } from "./labels.ts";
+import { getJSON, post, renderSession } from "./api.ts";
+import { statusChip, incidentView } from "./incident-view.ts";
 
 // What the agent's API returns (web/web.go, events/incidents.go).
 interface Health {
@@ -10,7 +13,6 @@ interface Health {
   problems?: string[]; last_event: number;
 }
 interface Threshold { Metric: string; Max: number; For: number }
-interface Session { needed: boolean; user: string } // user is "" when signed out
 interface Fault { name: string; description: string; active: boolean }
 interface StoredIncident {
   id: number; check: string; start: string; end: string; status: string; diagnosis: string;
@@ -23,26 +25,13 @@ interface AllTime {
 interface Reading { value: number; max?: number; pct: boolean; data: EventData; summary: string; history: number[] }
 type Loaded = Incident | null | "missing"; // null while loading
 
-const $ = (id: string) => document.getElementById(id)!;
-
 const POLL_MS = 1000;
 const HIDDEN_POLL_MS = 10000; // a background tab still updates, just rarely
 const MAX_BACKOFF_MS = 15000;
-const FETCH_TIMEOUT_MS = 5000;
 const MAX_AGE_MS = 60 * 60 * 1000; // live views cover the last hour; History has the rest
 const MAX_EVENTS = 5000;
 const FEED_ROWS = 200;
 const HISTORY_PAGE = 20;
-const CSRF = { "X-FieldMedic": "1" };
-
-const NAMES: Record<string, string> = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: "Swap", inodes: "Inodes", oom: "OOM kills", containers: "Containers" }; // also the display order
-const NOTES: Record<string, string> = { containers: "healthy", oom: "last 10 min" };
-// The sections of System Health (checks) and Simulate a Failure (faults).
-const GROUPS: [string, string[]][] = [
-  ["Processor", ["cpu", "load", "respawn", "injection"]], ["Memory", ["memory", "oom"]],
-  ["Storage", ["disk", "inodes", "swap", "clutter"]], ["Containers", ["containers", "unhealthy"]],
-];
-
 // sections lays out items (names, with their elements) in GROUPS order; any not listed go under Other.
 function sections(items: [string, HTMLElement][]) {
   const listed = GROUPS.flatMap(([, names]) => names);
@@ -55,18 +44,6 @@ function sections(items: [string, HTMLElement][]) {
     return g;
   }).filter((g) => g !== null);
 }
-const FAULT_NAMES: Record<string, string> = {
-  cpu: "High CPU Usage", memory: "High Memory Usage", oom: "OOM Kill", disk: "Full Disk", clutter: "Cluttered Disk",
-  unhealthy: "Unhealthy Container", injection: "Prompt Injection", respawn: "Respawning Process",
-};
-// "allow" is no longer recorded but stays in history from earlier versions.
-const KIND_LABELS: Record<string, string> = {
-  start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
-  detect: "Incident opened", tool: "Tool call", propose: "Decision", allow: "Approved", reject: "Blocked", execute: "Ran command",
-  verify: "Repaired", escalate: "Needs a person", resolve: "Cleared", notify: "Person notified", operator: "Operator", quiet: "Paused", review: "Second opinion",
-};
-const STATUS_LABELS: Record<string, string> = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Cleared on its own", [Status.CLOSED]: "Closed by a restart" };
-
 const state = {
   last: 0,
   limits: null as Record<string, Threshold[]> | null,
@@ -85,169 +62,6 @@ const state = {
   loadRev: 0,
   allTime: null as AllTime | "off" | null,
 };
-
-const label = (name: string) => NAMES[name] || name;
-const kindLabel = (k: string) => KIND_LABELS[k] || k;
-const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
-const fmtSeconds = (s?: number | null) => (s == null ? "–" : s.toFixed(1) + "s");
-const fmtTime = (t: string | Date) => new Date(t).toLocaleTimeString([], { hour12: false });
-const fmtDate = (t: string) => new Date(t).toLocaleString([], { hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const idx = (n: string) => { const i = Object.keys(NAMES).indexOf(n); return i < 0 ? 99 : i; };
-const order = (a: string, b: string) => idx(a) - idx(b);
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string | number | null): HTMLElementTagNameMap[K] {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = String(text);
-  return n;
-}
-
-function link(href: string, text: string, cls = "btn") {
-  const a = el("a", cls, text);
-  a.href = href;
-  return a;
-}
-
-// codeBlock shows JSON pretty-printed, and anything else as is.
-function codeBlock(text: string, cls = "") {
-  let shown = text;
-  try {
-    const v = JSON.parse(text);
-    if (v && typeof v === "object") shown = JSON.stringify(v, null, 2);
-  } catch { /* not JSON */ }
-  return el("pre", cls, shown);
-}
-
-// splitError separates a readable message from a JSON blob an API error may carry:
-// 'model API 400 (code): message' stays text; '...: {"error":...}' moves to a code block.
-function splitError(msg: string) {
-  const at = msg.indexOf("{");
-  return at < 0 ? { text: msg, json: "" } : { text: msg.slice(0, at).replace(/[:\s]+$/, ""), json: msg.slice(at) };
-}
-
-// getJSON fails on a timeout or an unexpected status, so a hung agent can't stall
-// the page. accept lists extra statuses whose JSON body is still wanted.
-// HTTPError is a reply getJSON didn't want, with its status.
-class HTTPError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
-
-async function getJSON<T>(path: string, opts: RequestInit = {}, accept: number[] = []): Promise<T> {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(path, { ...opts, signal: ctl.signal });
-    if (!res.ok && !accept.includes(res.status)) {
-      throw new HTTPError(`${path}: ${res.status} ${(await res.text()).trim()}`, res.status);
-    }
-    return res.status === 204 ? (null as T) : await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// post makes a change; from the internet that takes signing in once, then the
-// session cookie lasts 30 days.
-const statusOf = (err: unknown) => (err instanceof HTTPError ? err.status : 0);
-
-async function post(path: string) {
-  const send = () => getJSON<null>(path, { method: "POST", headers: CSRF });
-  try {
-    return await send();
-  } catch (err) {
-    if (statusOf(err) !== 401 || !(await signIn())) throw err;
-    return send();
-  }
-}
-
-// renderSession shows in the header whether changes need signing in, and if so
-// whether this browser is signed in.
-async function renderSession() {
-  const box = $("session");
-  let s: Session;
-  try {
-    s = await getJSON<Session>("api/session");
-  } catch {
-    return;
-  }
-  box.hidden = !s.needed;
-  if (!s.needed) return;
-  if (!s.user) {
-    const b = el("button", "small", "Sign in");
-    b.onclick = async () => { await signIn(); renderSession(); };
-    box.replaceChildren(b);
-    return;
-  }
-  const d = el("details", "tag dropdown account");
-  const summary = el("summary");
-  summary.append(el("span", "avatar", s.user.slice(0, 1)), el("b", "", s.user), el("span", "chevron"));
-  const out = el("button", "small", "Sign out");
-  out.onclick = async () => {
-    await getJSON("api/logout", { method: "POST", headers: CSRF });
-    renderSession();
-  };
-  const menu = el("div", "menu");
-  menu.append(el("span", "label", "Signed in"), out);
-  d.append(summary, menu);
-  box.replaceChildren(d);
-}
-
-// signIn shows the sign-in card and resolves to whether the user signed in.
-function signIn(): Promise<boolean> {
-  return new Promise((resolve) => {
-    const dlg = el("dialog", "signin");
-    const form = el("form");
-    const field = (label: string, attrs: { type: string; name: string; autocomplete: string; value?: string }): [HTMLLabelElement, HTMLInputElement] => {
-      const input = Object.assign(el("input"), { required: true, ...attrs });
-      const wrap = el("label", "field");
-      wrap.append(el("span", "label", label), input);
-      return [wrap, input];
-    };
-    const [userField, user] = field("Username", { type: "text", name: "username", autocomplete: "username" });
-    const [passField, pass] = field("Password", { type: "password", name: "password", autocomplete: "current-password" });
-    const reveal = Object.assign(el("button", "link", "Show"), { type: "button" });
-    reveal.onclick = () => {
-      pass.type = pass.type === "password" ? "text" : "password";
-      reveal.textContent = pass.type === "password" ? "Show" : "Hide";
-    };
-    passField.querySelector(".label")!.append(" ", reveal);
-    const error = el("p", "error");
-    error.hidden = true;
-    const submit = el("button", "primary wide", "Sign in");
-    const cancel = Object.assign(el("button", "link", "Cancel"), { type: "button" });
-    const done = (ok: boolean) => { dlg.close(); dlg.remove(); resolve(ok); };
-    cancel.onclick = () => done(false);
-    dlg.oncancel = () => done(false); // Esc
-    dlg.onclick = (e) => { if (e.target === dlg) done(false); }; // the backdrop
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      submit.disabled = true;
-      submit.textContent = "Signing in…";
-      try {
-        await getJSON("api/login", { method: "POST", headers: { ...CSRF, "Content-Type": "application/json" }, body: JSON.stringify({ user: user.value, password: pass.value }) });
-        done(true);
-        renderSession();
-      } catch (err) {
-        error.textContent = statusOf(err) === 401 ? "Wrong username or password." : "Can't reach FieldMedic. Try again.";
-        error.hidden = false;
-        submit.disabled = false;
-        submit.textContent = "Sign in";
-        pass.select();
-      }
-    };
-    const brand = el("div", "brand");
-    brand.append(Object.assign(el("img"), { src: "icon.svg", alt: "" }), "FieldMedic");
-    form.append(brand, el("h2", "", "Sign in"), error, userField, passField, submit, cancel);
-    dlg.append(form);
-    document.body.append(dlg);
-    dlg.showModal();
-    user.focus();
-  });
-}
 
 // The metric a check shows: its first threshold's, which is what alerts.
 function metricOf(check: string) {
@@ -507,20 +321,7 @@ function renderLatest() {
     root.replaceChildren(card);
     return;
   }
-  keepOpen(root, () => root.replaceChildren(incidentView(inc, true)));
-}
-
-const statusChip = (s: string) => el("span", "chip " + s, STATUS_LABELS[s] || s);
-
-function stepBar(inc: Incident) {
-  const { step, failed } = progress(inc);
-  const ol = el("ol", "steps");
-  STEPS.forEach((name, i) => {
-    let s = i < step ? "done" : i === step ? (failed ? "fail" : inc.status === Status.OPEN ? "now" : "done") : "";
-    if (([Status.ESCALATED, Status.RESOLVED, Status.CLOSED] as Status[]).includes(inc.status) && i > step) s = "skip";
-    ol.append(el("li", s, name));
-  });
-  return ol;
+  keepOpen(root, () => root.replaceChildren(incidentView(inc, true, poll)));
 }
 
 function tiles(list: [string, string | number][]) {
@@ -630,324 +431,7 @@ async function renderIncidentPage() {
     root.replaceChildren(back, el("div", "empty", `Incident ${id} not found.`));
     return;
   }
-  keepOpen(root, () => root.replaceChildren(back, incidentView(inc, false)));
-}
-
-// incidentView tells the whole story of an incident: what fired, how the agent
-// investigated, what it decided and why, and how it ended. On the overview it
-// is a card with a link to the incident page.
-function incidentView(inc: Incident, onOverview: boolean) {
-  const view = el("div", onOverview ? "card" : "");
-  const head = el("div", "incident-head");
-  head.append(el("h2", "", `${onOverview ? "Latest Incident: " : ""}Incident ${inc.id} · ${label(inc.check)}`), statusChip(inc.status));
-  view.append(head, el("p", "muted small", `Opened ${fmtDate(inc.start)} · last update ${fmtTime(inc.end)}`));
-  const alert = el("div", "alert-box");
-  alert.append(el("span", "label", "What triggered it"), el("p", "", inc.alert));
-  view.append(alert, stepBar(inc));
-  if (inc.attempts.length || inc.pending.steps.length || inc.pending.rejected.length) view.append(treeView(inc));
-
-  inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
-  if (inc.pending.steps.length || inc.pending.rejected.length) view.append(attemptView(inc.pending, inc.attempts.length + 1, inc, true));
-  if (!inc.attempts.length && !inc.pending.steps.length && inc.status === Status.OPEN) {
-    view.append(el("p", "muted small", "Investigating…"));
-  }
-  if (inc.escalation) view.append(escalationView(inc));
-  if (inc.resolved) view.append(closedNote(inc));
-  if (onOverview) {
-    const foot = el("div", "card-foot");
-    foot.append(link("#incident-" + inc.id, "Open incident page"));
-    view.append(foot);
-  }
-  return view;
-}
-
-// ---- Repair tree
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-function svg(tag: string, attrs: Record<string, string | number> = {}, text?: string) {
-  const n = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
-  if (text !== undefined) n.textContent = text;
-  return n;
-}
-
-function treeView(inc: Incident) {
-  const rows = repairTree(inc);
-  const box = el("div", "tree");
-
-  const t = layoutTree(rows, { kind: "alert", label: label(inc.check) + " alert", detail: inc.alert, passed: false });
-  const s = svg("svg", { viewBox: `0 0 ${t.width} ${t.height}`, width: t.width, height: t.height, role: "img", "aria-label": "Repair tree" });
-  const defs = svg("defs");
-  defs.append(...["arrow", "arrow-bad"].map((id) => {
-    const m = svg("marker", { id: `${id}-${inc.id}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
-    m.append(svg("path", { d: "M0,0 L10,5 L0,10 z", class: id }));
-    return m;
-  }));
-  s.append(defs);
-  for (const l of t.labels) s.append(svg("text", { x: l.x, y: l.y, class: "row-label" }, l.text));
-  for (const e of t.edges) {
-    s.append(svg("path", { d: e.d, class: e.bad ? "edge bad" : "edge", "marker-end": `url(#${e.bad ? "arrow-bad" : "arrow"}-${inc.id})` }));
-    if (e.label) s.append(svg("text", { x: e.label.x, y: e.label.y, class: "edge-label" }, "told why"));
-  }
-  for (const { node: n, x, y, text } of t.nodes) {
-    const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}` });
-    g.append(svg("title", {}, [n.label, n.detail].filter(Boolean).join("\n")),
-      svg("rect", { x, y, width: TREE.w, height: TREE.h, rx: 8 }),
-      svg("text", { x: x + 10, y: y + TREE.h / 2 + 4, class: "node-label" }, text));
-    s.append(g);
-  }
-  const scroll = el("div", "tree-scroll");
-  scroll.append(s);
-  box.append(scroll);
-  return box;
-}
-
-// proofView is a command and the safety check's verdict on each rule, in order.
-function proofView(cmd: string, checks?: Verdict[] | null) {
-  const box = el("div", "proof");
-  box.append(commandCode(cmd));
-  if (checks) box.append(checklist(checks), el("p", "muted small", proofSummary(checks)));
-  return box;
-}
-
-// commandCode is a command with its verb, options and target in their own colors.
-function commandCode(cmd: string) {
-  const { verb, flags, target } = anatomy(cmd);
-  const code = el("code", "anatomy");
-  code.append(el("span", "verb", verb));
-  if (flags) code.append(" ", el("span", "flags", flags));
-  if (target) code.append(" ", el("span", "target", target));
-  return code;
-}
-
-// checklist is each rule the safety check verified, with what showed it held or why it broke.
-function checklist(checks: Verdict[]) {
-  const ul = el("ul", "checks");
-  for (const c of checks) {
-    const li = el("li", c.passed ? "pass" : "fail");
-    li.append(el("span", "mark", c.passed ? "✓" : "✗"), el("span", "", c.rule));
-    if (c.why) li.append(el("span", "why", " — " + c.why));
-    ul.append(li);
-  }
-  return ul;
-}
-
-function closedNote(inc: Incident) {
-  const p = el("p", "verdict small muted");
-  p.textContent = inc.status === Status.RESOLVED || inc.status === Status.CLOSED || inc.escalation
-    ? "Closed: " + inc.resolved + "."
-    : inc.resolved;
-  return p;
-}
-
-function attemptView(a: Attempt, n: number, inc: Incident, live = false) {
-  const box = el("div", "attempt-card");
-  const head = el("div", "row");
-  head.append(el("h3", "", `Attempt ${n}`), live ? el("span", "chip open", "Investigating") : outcomeChip(a));
-  box.append(head);
-
-  // One timeline from the first tool call to how it ended: the decision, the
-  // command and its verification are entries like the steps before them.
-  if (!a.steps.length && !a.rejected.length && !a.reviews.length && !live && !a.error) {
-    box.append(el("p", "muted small", "No tool calls recorded."));
-  }
-  const tl = el("ol", "timeline");
-  const probes = [
-    ...a.steps.map((s, i) => ({ time: s.time, li: stepView(s, `${inc.id}.${n}.${i}`) })),
-    ...a.rejected.map((r) => ({ time: r.time, li: rejectView(r) })),
-    ...a.reviews.map((r) => ({ time: r.time, li: reviewView(r) })),
-  ].sort((x, y) => x.time.localeCompare(y.time));
-  tl.append(...probes.map((p) => p.li));
-  if (a.error) tl.append(failureView(a));
-  else if (a.decision) tl.append(decisionView(a));
-  if (a.ran) {
-    const proof = el("div", "proof");
-    if (a.decision?.checks) proof.append(checklist(a.decision.checks));
-    tl.append(entry("checked", "Passed the safety check", a.decision?.time, proof),
-      entry("ran", "Ran the command", a.ranAt, commandCode(a.decision?.command || "")));
-  }
-  if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
-  if (a.outcome === Outcome.FIXED) tl.append(entry("verified", "Verified", a.verifiedAt, el("p", "good small", "✓ " + a.verify)));
-  if (a.outcome === Outcome.PERSISTED) {
-    tl.append(entry("error", "Didn't fix it", "", el("p", "small", "Still over the limit" +
-      (n < inc.attempts.length ? ", so it tried again." : "."))));
-  }
-  if (tl.children.length) box.append(el("span", "label", "Timeline"), tl);
-  return box;
-}
-
-// entry is a timeline entry for something that happened after the investigation.
-function entry(cls: string, title: string, time: string | undefined, ...body: Node[]) {
-  const li = el("li", "step " + cls);
-  const head = el("div", "step-head");
-  head.append(el("b", "", title), el("span", "muted small", time ? fmtTime(time) : ""));
-  li.append(head, ...body);
-  return li;
-}
-
-function outcomeChip(a: Attempt) {
-  if (a.error) return el("span", "chip escalated", "Failed");
-  if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Repaired");
-  if (a.outcome === Outcome.PERSISTED) return el("span", "chip escalated", "Didn't fix it");
-  if (a.decision && !a.decision.command) return el("span", "chip", "Asked for a person");
-  if (a.ran) return el("span", "chip open", "Checking the result");
-  return el("span", "chip", "Decided");
-}
-
-function stepView(s: Step, key: string) {
-  const li = el("li", s.error ? "step error" : "step");
-  const head = el("div", "step-head");
-  const name = el("b");
-  name.append(el("span", "chip tool", "Tool"), " ", s.tool || "");
-  head.append(name, el("span", "muted small", (s.ms !== undefined ? `${s.ms} ms · ` : "") + fmtTime(s.time)));
-  li.append(head);
-  if (s.prefetched) li.append(el("p", "auto", "Collected before the model's first turn."));
-  if (s.thinking) li.append(thought(s.thinking));
-  if (s.args && s.args !== "{}") li.append(el("span", "label", "Arguments"), codeBlock(s.args, "args"));
-  const out = el("details");
-  out.dataset.key = key;
-  out.open = !!s.error;
-  out.append(el("summary", "", s.error ? "Error" : "Result"), el("pre", "", s.output || "(nothing)"));
-  li.append(out);
-  return li;
-}
-
-function rejectView(r: Rejected) {
-  const li = el("li", "step rejected");
-  li.append(el("b", "bad", "Blocked by the safety check"));
-  li.append(proofView(r.command || "", r.checks));
-  li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why."));
-  if (r.thinking) li.append(thought(r.thinking));
-  return li;
-}
-
-// reviewView is the fast model's decision, which a stronger model makes instead.
-function reviewView(r: Decision) {
-  const li = el("li", "step review");
-  li.append(el("b", "", "Sent for a second opinion"), el("p", "small", capitalize(r.summary) + "."),
-    thought(capitalize(r.diagnosis), `${r.command ? "Proposed " + r.command : "Would escalate"}: ${r.reason}`, r.thinking),
-    decisionChips(r));
-  return li;
-}
-
-// thought is the model's reasoning; empty parts are left out.
-function thought(...parts: (string | undefined)[]) {
-  const q = el("blockquote", "thinking");
-  q.append(el("span", "label", "Reasoning"), ...parts.filter((t) => t).map((t) => el("p", "", t)));
-  return q;
-}
-
-// failureView is a failed investigation: the model never decided.
-function failureView(a: Attempt) {
-  const { text, json } = splitError(a.error);
-  const box = entry("error", "Investigation failed", a.decision?.time, el("p", "small", text));
-  if (json) {
-    const d = el("details");
-    d.append(el("summary", "", "Raw error"), codeBlock(json));
-    box.append(d);
-  }
-  return box;
-}
-
-function decisionView(a: Attempt) {
-  const d = a.decision!;
-  // The model's turn: what it concluded and why, then what it chose to do.
-  const box = entry("decision", "Agent Decision", d.time);
-  const why = thought(d.reason, d.thinking);
-  why.querySelector(".label")!.after(el("p", "diagnosis", capitalize(d.summary)));
-  const action = el("div", "action");
-  // Once the command ran, its checklist is the "Passed the safety check" step.
-  action.append(el("span", "label", "Action"),
-    d.command ? proofView(d.command, a.ran ? null : d.checks) : el("p", "", "Escalate to a person"));
-  box.append(why, action, decisionChips(d));
-  return box;
-}
-
-function decisionChips(d: Decision) {
-  const chips = el("div", "chips");
-  for (const t of [
-    d.confidence !== undefined && `${Math.round(d.confidence * 100)}% confident`,
-    d.risk && `${capitalize(d.risk)} risk`,
-    d.model,
-    d.steps && `${d.steps} model call${d.steps === 1 ? "" : "s"}`,
-    `${(d.tokens || 0).toLocaleString()} tokens`,
-    d.latency_ms !== undefined && `${(d.latency_ms / 1000).toFixed(1)}s`,
-  ]) if (t) chips.append(el("span", "chip", t));
-  return chips;
-}
-
-// emailView is the escalation email as sent, loaded when opened.
-function emailView(inc: Incident) {
-  const d = el("details", "email");
-  d.dataset.key = `email-${inc.id}`;
-  d.append(el("summary", "", "Escalation email"));
-  d.ontoggle = async () => {
-    if (!d.open || d.querySelector("iframe, .muted")) return;
-    try {
-      const m = await getJSON<{ subject: string; html: string }>(`api/incidents/${inc.id}/email`);
-      const frame = el("iframe");
-      frame.setAttribute("sandbox", ""); // the email's own markup, with no scripts and no access to the page
-      frame.title = "Escalation email";
-      frame.srcdoc = m.html;
-      d.append(el("p", "small", "Subject: " + m.subject), frame);
-    } catch {
-      d.append(el("p", "muted small", "Email unavailable."));
-    }
-  };
-  return d;
-}
-
-function escalationView(inc: Incident) {
-  const e = inc.escalation!;
-  const box = el("div", "escalation");
-  box.append(el("h3", "", active(inc) ? "Needs a person" : "Escalated to a person"),
-    el("p", "small", active(inc) ? "FieldMedic stopped. Press Try again to let it retry." : "The problem later cleared."));
-  const failed = inc.attempts.at(-1)?.error;
-  const { text, json } = splitError(e.reason);
-  box.append(el("p", "small", failed ? `Why: the investigation failed (see Attempt ${inc.attempts.length}).` : "Why: " + text));
-  if (json && !failed) {
-    const d = el("details");
-    d.append(el("summary", "", "Raw error"), codeBlock(json));
-    box.append(d);
-  }
-  if (e.diagnosis) box.append(el("p", "small", "Diagnosis: " + e.diagnosis));
-  if (e.nextSteps.length) {
-    box.append(el("span", "label", "Suggested next steps"));
-    const ol = el("ol", "small");
-    e.nextSteps.forEach((s) => ol.append(el("li", "", s)));
-    box.append(ol);
-  }
-  if (!inc.notified.length) box.append(el("p", "muted small", "No one notified: no email or webhook set."));
-  inc.notified.forEach((n) => box.append(el("p", "muted small", `${n.summary} at ${fmtTime(n.time)}.`)));
-  inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
-  box.append(emailView(inc));
-
-  if (active(inc)) {
-    const actions = el("div", "row actions");
-    const msg = el("span", "muted small");
-    const button = (text: string, action: string, primary: boolean) => {
-      const b = el("button", primary ? "primary" : "", text);
-      b.onclick = async () => {
-        b.disabled = true;
-        try {
-          await post(`api/incidents/${inc.id}/${action}`);
-          msg.textContent = action === "retry" ? "Retrying." : "Acknowledged.";
-          poll();
-        } catch (err) {
-          msg.textContent = err instanceof Error ? err.message : String(err);
-          msg.className = "bad small";
-        } finally {
-          b.disabled = false;
-        }
-      };
-      return b;
-    };
-    if (!inc.operator.some((o) => o.action === "ack")) actions.append(button("Acknowledge", "ack", false));
-    actions.append(button("Try again", "retry", true), msg);
-    box.append(actions);
-  }
-  return box;
+  keepOpen(root, () => root.replaceChildren(back, incidentView(inc, false, poll)));
 }
 
 // ---- Event log.
