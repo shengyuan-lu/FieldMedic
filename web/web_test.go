@@ -241,3 +241,35 @@ func TestHealthSaysWhenTheAgentStarted(t *testing.T) {
 		t.Fatalf("started %v, %v", h.Started, err)
 	}
 }
+
+func TestEscalationEmail(t *testing.T) {
+	db, err := events.OpenStore(t.TempDir() + "/fm.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, db), Metrics: events.NewMetrics(), Log: slog.New(slog.DiscardHandler)}
+	a.Record(events.Detect, "cpu", map[string]any{events.KeyIncident: 4, events.KeyCheck: "cpu"})
+	a.Record(events.Escalate, "Not fixed after 2 attempts", map[string]any{events.KeyIncident: 4,
+		events.KeyEscalation: agent.Escalation{Incident: 4, Check: "cpu", Reason: "Not fixed after 2 attempts", Reading: "CPU 98.0% busy"}})
+	a.Record(events.Detect, "disk", map[string]any{events.KeyIncident: 5, events.KeyCheck: "disk"})
+	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db))
+	defer srv.Close()
+
+	var m struct{ Subject, HTML string }
+	resp, err := http.Get(srv.URL + "/api/incidents/4/email")
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("%v %v", resp.StatusCode, err)
+	}
+	json.NewDecoder(resp.Body).Decode(&m)
+	resp.Body.Close()
+	if m.Subject != "FieldMedic: CPU incident 4 needs human attention" || !strings.Contains(m.HTML, "CPU 98.0% busy") ||
+		!strings.Contains(m.HTML, `href="`+srv.URL+`/#incident-4"`) {
+		t.Fatalf("subject %q, html %d bytes", m.Subject, len(m.HTML))
+	}
+	for path, code := range map[string]int{"/api/incidents/5/email": http.StatusNotFound, "/api/incidents/x/email": http.StatusBadRequest} {
+		if resp, _ := http.Get(srv.URL + path); resp.StatusCode != code {
+			t.Errorf("%s: %d, want %d", path, resp.StatusCode, code)
+		}
+	}
+}

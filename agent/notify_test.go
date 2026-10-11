@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -129,7 +130,7 @@ func TestEmailRejected(t *testing.T) {
 }
 
 func TestEscalationEmail(t *testing.T) {
-	subject, html, err := escalationEmail(esc, "http://localhost:8080/")
+	subject, html, err := EscalationEmail(esc, "http://localhost:8080/")
 	if err != nil || subject != "FieldMedic: CPU incident 7 needs human attention" {
 		t.Fatalf("subject %q, %v", subject, err)
 	}
@@ -144,7 +145,7 @@ func TestEscalationEmail(t *testing.T) {
 	}
 
 	// Model text is escaped, and sections with nothing to say are left out.
-	_, html, _ = escalationEmail(Escalation{Incident: 2, Check: "disk", Reason: `<script>alert(1)</script>`}, "")
+	_, html, _ = EscalationEmail(Escalation{Incident: 2, Check: "disk", Reason: `<script>alert(1)</script>`}, "")
 	if strings.Contains(html, "<script>") || !strings.Contains(html, "&lt;script&gt;") {
 		t.Error("reason not escaped")
 	}
@@ -153,7 +154,7 @@ func TestEscalationEmail(t *testing.T) {
 			t.Errorf("empty section %q shown", absent)
 		}
 	}
-	if s, _, _ := escalationEmail(Escalation{Incident: 3, Check: "memory"}, ""); s != "FieldMedic: Memory incident 3 needs human attention" {
+	if s, _, _ := EscalationEmail(Escalation{Incident: 3, Check: "memory"}, ""); s != "FieldMedic: Memory incident 3 needs human attention" {
 		t.Errorf("subject %q", s)
 	}
 }
@@ -190,7 +191,7 @@ func TestEmailShowsWhatFieldMedicLookedAt(t *testing.T) {
 	e := esc
 	e.Reading = "CPU 98.0% busy"
 	e.Evidence = []string{"list_processes {\"sort_by\":\"cpu\"}:\npid=42 cpu=97% cmd=\"dnf makecache\"", "load {}:\nload 2.10 on 1 CPU"}
-	_, html, _ := escalationEmail(e, "")
+	_, html, _ := EscalationEmail(e, "")
 	for _, want := range []string{"<b>Now:</b> CPU 98.0% busy", "What FieldMedic looked at", `list_processes {&#34;sort_by&#34;:&#34;cpu&#34;}`,
 		"pid=42 cpu=97% cmd=&#34;dnf makecache&#34;", ">load</div>", "load 2.10 on 1 CPU"} {
 		if !strings.Contains(html, want) {
@@ -199,5 +200,30 @@ func TestEmailShowsWhatFieldMedicLookedAt(t *testing.T) {
 	}
 	if !strings.Contains(escalationText(e, ""), "Now: CPU 98.0% busy\n") {
 		t.Error("text email lacks the reading")
+	}
+}
+
+func TestEscalationOf(t *testing.T) {
+	db, err := events.OpenStore(t.TempDir() + "/fm.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	log := events.NewLog(10, db)
+	log.Add(events.Escalate, esc.Reason, map[string]any{events.KeyIncident: 7, events.KeyEscalation: esc})
+	// Before escalate events carried the whole escalation.
+	log.Add(events.Escalate, "Not fixed after 2 attempts", map[string]any{events.KeyIncident: 8, events.KeyCheck: "disk",
+		events.KeyDiagnosis: "log", events.KeyNextSteps: []string{"look at /var/log"}})
+	stored, _ := db.Incident(7)
+	if e, err := EscalationOf(stored[0]); err != nil || !reflect.DeepEqual(e, esc) {
+		t.Fatalf("from the store: %+v, %v", e, err)
+	}
+	if e, err := EscalationOf(log.Since(0)[0]); err != nil || !reflect.DeepEqual(e, esc) {
+		t.Fatalf("from memory: %+v, %v", e, err)
+	}
+	old, _ := db.Incident(8)
+	want := Escalation{Incident: 8, Check: "disk", Reason: "Not fixed after 2 attempts", Diagnosis: "log", NextSteps: []string{"look at /var/log"}}
+	if e, err := EscalationOf(old[0]); err != nil || !reflect.DeepEqual(e, want) {
+		t.Fatalf("an older event: %+v, %v", e, err)
 	}
 }

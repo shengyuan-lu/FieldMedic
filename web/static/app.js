@@ -731,6 +731,27 @@ function decisionChips(d) {
   return chips;
 }
 
+// emailView is the escalation email as sent, loaded when opened.
+function emailView(inc) {
+  const d = el("details", "email");
+  d.dataset.key = `email-${inc.id}`;
+  d.append(el("summary", "", "Escalation email"));
+  d.ontoggle = async () => {
+    if (!d.open || d.querySelector("iframe, .muted")) return;
+    try {
+      const m = await getJSON(`api/incidents/${inc.id}/email`);
+      const frame = el("iframe");
+      frame.setAttribute("sandbox", ""); // the email's own markup, with no scripts and no access to the page
+      frame.title = "Escalation email";
+      frame.srcdoc = m.html;
+      d.append(el("p", "small", "Subject: " + m.subject), frame);
+    } catch {
+      d.append(el("p", "muted small", "The email isn't available: it needs the history database."));
+    }
+  };
+  return d;
+}
+
 function escalationView(inc) {
   const e = inc.escalation;
   const box = el("div", "escalation");
@@ -758,6 +779,7 @@ function escalationView(inc) {
   if (!inc.notified.length) box.append(el("p", "muted small", "No one was told. Set FIELDMEDIC_EMAIL_TO and FIELDMEDIC_RESEND_KEY, or FIELDMEDIC_ALERT_WEBHOOK, to reach someone."));
   inc.notified.forEach((n) => box.append(el("p", "muted small", `${n.summary} at ${fmtTime(n.time)}.`)));
   inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
+  box.append(emailView(inc));
 
   if (active(inc)) {
     const actions = el("div", "row actions");

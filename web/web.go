@@ -106,6 +106,37 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 			}
 			reply(w, func() (any, error) { return hist.Incident(id) })
 		})
+		// The escalation email as it was sent, for the dashboard to show.
+		mux.HandleFunc("GET /api/incidents/{id}/email", func(w http.ResponseWriter, r *http.Request) {
+			id, err := strconv.Atoi(r.PathValue("id"))
+			if err != nil {
+				http.Error(w, "bad incident id", http.StatusBadRequest)
+				return
+			}
+			evs, err := hist.Incident(id)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			var last *events.Event
+			for i := range evs {
+				if evs[i].Kind == events.Escalate {
+					last = &evs[i]
+				}
+			}
+			if last == nil {
+				http.Error(w, fmt.Sprintf("incident %d never escalated", id), http.StatusNotFound)
+				return
+			}
+			reply(w, func() (any, error) {
+				e, err := agent.EscalationOf(*last)
+				if err != nil {
+					return nil, err
+				}
+				subject, html, err := agent.EscalationEmail(e, "http://"+r.Host)
+				return map[string]string{"subject": subject, "html": html}, err
+			})
+		})
 		mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
 			reply(w, func() (any, error) { return hist.Stats(r.URL.Query().Get("version")) })
 		})

@@ -70,14 +70,15 @@ const (
 	KeyOutput     = "output"
 	KeyPrefetched = "prefetched"
 
-	KeyAction  = "action" // what an operator did: ack or retry
-	KeyFault   = "fault"  // on an inject or recover
-	KeyMetric  = "metric" // on an alert, with the value that crossed the limit and the limit
-	KeyValue   = "value"
-	KeyMax     = "max"
-	KeyAttempt = "attempt" // which attempt at an incident a decision belongs to
-	KeyCause   = "cause"   // the process or file the model blamed
-	KeyChannel = "channel" // how an operator was told: email or webhook
+	KeyAction     = "action" // what an operator did: ack or retry
+	KeyFault      = "fault"  // on an inject or recover
+	KeyMetric     = "metric" // on an alert, with the value that crossed the limit and the limit
+	KeyValue      = "value"
+	KeyMax        = "max"
+	KeyAttempt    = "attempt"    // which attempt at an incident a decision belongs to
+	KeyCause      = "cause"      // the process or file the model blamed
+	KeyEscalation = "escalation" // everything a person is told, on an escalate
+	KeyChannel    = "channel"    // how an operator was told: email or webhook
 
 	KeyChecks = "checks" // the safety check's verdict on each rule, on a propose or reject
 )
