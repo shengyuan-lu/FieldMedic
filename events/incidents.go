@@ -22,6 +22,7 @@ type Incident struct {
 	End       time.Time `json:"end"`
 	Status    Status    `json:"status"`
 	Diagnosis string    `json:"diagnosis"`
+	Command   string    `json:"command,omitempty"` // the last command FieldMedic ran
 	Seconds   *float64  `json:"seconds,omitempty"` // time to repair
 	Attempts  int       `json:"attempts"`
 	Rejected  int       `json:"rejected"` // commands the safety check blocked
@@ -41,7 +42,8 @@ SELECT incident, MIN(time), MAX(time),
 	SUM(kind = 'propose'), SUM(kind = 'reject'),
 	COALESCE(MAX(CASE WHEN kind = 'detect' THEN json_extract(data, '$.version') END), ''),
 	SUM(COALESCE(json_extract(data, '$.input_tokens'), 0) + COALESCE(json_extract(data, '$.output_tokens'), 0)),
-	COALESCE((SELECT summary FROM events p WHERE p.incident = e.incident AND p.kind = 'propose' ORDER BY p.id DESC LIMIT 1), '')
+	COALESCE((SELECT summary FROM events p WHERE p.incident = e.incident AND p.kind = 'propose' ORDER BY p.id DESC LIMIT 1), ''),
+	COALESCE((SELECT json_extract(data, '$.command') FROM events x WHERE x.incident = e.incident AND x.kind = 'execute' ORDER BY x.id DESC LIMIT 1), '')
 FROM events e
 WHERE incident IS NOT NULL
 GROUP BY incident
@@ -58,7 +60,7 @@ LIMIT ? OFFSET ?`, limit, offset)
 		var verified, escalated, retried, resolved sql.NullInt64 // latest event IDs
 		var secs sql.NullFloat64
 		if err := rows.Scan(&inc.ID, &start, &end, &inc.Check, &verified, &escalated, &retried, &resolved, &secs,
-			&inc.Attempts, &inc.Rejected, &inc.Version, &inc.Tokens, &inc.Diagnosis); err != nil {
+			&inc.Attempts, &inc.Rejected, &inc.Version, &inc.Tokens, &inc.Diagnosis, &inc.Command); err != nil {
 			return nil, err
 		}
 		if inc.Start, err = time.Parse(time.RFC3339Nano, start); err != nil {

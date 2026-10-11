@@ -70,6 +70,7 @@ run fieldmedic "${locked[@]}" --memory 256m --cpus 0.5 --pid host \
   -v /:/host:rslave -e FIELDMEDIC_HOST_ROOT=/host \
   -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_DB=/var/log/fieldmedic/fieldmedic.db \
   -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 -e FIELDMEDIC_DOCKER_URL=http://fieldmedic-docker-proxy:2375 \
+  -e FIELDMEDIC_PROMETHEUS_URL=http://fieldmedic-prometheus:9090 \
   "${env_args[@]}" \
   -p 127.0.0.1:8080:8080 "$image" agent
 
