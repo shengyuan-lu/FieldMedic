@@ -17,7 +17,9 @@ const stopWait = 5 * time.Second
 // the process list shows the culprit as it is.
 type Process struct {
 	name, desc string
-	Command    []string // the child's argv
+	Command    []string // the child's path and arguments
+	Argv0      string   // if set, the name the child sees itself run as
+	Env        []string // added to the injector's environment
 
 	mu   sync.Mutex
 	cmd  *exec.Cmd
@@ -31,6 +33,10 @@ func (p *Process) Start() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	cmd := exec.Command(p.Command[0], p.Command[1:]...)
+	if p.Argv0 != "" {
+		cmd.Args[0] = p.Argv0
+	}
+	cmd.Env = append(os.Environ(), p.Env...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return err

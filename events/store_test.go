@@ -1,6 +1,7 @@
 package events
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -265,5 +266,27 @@ func TestLastIncident(t *testing.T) {
 	add(t, s, 3, 2, Alert, "load", nil)
 	if n, err := s.LastIncident(); err != nil || n != 7 {
 		t.Fatalf("got %d, %v", n, err)
+	}
+}
+
+func TestStatsReviewsAndCost(t *testing.T) {
+	s := open(t)
+	const fast, strong = "openai/gpt-oss-20b", "openai/gpt-oss-120b"
+	add(t, s, 1, 0, Detect, "cpu", inc(1, KeyCheck, "cpu", KeyVersion, "v2"))
+	add(t, s, 2, 1, Review, "second opinion", inc(1, KeyModel, fast, KeyInputTokens, 1_000_000, KeyOutputTokens, 0))
+	add(t, s, 3, 2, Propose, "renice the build", inc(1, KeyModel, strong, KeyInputTokens, 0, KeyOutputTokens, 1_000_000))
+	add(t, s, 4, 10, Detect, "disk", inc(2, KeyCheck, "disk", KeyVersion, "v1"))
+	add(t, s, 5, 11, Propose, "truncate", inc(2, KeyModel, strong, KeyInputTokens, 1_000_000, KeyOutputTokens, 0))
+
+	st, err := s.Stats("")
+	if err != nil || st.Reviews != 1 || st.Cost == nil || math.Abs(*st.Cost-1.0) > 1e-9 { // 0.10 + 0.75 + 0.15
+		t.Fatalf("all: %+v, %v", st, err)
+	}
+	if st, _ := s.Stats("v1"); st.Reviews != 0 || st.Cost == nil || math.Abs(*st.Cost-0.15) > 1e-9 {
+		t.Fatalf("v1: %+v", st)
+	}
+	add(t, s, 6, 12, Propose, "mystery", inc(2, KeyModel, "mystery", KeyInputTokens, 5))
+	if st, _ := s.Stats(""); st.Cost != nil {
+		t.Fatalf("priced a model with no price: %v", *st.Cost)
 	}
 }

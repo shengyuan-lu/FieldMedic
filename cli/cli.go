@@ -9,6 +9,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/faults"
 )
 
 var Version = "dev" // set via -ldflags
@@ -42,6 +45,10 @@ func Run(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if os.Getenv(faults.BuildEnv) == "1" { // the build fault's copy of this binary, run as make
+		faults.Compile(ctx, faults.BuildMinutes*time.Minute)
+		return 0
+	}
 	for _, c := range commands {
 		if c.name == args[0] {
 			if err := c.run(ctx, args[1:]); err != nil {
