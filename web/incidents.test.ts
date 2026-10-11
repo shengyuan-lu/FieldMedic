@@ -1,15 +1,15 @@
-// Run with: node --test web/*.test.js
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const {
+// Run with: node --test web/*.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
   Kind, Status, Outcome, TREE, newIncidents, addEvent, progress, active, pruneIncidents, stats, foldIncident,
-  repairTree, layoutTree, anatomy, proofSummary,
-} = require("./static/incidents.js");
+  repairTree, layoutTree, anatomy, proofSummary, type AgentEvent, type EventData,
+} from "./src/incidents.ts";
 
 let nextId = 1;
-const ev = (kind, data = {}, summary = kind, time = "2026-10-03T12:00:00Z") => ({ id: nextId++, time, kind, summary, data });
+const ev = (kind: string, data: EventData = {}, summary: string = kind, time = "2026-10-03T12:00:00Z"): AgentEvent => ({ id: nextId++, time, kind, summary, data });
 
-function fold(...evs) {
+function fold(...evs: AgentEvent[]) {
   const s = newIncidents();
   evs.forEach((e) => addEvent(s, e));
   return s;
@@ -23,8 +23,8 @@ test("ignores events without an incident", () => {
 
 test("rev counts changes per incident and overall", () => {
   const s = fold(ev(Kind.DETECT, { incident: 1 }), ev(Kind.TOOL, { incident: 1 }), ev(Kind.DETECT, { incident: 2 }));
-  assert.equal(s.byId.get(1).rev, 2);
-  assert.equal(s.byId.get(2).rev, 1);
+  assert.equal(s.byId.get(1)!.rev, 2);
+  assert.equal(s.byId.get(2)!.rev, 1);
   assert.equal(s.rev, 3);
   pruneIncidents(s, new Date(0));
   assert.equal(s.rev, 3, "nothing dropped, so nothing to redraw");
@@ -45,9 +45,9 @@ test("a failed notification isn't a failed command", () => {
     ev(Kind.DETECT, { incident: 1 }), ev(Kind.PROPOSE, { incident: 1, command: "kill 7" }), ev(Kind.EXECUTE, { incident: 1 }),
     ev(Kind.ESCALATE, { incident: 1 }), ev(Kind.ERROR, { incident: 1, channel: "email", error: "API key is invalid" }, "Notification by email failed"),
   );
-  assert.equal(s.byId.get(1).attempts[0].runError, "");
+  assert.equal(s.byId.get(1)!.attempts[0].runError, "");
   addEvent(s, ev(Kind.ERROR, { incident: 1, command: "kill 7" }, "Command failed: no such process"));
-  assert.equal(s.byId.get(1).attempts[0].runError, "Command failed: no such process");
+  assert.equal(s.byId.get(1)!.attempts[0].runError, "Command failed: no such process");
 });
 
 test("investigation, repair and verification", () => {
@@ -69,11 +69,11 @@ test("investigation, repair and verification", () => {
   assert.deepEqual(a.steps.map((x) => x.tool), ["filesystems", "largest_files"]);
   assert.equal(a.steps[0].prefetched, true);
   assert.equal(a.steps[1].prefetched, false);
-  assert.equal(a.decision.summary, "Log filled the disk");
-  assert.equal(a.decision.tokens, 960);
+  assert.equal(a.decision!.summary, "Log filled the disk");
+  assert.equal(a.decision!.tokens, 960);
   assert.equal(a.ran, true);
   assert.equal(a.outcome, Outcome.FIXED);
-  assert.deepEqual([a.decision.time, a.ranAt, a.verifiedAt], ["2026-10-03T12:00:03Z", "2026-10-03T12:00:04Z", "2026-10-03T12:00:20Z"],
+  assert.deepEqual([a.decision!.time, a.ranAt, a.verifiedAt], ["2026-10-03T12:00:03Z", "2026-10-03T12:00:04Z", "2026-10-03T12:00:20Z"],
     "the timeline places the decision, the command and the verification");
   assert.deepEqual(progress(inc), { step: 4, failed: false });
   const st = stats(s);
@@ -103,8 +103,8 @@ test("a fix that didn't help, then escalation with next steps", () => {
   assert.equal(inc.attempts[0].rejected[0].command, "kill 1");
   assert.equal(inc.attempts[0].outcome, Outcome.PERSISTED);
   assert.equal(inc.attempts[1].outcome, Outcome.PERSISTED);
-  assert.deepEqual(inc.escalation.nextSteps, ["check the supervisor"]);
-  assert.equal(inc.escalation.diagnosis, "respawning");
+  assert.deepEqual(inc.escalation!.nextSteps, ["check the supervisor"]);
+  assert.equal(inc.escalation!.diagnosis, "respawning");
   assert.deepEqual(inc.notified.map((n) => n.summary), ["Operator notified by email", "Operator notified by webhook"]);
   assert.equal(active(inc), true);
   addEvent(s, ev(Kind.RESOLVE, { incident: 2 }, "CPU 4%"));
@@ -139,7 +139,7 @@ test("progress while investigating and for a command failure", () => {
 test("events arriving for several incidents keep them apart and ordered", () => {
   const s = fold(ev(Kind.DETECT, { incident: 6 }), ev(Kind.DETECT, { incident: 5 }), ev(Kind.RESOLVE, { incident: 5 }));
   assert.deepEqual(s.list.map((i) => i.id), [5, 6]);
-  assert.equal(s.byId.get(5).status, Status.RESOLVED);
+  assert.equal(s.byId.get(5)!.status, Status.RESOLVED);
 });
 
 test("prune drops old finished incidents but keeps open ones", () => {
@@ -156,14 +156,14 @@ test("prune drops old finished incidents but keeps open ones", () => {
 });
 
 test("foldIncident builds one incident from history", () => {
-  const inc = foldIncident([ev(Kind.DETECT, { incident: 10, check: "oom" }), ev(Kind.RESOLVE, { incident: 10 })]);
+  const inc = foldIncident([ev(Kind.DETECT, { incident: 10, check: "oom" }), ev(Kind.RESOLVE, { incident: 10 })])!;
   assert.equal(inc.id, 10);
   assert.equal(inc.status, Status.RESOLVED);
   assert.equal(foldIncident([]), null);
 });
 
 test("repairTree lays out the generate-and-verify loop", () => {
-  const t = (s) => `2026-10-03T12:00:${String(s).padStart(2, "0")}Z`;
+  const t = (s: number) => `2026-10-03T12:00:${String(s).padStart(2, "0")}Z`;
   const fail = [{ rule: "No shell syntax", passed: true }, { rule: "An existing regular file", passed: false, why: "not a regular file" }];
   const pass = [{ rule: "No shell syntax", passed: true }, { rule: "An existing regular file", passed: true }];
   const s = fold(
@@ -175,7 +175,7 @@ test("repairTree lays out the generate-and-verify loop", () => {
     ev(Kind.EXECUTE, { incident: 7, command: "truncate -s 0 /var/log/app.log" }, "", t(5)),
     ev(Kind.TOOL, { incident: 7, tool: "list_processes", args: "{}" }, "", t(6)), // a second attempt, still investigating
   );
-  const rows = repairTree(s.byId.get(7));
+  const rows = repairTree(s.byId.get(7)!);
   assert.equal(rows.length, 2);
   assert.deepEqual(rows[0].nodes.map((n) => [n.kind, n.label, n.passed]), [
     ["probe", "filesystems", true],
@@ -197,12 +197,12 @@ test("repairTree marks a decision whose checklist failed, and escalations", () =
     ev(Kind.DETECT, { incident: 9 }),
     ev(Kind.PROPOSE, { incident: 9, model: "m", reason: "unclear" }),
   );
-  assert.equal(repairTree(s.byId.get(8))[0].nodes[0].passed, false);
-  assert.deepEqual(repairTree(s.byId.get(9))[0].nodes.map((n) => n.kind), ["escalate"]);
+  assert.equal(repairTree(s.byId.get(8)!)[0].nodes[0].passed, false);
+  assert.deepEqual(repairTree(s.byId.get(9)!)[0].nodes.map((n) => n.kind), ["escalate"]);
 });
 
 const alertNode = { kind: "alert", label: "Disk alert", passed: false };
-const step = (kind, label, passed = true) => ({ kind, label, passed });
+const step = (kind: string, label: string, passed = true) => ({ kind, label, passed });
 
 test("a second opinion stays in the same attempt and its tokens count", () => {
   const s = fold(
@@ -212,7 +212,7 @@ test("a second opinion stays in the same attempt and its tokens count", () => {
     ev(Kind.TOOL, { incident: 1, tool: "process_tree" }, "tool", "2026-10-03T12:00:03Z"),
     ev(Kind.PROPOSE, { incident: 1, model: "strong", command: "renice -n 10 -p 7", input_tokens: 200, output_tokens: 20 }, "Busy build", "2026-10-03T12:00:04Z"),
   );
-  const inc = s.byId.get(1);
+  const inc = s.byId.get(1)!;
   assert.equal(inc.attempts.length, 1);
   assert.equal(inc.attempts[0].reviews[0].model, "fast");
   assert.equal(stats(s).tokens, 330);
@@ -223,14 +223,14 @@ test("a second opinion stays in the same attempt and its tokens count", () => {
 
 test("an investigation waiting on a second opinion is still under way", () => {
   const s = fold(ev(Kind.DETECT, { incident: 1, check: "cpu" }), ev(Kind.REVIEW, { incident: 1, model: "fast" }, "Asked strong for a second opinion: high risk"));
-  const inc = s.byId.get(1);
+  const inc = s.byId.get(1)!;
   assert.deepEqual(progress(inc), { step: 1, failed: false });
   assert.equal(repairTree(inc).length, 1);
 });
 
 test("an incident a restart closed isn't one that cleared on its own", () => {
   const s = fold(ev(Kind.DETECT, { incident: 1 }), ev(Kind.RESOLVE, { incident: 1, restart: true }, "Closed when FieldMedic restarted"));
-  assert.equal(s.byId.get(1).status, Status.CLOSED);
+  assert.equal(s.byId.get(1)!.status, Status.CLOSED);
 });
 
 test("layoutTree puts the alert first and joins steps with edges in order", () => {
@@ -257,7 +257,7 @@ test("layoutTree marks the edge after a rejected command and wraps long attempts
   assert.equal(bad.length, 1);
   assert.equal(t.edges.indexOf(bad[0]), 2); // into the node after "kill 1"
   assert.ok(bad[0].label, "a rejection is labelled");
-  const wrap = t.edges.find((e) => e.d.includes("V"));
+  const wrap = t.edges.find((e) => e.d.includes("V"))!;
   assert.equal(t.edges.indexOf(wrap), 4);
   assert.equal(t.edges.length, 6, "no edge between attempts");
   assert.deepEqual(t.labels.map((l) => l.text), ["Attempt 1", "Attempt 2 …"]);
@@ -279,6 +279,7 @@ test("anatomy splits a command into action, options and target", () => {
 });
 
 test("proofSummary says whether the command was allowed", () => {
-  assert.match(proofSummary([{ passed: true }, { passed: true }]), /allowed to run/);
-  assert.match(proofSummary([{ passed: true }, { passed: false }]), /never ran/);
+  const v = (passed: boolean) => ({ rule: "r", passed });
+  assert.match(proofSummary([v(true), v(true)]), /allowed to run/);
+  assert.match(proofSummary([v(true), v(false)]), /never ran/);
 });

@@ -1,10 +1,19 @@
 HOST := $(or $(FIELDMEDIC_HOST),lus20@$(shell cat deploy/host))
 
-.PHONY: test run smoke e2e eval ship provision deploy rollback install logs dashboard ssh status events faults inject recover
+.PHONY: test web run smoke e2e eval ship provision deploy rollback install logs dashboard ssh status events faults inject recover
 
-test:
+test: web
 	gofmt -l . | (! grep .) && go vet ./... && go test -race ./...
-	node --test web/*.test.js
+	npm run -s check && npm test
+
+# The dashboard: TypeScript in web/src, bundled into web/static/app.js, which the
+# binary embeds and the repo keeps, so building Go needs no Node.
+web: node_modules
+	npm run -s build
+
+node_modules: package.json package-lock.json
+	npm ci --no-audit --no-fund
+	@touch node_modules
 
 # Local agent + injector; dashboard at http://localhost:7700.
 run:

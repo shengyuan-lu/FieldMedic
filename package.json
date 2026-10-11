@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild web/src/app.ts --bundle --format=iife --target=es2022 --outfile=web/static/app.js --legal-comments=none",
+    "check": "tsc --noEmit",
+    "test": "node --test web/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  }
+}
