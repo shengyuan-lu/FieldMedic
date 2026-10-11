@@ -5,7 +5,7 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 ## Layout
 
 - `cli/`: subcommands
-- `agent/`: the doctor. `agent.go` tick loop (checks run concurrently); `repair.go` incidents: one at a time, opened once a check stays over its limit for its window and closed after 15s back under, two attempts then escalate, operator retry; `harness.go` model loop with step and token limits and the system prompt; `tools.go` read-only investigation tools (processes, files, disks, pressure, kernel log, network, schedules, containers); `notify.go` operator webhook
+- `agent/`: the doctor. `agent.go` tick loop (checks run concurrently); `repair.go` incidents: one at a time, opened once a check stays over its limit for its window and closed after 15s back under, fast model first with a stronger one's second opinion on risky or unsure decisions, two attempts then escalate, operator retry; `harness.go` model loop with step and token limits and the system prompt; `tools.go` read-only investigation tools (processes, files, disks, pressure, kernel log, network, schedules, containers); `notify.go` operator webhook
 - `checks/`: one probe per file; register in `checks.All`; alert limits and windows in `checks/thresholds.go`
 - `host/`: the machine: /proc and disk parsers (fixture-tested), Docker API client (through the socket proxy), and the `Machine` interface the tools read: `Live` (host filesystem at `/host`) or `Snapshot` (evals, tests)
 - `safety/`: `Policy`: `rm PATH` and `truncate -s 0 PATH` on any regular file; `kill [-9] PID`, `renice -n N -p PID` (only lowering), `ionice -c 3 -p PID` and `docker restart NAME` unless protected; runs allowed commands. Kept apart from `agent/` as the independent check

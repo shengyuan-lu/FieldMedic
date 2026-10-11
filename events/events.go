@@ -19,11 +19,13 @@ const (
 	Inject  Kind = "inject"
 	Recover Kind = "recover"
 
-	// Repair: detect → propose (or reject, then propose again) → execute → verify or escalate.
+	// Repair: detect → propose (or reject, then propose again; or review, then a
+	// stronger model proposes) → execute → verify or escalate.
 	// Resolve closes an incident that cleared without FieldMedic's fix.
 	Detect   Kind = "detect"
 	Resolve  Kind = "resolve"
 	Propose  Kind = "propose"
+	Review   Kind = "review" // the fast model's decision, sent to a stronger model for a second opinion
 	Reject   Kind = "reject"
 	Execute  Kind = "execute"
 	Verify   Kind = "verify"

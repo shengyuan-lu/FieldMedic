@@ -26,6 +26,7 @@ type Health struct {
 	Version  string    `json:"version"`
 	LastTick time.Time `json:"last_tick"`
 	Model    string    `json:"model,omitempty"` // the models, in order; empty when repairs are off
+	Fast     string    `json:"fast,omitempty"`  // the model that investigates first, if any
 	Problems []string  `json:"problems,omitempty"`
 	// LastEvent lets the dashboard notice an agent restart that reset event IDs.
 	LastEvent int `json:"last_event"`
@@ -60,7 +61,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 		last, problems := a.Health()
 		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems, LastEvent: a.Events.LastID()}
 		if a.Doctor != nil {
-			h.Model = strings.Join(a.Doctor.Models, ", ")
+			h.Model, h.Fast = strings.Join(a.Doctor.Models, ", "), a.Doctor.Fast
 		}
 		code := http.StatusOK
 		if len(problems) > 0 {
