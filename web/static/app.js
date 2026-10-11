@@ -412,7 +412,7 @@
     }
     box.hidden = !s.needed;
     if (!s.needed) return;
-    if (!s.signed_in) {
+    if (!s.user) {
       const b = el("button", "small", "Sign in");
       b.onclick = async () => {
         await signIn();
@@ -444,7 +444,7 @@
         wrap.append(el("span", "label", label2), input);
         return [wrap, input];
       };
-      const [userField, user] = field("Username", { type: "text", name: "username", autocomplete: "username", value: "admin" });
+      const [userField, user] = field("Username", { type: "text", name: "username", autocomplete: "username" });
       const [passField, pass] = field("Password", { type: "password", name: "password", autocomplete: "current-password" });
       const reveal = Object.assign(el("button", "link", "Show"), { type: "button" });
       reveal.onclick = () => {
@@ -495,7 +495,7 @@
       dlg.append(form);
       document.body.append(dlg);
       dlg.showModal();
-      pass.focus();
+      user.focus();
     });
   }
   function metricOf(check) {

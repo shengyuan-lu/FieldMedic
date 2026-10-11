@@ -88,9 +88,9 @@ run fieldmedic-prometheus --memory 256m -p 127.0.0.1:9090:9090 \
   -v fieldmedic-prometheus:/prometheus prom/prometheus:v3.15.0 \
   --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=1GB
 
-# The public dashboard, once .env has its password: Caddy serves HTTPS on the
+# The public dashboard, once .env names its users: Caddy serves HTTPS on the
 # droplet's sslip.io name (its IP with dashes), which needs no domain of our own.
-if grep -q '^FIELDMEDIC_DASHBOARD_PASSWORD=' .env 2>/dev/null; then
+if grep -q '^FIELDMEDIC_DASHBOARD_USERS=' .env 2>/dev/null; then
   run fieldmedic-caddy --memory 64m -p 80:80 -p 443:443 \
     -e FIELDMEDIC_SITE="$(tr . - < deploy/host).sslip.io" \
     -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro,z" -v fieldmedic-caddy:/data caddy:2.11.4

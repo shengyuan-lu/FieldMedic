@@ -10,7 +10,7 @@ interface Health {
   problems?: string[]; last_event: number;
 }
 interface Threshold { Metric: string; Max: number; For: number }
-interface Session { needed: boolean; signed_in: boolean; user: string }
+interface Session { needed: boolean; user: string } // user is "" when signed out
 interface Fault { name: string; description: string; active: boolean }
 interface StoredIncident {
   id: number; check: string; start: string; end: string; status: string; diagnosis: string;
@@ -176,7 +176,7 @@ async function renderSession() {
   }
   box.hidden = !s.needed;
   if (!s.needed) return;
-  if (!s.signed_in) {
+  if (!s.user) {
     const b = el("button", "small", "Sign in");
     b.onclick = async () => { await signIn(); renderSession(); };
     box.replaceChildren(b);
@@ -207,7 +207,7 @@ function signIn(): Promise<boolean> {
       wrap.append(el("span", "label", label), input);
       return [wrap, input];
     };
-    const [userField, user] = field("Username", { type: "text", name: "username", autocomplete: "username", value: "admin" });
+    const [userField, user] = field("Username", { type: "text", name: "username", autocomplete: "username" });
     const [passField, pass] = field("Password", { type: "password", name: "password", autocomplete: "current-password" });
     const reveal = Object.assign(el("button", "link", "Show"), { type: "button" });
     reveal.onclick = () => {
@@ -245,7 +245,7 @@ function signIn(): Promise<boolean> {
     dlg.append(form);
     document.body.append(dlg);
     dlg.showModal();
-    pass.focus();
+    user.focus();
   });
 }
 

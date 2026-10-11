@@ -19,21 +19,27 @@ const (
 	sessionFor    = 30 * 24 * time.Hour
 )
 
-// Login is who may change things from the internet; an empty Password lets anyone.
-type Login struct{ User, Password string }
+// Users are who may change things from the internet, by name with their
+// passwords; with none, anyone may.
+type Users map[string]string
 
-// signIn asks for the login before changes from the internet, then keeps the
-// browser signed in. Its key comes from the login, so changing that signs
-// everyone out.
-type signIn struct {
-	Login
-	key []byte
-	mu  sync.Mutex // one guess at a time, and a second's wait after a miss
+// ParseUsers reads "name:password,name:password".
+func ParseUsers(s string) Users {
+	u := Users{}
+	for _, pair := range strings.Split(s, ",") {
+		if name, pw, ok := strings.Cut(strings.TrimSpace(pair), ":"); ok && name != "" && pw != "" {
+			u[name] = pw
+		}
+	}
+	return u
 }
 
-func newSignIn(l Login) *signIn {
-	k := sha256.Sum256([]byte("fieldmedic session\x00" + l.User + "\x00" + l.Password))
-	return &signIn{Login: l, key: k[:]}
+// signIn asks for a login before changes from the internet, then keeps the
+// browser signed in. Each session is signed with a key from its user's
+// password, so changing that signs only that user out.
+type signIn struct {
+	users Users
+	mu    sync.Mutex // one guess at a time, and a second's wait after a miss
 }
 
 // viaProxy is a request Caddy forwarded from the internet. The agent's own port
@@ -46,43 +52,56 @@ func origin(r *http.Request) string {
 }
 
 // needed is whether r's changes take signing in.
-func (s *signIn) needed(r *http.Request) bool { return s.Password != "" && viaProxy(r) }
+func (s *signIn) needed(r *http.Request) bool { return len(s.users) > 0 && viaProxy(r) }
 
-func (s *signIn) allowed(r *http.Request) bool {
-	if !s.needed(r) {
-		return true
-	}
+// user is who r's session belongs to, or "" without a valid one.
+func (s *signIn) user(r *http.Request) string {
 	c, err := r.Cookie(sessionCookie)
-	return err == nil && s.valid(c.Value, time.Now())
+	if err != nil {
+		return ""
+	}
+	user, _ := s.valid(c.Value, time.Now())
+	return user
 }
 
-// token is a session's expiry and its MAC.
-func (s *signIn) token(until time.Time) string {
-	exp := strconv.FormatInt(until.Unix(), 10)
-	return exp + "." + s.mac(exp)
+func (s *signIn) allowed(r *http.Request) bool { return !s.needed(r) || s.user(r) != "" }
+
+// token is a session: its user, its expiry, and a MAC over both.
+func (s *signIn) token(user string, until time.Time) string {
+	msg := user + "." + strconv.FormatInt(until.Unix(), 10)
+	return msg + "." + s.mac(user, msg)
 }
 
-func (s *signIn) valid(token string, now time.Time) bool {
-	exp, mac, ok := strings.Cut(token, ".")
+func (s *signIn) valid(token string, now time.Time) (user string, ok bool) {
+	i := strings.LastIndex(token, ".")
+	if i < 0 {
+		return "", false
+	}
+	msg, mac := token[:i], token[i+1:]
+	user, exp, _ := strings.Cut(msg, ".")
 	secs, err := strconv.ParseInt(exp, 10, 64)
-	return ok && err == nil && now.Unix() < secs && hmac.Equal([]byte(mac), []byte(s.mac(exp)))
+	if _, known := s.users[user]; !known || err != nil || now.Unix() >= secs || !hmac.Equal([]byte(mac), []byte(s.mac(user, msg))) {
+		return "", false
+	}
+	return user, true
 }
 
-func (s *signIn) mac(msg string) string {
-	h := hmac.New(sha256.New, s.key)
+func (s *signIn) mac(user, msg string) string {
+	key := sha256.Sum256([]byte("fieldmedic session\x00" + user + "\x00" + s.users[user]))
+	h := hmac.New(sha256.New, key[:])
 	h.Write([]byte(msg))
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (s *signIn) login(w http.ResponseWriter, r *http.Request) {
-	var body Login
+	var body struct{ User, Password string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	s.mu.Lock()
-	ok := s.Password != "" && subtle.ConstantTimeCompare([]byte(body.User), []byte(s.User)) == 1 &&
-		subtle.ConstantTimeCompare([]byte(body.Password), []byte(s.Password)) == 1
+	want, known := s.users[body.User]
+	ok := known && subtle.ConstantTimeCompare([]byte(body.Password), []byte(want)) == 1
 	if !ok {
 		time.Sleep(time.Second)
 	}
@@ -91,7 +110,7 @@ func (s *signIn) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "wrong username or password", http.StatusUnauthorized)
 		return
 	}
-	setSession(w, r, s.token(time.Now().Add(sessionFor)), int(sessionFor.Seconds()))
+	setSession(w, r, s.token(body.User, time.Now().Add(sessionFor)), int(sessionFor.Seconds()))
 	w.WriteHeader(http.StatusNoContent)
 }
 
