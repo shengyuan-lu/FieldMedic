@@ -49,7 +49,10 @@ header p { margin: 0; font-size: 13px; }
 .tag .label { font-size: 11px; }
 .account summary { align-items: center; gap: 6px; }
 .avatar { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; text-transform: uppercase; }
-.account .menu { width: 260px; min-width: 0; padding: 12px; display: grid; gap: 10px; }
+.account .menu { width: 260px; min-width: 0; padding: 12px; display: grid; gap: 10px; white-space: normal; }
+.account .menu button { width: 100%; }
+.dropdown summary:focus { outline: none; }
+.dropdown summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 999px; }
 .account .menu > .label { padding: 0; }
 .account .menu p { margin: 0; }
 button.small { padding: 4px 12px; font-size: 13px; }
