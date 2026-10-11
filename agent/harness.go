@@ -213,7 +213,8 @@ func runTool(ctx context.Context, t Tool, args json.RawMessage) (out string, err
 			err = fmt.Errorf("tool %s panicked: %v", t.Name, r)
 		}
 	}()
-	return t.Run(ctx, args)
+	out, err = t.Run(ctx, args)
+	return redact(out), err
 }
 
 var proposeDef = llm.Tool{
