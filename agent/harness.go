@@ -32,10 +32,12 @@ const (
 	RiskHigh   Risk = "high"
 )
 
-// Investigation limits, shared with the eval. The token cap stops a confused model running up a bill.
+// Investigation limits, shared with the eval. The token cap is what the rate
+// limit lets one model spend before InvestigateTimeout; past it, calls would
+// only wait on the limit until the investigation times out.
 const (
 	MaxSteps  = 12
-	MaxTokens = 60_000
+	MaxTokens = llm.TokensPerMinute * int(InvestigateTimeout/time.Minute)
 )
 
 type ChatFunc func(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (llm.Message, llm.Usage, error)
