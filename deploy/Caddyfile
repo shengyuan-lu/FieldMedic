@@ -5,6 +5,16 @@
 	basic_auth @change {
 		{$FIELDMEDIC_DASHBOARD_USER} {$FIELDMEDIC_DASHBOARD_HASH}
 	}
+	# Prometheus scrapes the agent directly; the public has no use for it.
+	respond /metrics 404
+	# The dashboard loads only its own files; inline styles are the escalation email's.
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
 	encode gzip
 	reverse_proxy fieldmedic:7700
 }
