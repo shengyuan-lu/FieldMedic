@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -143,5 +144,20 @@ func TestExplain(t *testing.T) {
 	}
 	if vs := p.Explain("rm /var/log/sub"); vs[3].Why != "/var/log/sub: not a regular file" {
 		t.Errorf("why: %+v", vs[3])
+	}
+	var why []string
+	for _, v := range p.Explain("truncate -s 0 /var/log/a.log") {
+		why = append(why, v.Why)
+	}
+	if want := []string{"only letters, digits, spaces and ./_+-", "truncate -s 0 is allowed", "/var/log/a.log", "a regular file of 4 bytes"}; !slices.Equal(why, want) {
+		t.Errorf("evidence %q, want %q", why, want)
+	}
+}
+
+func TestHumanSize(t *testing.T) {
+	for n, want := range map[int64]string{5: "5 bytes", 2048: "2.0 KiB", 37365116109: "34.8 GiB"} {
+		if got := humanSize(n); got != want {
+			t.Errorf("%d: %s, want %s", n, got, want)
+		}
 	}
 }

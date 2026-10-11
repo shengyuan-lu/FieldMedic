@@ -28,12 +28,13 @@ func (e *RuleError) Unwrap() error { return e.Err }
 
 func broke(r Rule, err error) error { return &RuleError{r, err} }
 
-// trail collects the rules a command passed; nil collects nothing.
-type trail []Rule
+// trail collects the rules a command passed, each with what showed it; nil
+// collects nothing.
+type trail []Verdict
 
-func (t *trail) pass(r Rule) {
+func (t *trail) pass(r Rule, why string) {
 	if t != nil {
-		*t = append(*t, r)
+		*t = append(*t, Verdict{Rule: r, Passed: true, Why: why})
 	}
 }
 
@@ -41,17 +42,14 @@ func (t *trail) pass(r Rule) {
 type Verdict struct {
 	Rule   Rule   `json:"rule"`
 	Passed bool   `json:"passed"`
-	Why    string `json:"why,omitempty"` // why it failed
+	Why    string `json:"why,omitempty"` // what showed it passed, or why it failed
 }
 
 // Explain is Check as the rules the command passed, in order, then the one it broke.
 func (p Policy) Explain(command string) []Verdict {
 	var t trail
 	_, err := p.check(command, &t)
-	out := make([]Verdict, 0, len(t)+1)
-	for _, r := range t {
-		out = append(out, Verdict{Rule: r, Passed: true})
-	}
+	out := append(make([]Verdict, 0, len(t)+1), t...)
 	var broken *RuleError
 	if errors.As(err, &broken) {
 		out = append(out, Verdict{Rule: broken.Rule, Why: err.Error()})

@@ -138,7 +138,8 @@ blockquote.thinking p + p { margin-top: 6px; }
 .timeline .step.decision { background: var(--bg); border: 1px solid var(--accent); }
 .timeline .step.decision::before { background: var(--fg); }
 .timeline .step.review::before { background: var(--busy); }
-.timeline .step.ran::before, .timeline .step.verified::before { background: var(--ok); }
+.timeline .step.ran::before, .timeline .step.verified::before, .timeline .step.checked::before { background: var(--ok); }
+.chip.tool { padding: 0 8px; font-size: 11px; background: var(--accent-bg); color: var(--accent); border-color: transparent; vertical-align: 1px; }
 .timeline .step.verified { background: var(--ok-bg); }
 .timeline .step.error { background: var(--bad-bg); }
 .decision .diagnosis { font-size: 15px; font-weight: 600; }
