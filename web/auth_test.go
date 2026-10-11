@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,7 +10,7 @@ import (
 )
 
 func TestSessionTokens(t *testing.T) {
-	s, now := newSignIn("pw"), time.Now()
+	s, now := newSignIn(Login{"admin", "pw"}), time.Now()
 	tok := s.token(now.Add(time.Hour))
 	if !s.valid(tok, now) {
 		t.Fatal("fresh token rejected")
@@ -21,14 +22,14 @@ func TestSessionTokens(t *testing.T) {
 	if s.valid(exp+"9."+mac, now) || s.valid(exp+".00"+mac[2:], now) || s.valid("junk", now) {
 		t.Error("tampered token accepted")
 	}
-	if newSignIn("new password").valid(tok, now) {
+	if newSignIn(Login{"admin", "new password"}).valid(tok, now) {
 		t.Error("a new password should sign everyone out")
 	}
 }
 
 func TestChangesFromTheInternetNeedSigningIn(t *testing.T) {
 	a, _, _ := setup(t)
-	srv := httptest.NewServer(Handler(a, &fakeFaults{}, nil, "pw"))
+	srv := httptest.NewServer(Handler(a, &fakeFaults{}, nil, Login{"admin", "pw"}))
 	defer srv.Close()
 	do := func(method, path, body string, proxied bool, cookie *http.Cookie) *http.Response {
 		t.Helper()
@@ -57,10 +58,13 @@ func TestChangesFromTheInternetNeedSigningIn(t *testing.T) {
 	if r := do("POST", "/api/faults/cpu/start", "", false, nil); r.StatusCode != http.StatusNoContent {
 		t.Errorf("the CLI on the droplet needs no session: %d", r.StatusCode)
 	}
-	if r := do("POST", "/api/login", `{"password":"wrong"}`, true, nil); r.StatusCode != http.StatusUnauthorized || len(r.Cookies()) != 0 {
+	if r := do("POST", "/api/login", `{"user":"admin","password":"wrong"}`, true, nil); r.StatusCode != http.StatusUnauthorized || len(r.Cookies()) != 0 {
 		t.Errorf("wrong password: %d %v", r.StatusCode, r.Cookies())
 	}
-	r := do("POST", "/api/login", `{"password":"pw"}`, true, nil)
+	if r := do("POST", "/api/login", `{"user":"root","password":"pw"}`, true, nil); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("wrong username: %d", r.StatusCode)
+	}
+	r := do("POST", "/api/login", `{"user":"admin","password":"pw"}`, true, nil)
 	if r.StatusCode != http.StatusNoContent || len(r.Cookies()) != 1 {
 		t.Fatalf("right password: %d %v", r.StatusCode, r.Cookies())
 	}
@@ -71,10 +75,41 @@ func TestChangesFromTheInternetNeedSigningIn(t *testing.T) {
 	if r := do("POST", "/api/faults/cpu/start", "", true, c); r.StatusCode != http.StatusNoContent {
 		t.Errorf("signed in: %d", r.StatusCode)
 	}
+	type sessionState struct {
+		Needed, SignedIn bool
+		User             string
+	}
+	session := func(cookie *http.Cookie) (s sessionState) {
+		req, _ := http.NewRequest("GET", srv.URL+"/api/session", nil)
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var raw map[string]any
+		json.NewDecoder(resp.Body).Decode(&raw)
+		s.Needed, _ = raw["needed"].(bool)
+		s.SignedIn, _ = raw["signed_in"].(bool)
+		s.User, _ = raw["user"].(string)
+		return s
+	}
+	if s := session(c); !s.Needed || !s.SignedIn || s.User != "admin" {
+		t.Errorf("signed in, the session says %+v", s)
+	}
+	if s := session(nil); !s.Needed || s.SignedIn {
+		t.Errorf("signed out, the session says %+v", s)
+	}
+	if r := do("POST", "/api/logout", "", true, c); r.StatusCode != http.StatusNoContent || len(r.Cookies()) != 1 || r.Cookies()[0].MaxAge >= 0 {
+		t.Errorf("logout should delete the cookie: %d %v", r.StatusCode, r.Cookies())
+	}
 }
 
 func TestNoPasswordNoSignIn(t *testing.T) {
-	s := newSignIn("")
+	s := newSignIn(Login{})
 	req := httptest.NewRequest("POST", "/api/faults/cpu/start", nil)
 	req.Header.Set("X-Forwarded-For", "203.0.113.7")
 	if !s.allowed(req) {

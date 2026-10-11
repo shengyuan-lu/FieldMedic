@@ -227,3 +227,4 @@ code.anatomy .target { color: #fcd34d; }
 dialog.signin { border: 1px solid var(--line); border-radius: 12px; padding: 20px; max-width: 360px; width: calc(100% - 32px); }
 dialog.signin::backdrop { background: rgba(15, 23, 42, .4); }
 dialog.signin input { display: block; width: 100%; box-sizing: border-box; margin: 12px 0; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 6px; }
+button.link { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--accent); text-decoration: underline; cursor: pointer; }

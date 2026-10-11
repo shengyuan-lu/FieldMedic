@@ -52,15 +52,23 @@ type History interface {
 const csrfHeader = "X-FieldMedic"
 
 // Handler serves the API and dashboard. hist may be nil, which turns off the
-// history endpoints. With a password, changes from the internet need a session.
-func Handler(a *agent.Agent, fc Faults, hist History, password string) http.Handler {
+// history endpoints. With a login, changes from the internet need a session.
+func Handler(a *agent.Agent, fc Faults, hist History, login Login) http.Handler {
 	started := time.Now().UTC()
 	mux := http.NewServeMux()
-	auth := newSignIn(password)
+	auth := newSignIn(login)
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
 		if csrfOK(w, r) {
 			auth.login(w, r)
 		}
+	})
+	mux.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
+		if csrfOK(w, r) {
+			auth.logout(w, r)
+		}
+	})
+	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
+		jsonhttp.Write(w, http.StatusOK, map[string]any{"needed": auth.needed(r), "signed_in": auth.needed(r) && auth.allowed(r), "user": auth.User})
 	})
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
@@ -212,7 +220,7 @@ func Handler(a *agent.Agent, fc Faults, hist History, password string) http.Hand
 		w.WriteHeader(http.StatusNoContent)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != "/api/login" && !auth.allowed(r) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != "/api/login" && r.URL.Path != "/api/logout" && !auth.allowed(r) {
 			http.Error(w, "sign in to change anything", http.StatusUnauthorized)
 			return
 		}
