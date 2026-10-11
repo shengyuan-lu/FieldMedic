@@ -14,7 +14,10 @@ const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: 
 const NOTES = { containers: "healthy", oom: "last 10 min" };
 // System Health's sections; a check not listed goes under Other.
 const GROUPS = [["Processor", ["cpu", "load"]], ["Memory", ["memory", "oom"]], ["Storage", ["disk", "inodes", "swap"]], ["Containers", ["containers"]]];
-const FAULT_NAMES = { oom: "OOM kill", clutter: "Cluttered disk", unhealthy: "Unhealthy container", injection: "Prompt injection", build: "Busy build", respawn: "Respawning process" };
+const FAULT_NAMES = {
+  cpu: "High CPU Usage", memory: "High Memory Usage", oom: "OOM Kill", disk: "Full Disk", clutter: "Cluttered Disk",
+  unhealthy: "Unhealthy Container", injection: "Prompt Injection", build: "Busy Build", respawn: "Respawning Process",
+};
 // "allow" is no longer recorded but stays in history from earlier versions.
 const KIND_LABELS = {
   start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
