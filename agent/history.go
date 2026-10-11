@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -38,11 +39,12 @@ const (
 
 func MetricTools(r MetricReader) []Tool {
 	names := slices.Sorted(maps.Keys(metrics))
+	enum, _ := json.Marshal(names)
 	return []Tool{{
 		Name: "metric_history",
 		Description: "How a host metric moved over the last minutes (30 by default): about 20 evenly spaced readings, " +
 			"oldest first, with the low and high. Use it to tell a brief spike from a steady climb.",
-		Params: schema(fmt.Sprintf(`"metric": {"type": "string", "enum": %q}, "minutes": {"type": "integer"}`, names), "metric"),
+		Params: schema(fmt.Sprintf(`"metric": {"type": "string", "enum": %s}, "minutes": {"type": "integer"}`, enum), "metric"),
 		Run: withArgs(func(ctx context.Context, a struct {
 			Metric  string
 			Minutes int
