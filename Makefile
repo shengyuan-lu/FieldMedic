@@ -17,9 +17,9 @@ smoke:
 e2e:
 	scripts/e2e.sh $(FAULT)
 
-# Score the model on recorded incidents (needs GROQ_API_KEY): make eval [RUNS=3]
+# Score the model on recorded incidents (needs GROQ_API_KEY): make eval [RUNS=3] [FAST=openai/gpt-oss-20b]
 eval:
-	go run . eval -runs $(or $(RUNS),3)
+	go run . eval -runs $(or $(RUNS),3) $(if $(FAST),-fast $(FAST))
 
 # Rebase onto main, push the current branch, open a PR into main, merge once CI passes (which deploys).
 ship:

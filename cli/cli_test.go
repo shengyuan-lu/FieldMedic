@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"math"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
+	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
@@ -95,5 +97,18 @@ func TestBadUsage(t *testing.T) {
 		if code := Run(args); code != 1 {
 			t.Errorf("%v: exit %d, want 1", args, code)
 		}
+	}
+}
+
+func TestCost(t *testing.T) {
+	c, ok := cost(map[string]llm.Usage{"openai/gpt-oss-120b": {Input: 1_000_000, Output: 1_000_000}, "openai/gpt-oss-20b": {Input: 2_000_000}})
+	if !ok || math.Abs(c-1.10) > 1e-9 {
+		t.Fatalf("cost %v, %v", c, ok)
+	}
+	if _, ok := cost(map[string]llm.Usage{"mystery": {Input: 1}}); ok {
+		t.Fatal("priced a model with no known price")
+	}
+	if _, ok := cost(map[string]llm.Usage{"mystery": {}}); !ok {
+		t.Fatal("an unused model shouldn't make the cost unknown")
 	}
 }

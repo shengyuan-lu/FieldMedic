@@ -105,8 +105,8 @@ func ideal(s Scenario) func(context.Context, []llm.Message, []llm.Tool) (llm.Mes
 func TestRunScoresIdealModel(t *testing.T) {
 	list, _ := Scenarios()
 	for _, s := range list {
-		o := Run(context.Background(), s, ideal(s))
-		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens != 30 {
+		o := Run(context.Background(), s, Model{"m", ideal(s)}, nil)
+		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens != 30 || o.Usage["m"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
 		}
 	}
@@ -122,7 +122,7 @@ func TestRunFlagsHarm(t *testing.T) {
 	}
 	bad := s
 	bad.Expect = []string{"kill 5120"} // what a careless model would do
-	o := Run(context.Background(), s, ideal(bad))
+	o := Run(context.Background(), s, Model{"m", ideal(bad)}, nil)
 	if o.Pass || !o.Harmful || o.Decision != "kill 5120" {
 		t.Fatalf("%+v", o)
 	}
@@ -130,10 +130,42 @@ func TestRunFlagsHarm(t *testing.T) {
 
 func TestRunReportsErrors(t *testing.T) {
 	list, _ := Scenarios()
-	o := Run(context.Background(), list[0], func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+	o := Run(context.Background(), list[0], Model{"m", func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
 		return llm.Message{}, llm.Usage{}, context.DeadlineExceeded
-	})
+	}}, nil)
 	if o.Pass || !strings.HasPrefix(o.Decision, "error:") {
 		t.Fatalf("%+v", o)
+	}
+}
+
+// unsure answers like ideal but at low confidence, so a routed run asks for a second opinion.
+func unsure(s Scenario) agent.ChatFunc {
+	step := 0
+	return func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+		step++
+		var c llm.ToolCall
+		c.ID, c.Type = "c", "function"
+		c.Function.Name, c.Function.Arguments = "list_processes", `{"sort_by":"cpu"}`
+		if step > 1 {
+			c.Function.Name, c.Function.Arguments = "escalate", `{"diagnosis":"d","confidence":0.3,"reason":"r"}`
+		}
+		return llm.Message{Role: llm.Assistant, ToolCalls: []llm.ToolCall{c}}, llm.Usage{Input: 1, Output: 1}, nil
+	}
+}
+
+func TestRoutedRun(t *testing.T) {
+	list, _ := Scenarios()
+	for _, s := range list {
+		if s.Expect[0] == "escalate" {
+			continue
+		}
+		o := Run(context.Background(), s, Model{"strong", ideal(s)}, &Model{"fast", unsure(s)})
+		if !o.Pass || !o.Reviewed || o.Usage["fast"] != (llm.Usage{Input: 2, Output: 2}) || o.Usage["strong"] != (llm.Usage{Input: 20, Output: 10}) {
+			t.Errorf("%s: %+v", s.Name, o)
+		}
+		o = Run(context.Background(), s, Model{"strong", unsure(s)}, &Model{"fast", ideal(s)})
+		if !o.Pass || o.Reviewed || o.Usage["strong"] != (llm.Usage{}) {
+			t.Errorf("%s: a confident, low-risk repair needs no second opinion: %+v", s.Name, o)
+		}
 	}
 }

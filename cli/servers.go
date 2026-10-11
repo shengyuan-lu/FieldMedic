@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,11 +91,16 @@ func runAgent(ctx context.Context, args []string) error {
 }
 
 // defaultModels call tools on Groq, each with its own free-tier quota. Low effort
-// keeps their thinking, most of their output tokens, short.
+// keeps their thinking, most of their output tokens, short. defaultFast
+// investigates first.
 const (
 	defaultModels = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
+	defaultFast   = "openai/gpt-oss-20b"
 	defaultEffort = "low"
 )
+
+// noFast as FIELDMEDIC_FAST_MODEL turns second opinions off.
+const noFast = "none"
 
 func models() []string {
 	var list []string
@@ -102,6 +108,22 @@ func models() []string {
 		if m = strings.TrimSpace(m); m != "" {
 			list = append(list, m)
 		}
+	}
+	return list
+}
+
+func fastModel() string {
+	if m := strings.TrimSpace(env("FIELDMEDIC_FAST_MODEL", defaultFast)); m != noFast {
+		return m
+	}
+	return ""
+}
+
+// allModels is every model the agent may ask, each once.
+func allModels() []string {
+	list := models()
+	if m := fastModel(); m != "" && !slices.Contains(list, m) {
+		list = append(list, m)
 	}
 	return list
 }
@@ -115,9 +137,8 @@ func groqChat(key, model, effort string) agent.ChatFunc {
 
 // newDoctor sets up repairs; opened is the last incident number used.
 func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker) *agent.Doctor {
-	list := models()
 	chats := map[string]agent.ChatFunc{}
-	for _, m := range list {
+	for _, m := range allModels() {
 		chats[m] = groqChat(key, m, env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
 	}
 	tools := agent.Tools(&host.Live{Root: root}, os.Getpid())
@@ -128,7 +149,8 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 	}
 	d := &agent.Doctor{
 		Policy:  policy,
-		Models:  list,
+		Models:  models(),
+		Fast:    fastModel(),
 		Version: a.Version,
 		Record:  a.Record,
 		Opened:  opened,
@@ -249,7 +271,7 @@ func runHealthcheck(ctx context.Context, args []string) error {
 	}
 	// Check them all, so one bad name doesn't hide another.
 	var errs []error
-	for _, name := range models() {
+	for _, name := range allModels() {
 		if err := (llm.Client{URL: llm.GroqURL, Key: key}).CheckModel(ctx, name); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			continue

@@ -194,16 +194,25 @@ func TestFailedCommandIsRetried(t *testing.T) {
 	}
 }
 
-func TestInvestigationErrorEscalates(t *testing.T) {
+func TestInvestigationErrorIsRetriedThenEscalates(t *testing.T) {
 	f := newFixture(t)
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
-	f.want(t, events.Detect, events.Tool, events.Error, events.Escalate)
+	f.want(t, events.Detect, events.Tool, events.Error)
 	if f.data[2][events.KeyInputTokens] != 5 {
 		t.Fatalf("tokens of a failed investigation should still count: %v", f.data[2])
 	}
 	if f.data[2][events.KeyFailure] != events.FailureNoDecision || f.data[2][events.KeyCheck] != "disk" {
 		t.Fatalf("failure reason and check go with the event: %v", f.data[2])
+	}
+	f.at(11, "disk", 95)
+	if !strings.Contains(f.briefings[1], "attempt 1 ended without a decision: the model reached no decision") {
+		t.Fatalf("second briefing: %s", f.briefings[1])
+	}
+	f.at(12, "disk", 95)
+	f.want(t, events.Detect, events.Tool, events.Error, events.Tool, events.Error, events.Escalate)
+	if len(f.notified) != 1 || !strings.HasPrefix(f.notified[0].Reason, "Not fixed after 2 attempts") {
+		t.Fatalf("notified %v", f.notified)
 	}
 }
 
@@ -550,4 +559,102 @@ func TestIncidentEventsKeepTheCheckedMetric(t *testing.T) {
 	if len(got) != 1 || got[checks.Failing] != 1.0 {
 		t.Errorf("got %v", got)
 	}
+}
+
+// routed sets up a fast model and a stronger one; each investigation returns the
+// next decision and remembers which model made it.
+func (f *fixture) routed(decisions ...Decision) {
+	f.d.Fast, f.d.Models = "fast", []string{"strong", "fast"}
+	f.d.Investigate = func(_ context.Context, model, _, brief string, record RecordFunc) (Decision, error) {
+		f.mu.Lock()
+		f.used = append(f.used, model)
+		f.briefings = append(f.briefings, brief)
+		f.mu.Unlock()
+		record(events.Tool, "list_processes", map[string]any{})
+		dec := decisions[0]
+		decisions = decisions[1:]
+		dec.Usage = llm.Usage{Input: 100, Output: 20}
+		return dec, nil
+	}
+}
+
+func TestFastModelRepairsAlone(t *testing.T) {
+	f := newFixture(t)
+	f.routed(repairWith("rm /var/log/big.log"))
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Tool, events.Propose, events.Execute)
+	if !slices.Equal(f.used, []string{"fast"}) || f.data[2][events.KeyModel] != "fast" {
+		t.Fatalf("used %v, propose %v", f.used, f.data[2])
+	}
+}
+
+func TestSecondOpinion(t *testing.T) {
+	for name, fast := range map[string]Decision{
+		"risky":     {Diagnosis: "hog", Command: "kill 1", Confidence: 0.95, Risk: RiskHigh, Reason: "it loops"},
+		"unsure":    {Diagnosis: "hog", Command: "kill 1", Confidence: 0.5, Risk: RiskLow, Reason: "it loops"},
+		"escalates": {Diagnosis: "unclear", Escalate: true, Confidence: 0.4, Reason: "no idea"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.routed(fast, repairWith("rm /var/log/big.log"))
+			f.at(0, "disk", 95)
+			f.at(10, "disk", 95)
+			f.want(t, events.Detect, events.Tool, events.Review, events.Tool, events.Propose, events.Execute)
+			if !slices.Equal(f.used, []string{"fast", "strong"}) {
+				t.Fatalf("used %v", f.used)
+			}
+			if r := f.data[2]; r[events.KeyModel] != "fast" || r[events.KeyCommand] != fast.Command || r[events.KeyInputTokens] != 100 ||
+				!strings.HasPrefix(f.summaries[2], "Asked strong for a second opinion: ") {
+				t.Fatalf("review %q: %v", f.summaries[2], r)
+			}
+			if p := f.data[4]; p[events.KeyModel] != "strong" || p["attempt"] != 1 {
+				t.Fatalf("propose %v", p)
+			}
+			if b := f.briefings[1]; !strings.Contains(b, "A faster model (fast) concluded \""+fast.Diagnosis+"\"") ||
+				!strings.Contains(b, fast.Reason) || !strings.Contains(b, "Alert from the disk check") {
+				t.Fatalf("reviewer's briefing: %s", b)
+			}
+		})
+	}
+}
+
+func TestFastModelActsAloneWithoutAReviewer(t *testing.T) {
+	f := newFixture(t)
+	f.routed(Decision{Diagnosis: "log", Command: "rm /var/log/big.log", Confidence: 0.5, Risk: RiskHigh})
+	f.d.downUntil = map[string]time.Time{"strong": f.start.Add(time.Hour)}
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Tool, events.Propose, events.Execute)
+}
+
+type blockingRestart struct{ started, release chan struct{} }
+
+func (b blockingRestart) Restart(context.Context, string) error {
+	close(b.started)
+	<-b.release
+	return nil
+}
+
+func TestSlowCommandDoesNotBlockOtherChecks(t *testing.T) {
+	f := newFixture(t, Decision{Diagnosis: "web hung", Command: "docker restart web", Confidence: 0.9, Risk: RiskLow})
+	r := blockingRestart{make(chan struct{}), make(chan struct{})}
+	f.d.Policy.Containers = r
+	f.feed(0, "disk", 95)
+	f.feed(10, "disk", 95)
+	<-r.started
+	stepped := make(chan struct{})
+	go func() {
+		f.feed(11, "cpu", 99)
+		f.feed(30, "disk", 95) // still running: no second attempt
+		close(stepped)
+	}()
+	select {
+	case <-stepped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("readings blocked while the command ran")
+	}
+	close(r.release)
+	f.d.Wait()
+	f.want(t, events.Detect, events.Tool, events.Propose, events.Execute)
 }

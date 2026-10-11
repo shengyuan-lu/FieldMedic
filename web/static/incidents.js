@@ -5,7 +5,7 @@ const STEPS = ["Detected", "Investigated", "Safety check", "Executed", "Verified
 // Mirrors the event kinds in events/events.go.
 const Kind = Object.freeze({
   START: "start", OBSERVE: "observe", ALERT: "alert", ERROR: "error", INJECT: "inject", RECOVER: "recover",
-  DETECT: "detect", TOOL: "tool", PROPOSE: "propose", REJECT: "reject",
+  DETECT: "detect", TOOL: "tool", PROPOSE: "propose", REVIEW: "review", REJECT: "reject",
   EXECUTE: "execute", VERIFY: "verify", ESCALATE: "escalate", RESOLVE: "resolve",
   NOTIFY: "notify", OPERATOR: "operator",
 });
@@ -28,10 +28,11 @@ function newIncident(id, e) {
   };
 }
 
-// An attempt is one investigation: tool steps and turned-back proposals, then a
-// decision (or an error), then maybe a command run and its outcome.
+// An attempt is one investigation: tool steps and turned-back proposals (and the
+// fast model's decisions sent for a second opinion), then a decision (or an
+// error), then maybe a command run and its outcome.
 function newAttempt() {
-  return { steps: [], rejected: [], decision: null, error: "", ran: false, ranAt: "", runError: "", outcome: null, verify: "", verifiedAt: "" };
+  return { steps: [], rejected: [], reviews: [], decision: null, error: "", ran: false, ranAt: "", runError: "", outcome: null, verify: "", verifiedAt: "" };
 }
 
 const tokensOf = (d) => (d.input_tokens || 0) + (d.output_tokens || 0);
@@ -63,6 +64,10 @@ function addEvent(state, e) {
     case Kind.REJECT:
       settle(inc);
       inc.pending.rejected.push({ time: e.time, command: d.command, reason: d.reason, diagnosis: d.diagnosis, thinking: d.thinking, checks: d.checks });
+      break;
+    case Kind.REVIEW:
+      settle(inc);
+      inc.pending.reviews.push({ summary: e.summary, time: e.time, ...d, tokens: tokensOf(d) });
       break;
     case Kind.PROPOSE:
       settle(inc);
@@ -114,15 +119,17 @@ function addEvent(state, e) {
 // FieldMedic starts investigating again.
 function settle(inc) {
   const last = inc.attempts.at(-1);
-  if (last?.ran && !last.outcome && inc.pending.steps.length === 0 && inc.pending.rejected.length === 0) {
+  if (last?.ran && !last.outcome && !started(inc.pending)) {
     last.outcome = Outcome.PERSISTED;
   }
 }
 
+const started = (a) => a.steps.length > 0 || a.rejected.length > 0 || a.reviews.length > 0;
+
 // How far an incident got: index into STEPS of the last step reached, and whether it failed there.
 function progress(inc) {
   const a = inc.attempts.at(-1);
-  const investigating = inc.pending.steps.length > 0 || inc.pending.rejected.length > 0;
+  const investigating = started(inc.pending);
   if (inc.status === Status.REPAIRED) return { step: 4, failed: false };
   if (inc.status === Status.OPEN && investigating) return { step: 1, failed: false };
   if (inc.status === Status.ESCALATED && a?.ran) return { step: 4, failed: true }; // ran, but didn't help
@@ -156,7 +163,7 @@ function stats(state) {
     rejected: attempts.reduce((n, a) => n + a.rejected.length, 0) + all.reduce((n, i) => n + i.pending.rejected.length, 0),
     median: times.length ? times[Math.floor(times.length / 2)] : null,
     calls: attempts.reduce((n, a) => n + (a.decision?.steps || 1), 0),
-    tokens: attempts.reduce((n, a) => n + (a.decision?.tokens || 0), 0),
+    tokens: attempts.reduce((n, a) => n + (a.decision?.tokens || 0) + a.reviews.reduce((m, r) => m + r.tokens, 0), 0),
   };
 }
 
@@ -167,11 +174,12 @@ const passedChecks = (checks) => !checks || checks.every((c) => c.passed);
 // the run and the check that followed.
 function repairTree(inc) {
   const attempts = [...inc.attempts];
-  if (inc.pending.steps.length || inc.pending.rejected.length) attempts.push(inc.pending);
+  if (started(inc.pending)) attempts.push(inc.pending);
   return attempts.map((a, i) => {
     const nodes = [
       ...a.steps.map((s) => ({ time: s.time, kind: "probe", label: s.tool, detail: s.args, passed: !s.error })),
       ...a.rejected.map((r) => ({ time: r.time, kind: "candidate", label: r.command, detail: r.reason, checks: r.checks, passed: false })),
+      ...a.reviews.map((r) => ({ time: r.time, kind: "review", label: "Second opinion", detail: r.summary, passed: true })),
     ].sort((x, y) => x.time.localeCompare(y.time));
     const d = a.decision;
     if (a.error) nodes.push({ kind: "failed", label: "No decision", detail: a.error, passed: false });

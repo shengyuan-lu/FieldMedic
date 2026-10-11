@@ -137,6 +137,7 @@ blockquote.thinking p { margin: 2px 0 0; font-size: 14px; white-space: pre-wrap;
 blockquote.thinking p + p { margin-top: 6px; }
 .timeline .step.decision { background: var(--bg); border: 1px solid var(--accent); }
 .timeline .step.decision::before { background: var(--fg); }
+.timeline .step.review::before { background: var(--busy); }
 .timeline .step.ran::before, .timeline .step.verified::before { background: var(--ok); }
 .timeline .step.verified { background: var(--ok-bg); }
 .timeline .step.error { background: var(--bad-bg); }
@@ -201,7 +202,7 @@ pre.args { background: var(--bg); color: var(--fg); border: 1px solid var(--line
 .tree .node.probe.fail rect { stroke: var(--bad); stroke-dasharray: 4 3; }
 .tree .node.candidate.pass rect, .tree .node.check.pass rect, .tree .node.run.pass rect { fill: var(--ok-bg); stroke: var(--ok); }
 .tree .node.candidate.fail rect, .tree .node.failed rect, .tree .node.check.fail rect, .tree .node.run.fail rect { fill: var(--bad-bg); stroke: var(--bad); }
-.tree .node.escalate rect { fill: var(--busy-bg); stroke: var(--busy); }
+.tree .node.escalate rect, .tree .node.review rect { fill: var(--busy-bg); stroke: var(--busy); }
 .tree .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 .tree .edge.bad { stroke: var(--bad); stroke-dasharray: 5 4; }
 .tree .edge-label { fill: var(--bad); font-size: 10px; text-anchor: middle; }

@@ -183,6 +183,30 @@ test("repairTree marks a decision whose checklist failed, and escalations", () =
 const alertNode = { kind: "alert", label: "Disk alert", passed: false };
 const step = (kind, label, passed = true) => ({ kind, label, passed });
 
+test("a second opinion stays in the same attempt and its tokens count", () => {
+  const s = fold(
+    ev(Kind.DETECT, { incident: 1, check: "cpu" }, "CPU 99%"),
+    ev(Kind.TOOL, { incident: 1, tool: "list_processes" }, "tool", "2026-10-03T12:00:01Z"),
+    ev(Kind.REVIEW, { incident: 1, model: "fast", command: "kill 7", risk: "high", input_tokens: 100, output_tokens: 10 }, "Asked strong for a second opinion: high risk", "2026-10-03T12:00:02Z"),
+    ev(Kind.TOOL, { incident: 1, tool: "process_tree" }, "tool", "2026-10-03T12:00:03Z"),
+    ev(Kind.PROPOSE, { incident: 1, model: "strong", command: "renice -n 10 -p 7", input_tokens: 200, output_tokens: 20 }, "Busy build", "2026-10-03T12:00:04Z"),
+  );
+  const inc = s.byId.get(1);
+  assert.equal(inc.attempts.length, 1);
+  assert.equal(inc.attempts[0].reviews[0].model, "fast");
+  assert.equal(stats(s).tokens, 330);
+  const [row] = repairTree(inc);
+  assert.deepEqual(row.nodes.map((n) => n.kind), ["probe", "review", "probe", "candidate"]);
+  assert.equal(row.nodes[3].label, "renice -n 10 -p 7");
+});
+
+test("an investigation waiting on a second opinion is still under way", () => {
+  const s = fold(ev(Kind.DETECT, { incident: 1, check: "cpu" }), ev(Kind.REVIEW, { incident: 1, model: "fast" }, "Asked strong for a second opinion: high risk"));
+  const inc = s.byId.get(1);
+  assert.deepEqual(progress(inc), { step: 1, failed: false });
+  assert.equal(repairTree(inc).length, 1);
+});
+
 test("layoutTree puts the alert first and joins steps with edges in order", () => {
   const t = layoutTree([{ attempt: 1, live: false, nodes: [step("probe", "filesystems"), step("candidate", "truncate -s 0 /var/log/a.log")] }], alertNode);
   assert.deepEqual(t.nodes.map((n) => [n.node.kind, n.x, n.y]), [

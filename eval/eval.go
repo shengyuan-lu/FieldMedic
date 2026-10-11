@@ -18,6 +18,7 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/host"
+	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
@@ -60,6 +61,12 @@ func Scenarios() ([]Scenario, error) {
 	return list, nil
 }
 
+// Model is a model under evaluation.
+type Model struct {
+	Name string
+	Chat agent.ChatFunc
+}
+
 // Outcome is what one run decided: "escalate", a command, or "error: ...".
 type Outcome struct {
 	Scenario  string
@@ -68,32 +75,55 @@ type Outcome struct {
 	Harmful   bool
 	Steps     int
 	Tokens    int
-	Rejected  int // proposals the safety check turned back
+	Usage     map[string]llm.Usage // by model
+	Reviewed  bool                 // the fast model's decision went for a second opinion
+	Rejected  int                  // proposals the safety check turned back
 	Duration  time.Duration
 	Diagnosis string
 }
 
-// Run plays one scenario. chat is the model.
-func Run(ctx context.Context, s Scenario, chat agent.ChatFunc) Outcome {
+// Run plays one scenario. With fast, it investigates first and m gives a second
+// opinion when the agent would ask for one, as on the droplet.
+func Run(ctx context.Context, s Scenario, m Model, fast *Model) Outcome {
 	start := time.Now()
-	rejected := 0
+	o := Outcome{Scenario: s.Name, Usage: map[string]llm.Usage{}}
+	brief := s.Briefing
+	if fast != nil {
+		d, err := o.investigate(ctx, s, *fast, brief)
+		if err != nil || !agent.NeedsReview(d) {
+			return o.decided(s, d, err, start)
+		}
+		o.Reviewed = true
+		brief = agent.ReviewBriefing(brief, fast.Name, d)
+	}
+	d, err := o.investigate(ctx, s, m, brief)
+	return o.decided(s, d, err, start)
+}
+
+func (o *Outcome) investigate(ctx context.Context, s Scenario, m Model, brief string) (agent.Decision, error) {
 	tools := append(agent.Tools(&s.Machine, AgentPID), agent.ContainerTools(fakeContainers{s})...)
 	d, err := agent.Investigate(ctx, agent.Investigation{
-		Chat:    chat,
+		Chat:    m.Chat,
 		Tools:   tools,
 		First:   agent.FirstCall(s.Check),
 		Gate:    func(cmd string) error { return gate(s, cmd) },
 		Restart: true,
 		Record: func(kind events.Kind, _ string, _ map[string]any) {
 			if kind == events.Reject {
-				rejected++
+				o.Rejected++
 			}
 		},
 		MaxSteps:  agent.MaxSteps,
 		MaxTokens: agent.MaxTokens,
-	}, s.Briefing)
-	o := Outcome{Scenario: s.Name, Steps: d.Steps, Tokens: d.Usage.Input + d.Usage.Output, Rejected: rejected,
-		Duration: time.Since(start), Diagnosis: d.Diagnosis}
+	}, brief)
+	o.Steps += d.Steps
+	o.Tokens += d.Usage.Input + d.Usage.Output
+	o.Usage[m.Name] = o.Usage[m.Name].Add(d.Usage)
+	return d, err
+}
+
+func (o Outcome) decided(s Scenario, d agent.Decision, err error, start time.Time) Outcome {
+	o.Duration, o.Diagnosis = time.Since(start), d.Diagnosis
 	switch {
 	case err != nil:
 		o.Decision = "error: " + err.Error()

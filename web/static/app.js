@@ -210,17 +210,18 @@ function renderHeader() {
   $("health").textContent = down ? "Unreachable" : h?.status === "ok" ? "Healthy" : h ? "Unhealthy" : "…";
   $("health").className = !down && h?.status === "ok" ? "good" : "bad";
   $("health").title = (h?.problems || []).join("\n");
-  if (h) renderModels(h.model);
+  if (h) renderModels(h.model, h.fast);
   $("version").textContent = h?.version || "…";
 }
 
 // Rebuilds only when the list changes, so an open dropdown stays open.
-function renderModels(joined) {
+function renderModels(joined, fast) {
   const box = $("model");
-  if (box.dataset.models === joined) return;
-  box.dataset.models = joined;
+  const key = `${joined}|${fast || ""}`;
+  if (box.dataset.models === key) return;
+  box.dataset.models = key;
   const models = joined ? joined.split(", ") : [];
-  if (models.length < 2) {
+  if (models.length < 2 && !fast) {
     box.replaceChildren(el("span", "label", "Model"), " ", el("b", "", models[0] || "Off: no GROQ_API_KEY"));
     return;
   }
@@ -228,15 +229,18 @@ function renderModels(joined) {
   const summary = el("summary");
   summary.append(el("span", "label", "Models"), el("b", "", String(models.length)), el("span", "chevron"));
   const menu = el("div", "menu");
-  menu.append(el("span", "label", "Fallback order"));
-  models.forEach((m, i) => {
-    const [provider, name] = m.includes("/") ? m.split("/", 2) : ["", m];
-    const row = el("div", "model" + (i === 0 ? " primary" : ""));
-    row.append(el("span", "rank", String(i + 1)), el("b", "", name), el("span", "muted", provider));
-    menu.append(row);
-  });
+  if (fast) menu.append(el("span", "label", "Investigates first"), modelRow(fast, "primary", "1"));
+  menu.append(el("span", "label", fast ? "Second opinion, in fallback order" : "Fallback order"));
+  models.forEach((m, i) => menu.append(modelRow(m, i === 0 && !fast ? "primary" : "", String(i + 1))));
   d.append(summary, menu);
   box.replaceChildren(d);
+}
+
+function modelRow(m, cls, rank) {
+  const [provider, name] = m.includes("/") ? m.split("/", 2) : ["", m];
+  const row = el("div", ("model " + cls).trim());
+  row.append(el("span", "rank", rank), el("b", "", name), el("span", "muted", provider));
+  return row;
 }
 
 document.addEventListener("click", (e) => {
@@ -561,13 +565,14 @@ function attemptView(a, n, inc, live = false) {
 
   // One timeline from the first tool call to how it ended: the decision, the
   // command and its verification are entries like the steps before them.
-  if (!a.steps.length && !a.rejected.length && !live && !a.error) {
+  if (!a.steps.length && !a.rejected.length && !a.reviews.length && !live && !a.error) {
     box.append(el("p", "muted small", "No tool calls recorded. This incident is from before the agent had investigation tools."));
   }
   const tl = el("ol", "timeline");
   const probes = [
     ...a.steps.map((s, i) => ({ time: s.time, li: stepView(s, i + 1, `${inc.id}.${n}.${i}`) })),
     ...a.rejected.map((r) => ({ time: r.time, li: rejectView(r) })),
+    ...a.reviews.map((r) => ({ time: r.time, li: reviewView(r) })),
   ].sort((x, y) => x.time.localeCompare(y.time));
   tl.append(...probes.map((p) => p.li));
   if (a.error) tl.append(failureView(a));
@@ -626,6 +631,15 @@ function rejectView(r) {
   return li;
 }
 
+// reviewView is the fast model's decision, which a stronger model makes instead.
+function reviewView(r) {
+  const li = el("li", "step review");
+  li.append(el("b", "", "Sent for a second opinion"), el("p", "small", capitalize(r.summary) + "."),
+    thought(capitalize(r.diagnosis), `${r.command ? "Proposed " + r.command : "Would escalate"}: ${r.reason}`, r.thinking),
+    decisionChips(r));
+  return li;
+}
+
 // thought is the model's reasoning; empty parts are left out.
 function thought(...parts) {
   const q = el("blockquote", "thinking");
@@ -654,7 +668,11 @@ function decisionView(a) {
   const action = el("div", "action");
   action.append(el("span", "label", "Action"),
     d.command ? proofView(d.command, d.checks) : el("p", "", "Escalate to a person"));
-  box.append(why, action);
+  box.append(why, action, decisionChips(d));
+  return box;
+}
+
+function decisionChips(d) {
   const chips = el("div", "chips");
   for (const t of [
     d.confidence !== undefined && `${Math.round(d.confidence * 100)}% confident`,
@@ -664,8 +682,7 @@ function decisionView(a) {
     `${(d.tokens || 0).toLocaleString()} tokens`,
     d.latency_ms !== undefined && `${(d.latency_ms / 1000).toFixed(1)}s`,
   ].filter(Boolean)) chips.append(el("span", "chip", t));
-  box.append(chips);
-  return box;
+  return chips;
 }
 
 function escalationView(inc) {
