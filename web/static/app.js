@@ -12,6 +12,8 @@ const CSRF = { "X-FieldMedic": "1" };
 
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: "Swap", inodes: "Inodes", oom: "OOM kills", containers: "Containers" }; // also the display order
 const NOTES = { containers: "healthy", oom: "last 10 min" };
+// System Health's sections; a check not listed goes under Other.
+const GROUPS = [["Processor", ["cpu", "load"]], ["Memory", ["memory", "oom"]], ["Storage", ["disk", "inodes", "swap"]], ["Containers", ["containers"]]];
 const FAULT_NAMES = { oom: "OOM kill", clutter: "Cluttered disk", unhealthy: "Unhealthy container", injection: "Prompt injection", build: "Busy build" };
 // "allow" is no longer recorded but stays in history from earlier versions.
 const KIND_LABELS = {
@@ -306,28 +308,36 @@ function fmtValue(r) {
 function renderVitals() {
   const names = Object.keys(state.readings).sort(order);
   if (!names.length) return $("vitals").replaceChildren(el("p", "muted small", "Waiting for the first readings…"));
-  $("vitals").replaceChildren(...names.map((name) => {
-    const r = state.readings[name];
-    const row = el("div", "vital" + (isHot(name) ? " hot" : ""));
-    row.title = r.summary || "";
-    let middle;
-    if (r.pct) {
-      middle = el("div", "bar");
-      const fill = el("i");
-      fill.style.width = Math.min(r.value, 100) + "%";
-      middle.append(fill);
-      if (r.max !== undefined && r.max <= 100) {
-        const mark = el("u");
-        mark.style.left = r.max + "%";
-        mark.title = `Alerts at ${r.max}%`;
-        middle.append(mark);
-      }
-    } else {
-      middle = el("span", "note", NOTES[name] || "");
-    }
-    row.append(el("span", "name", label(name)), middle, el("span", "value", fmtValue(r)));
-    return row;
+  const grouped = GROUPS.flatMap(([, checks]) => checks);
+  const groups = [...GROUPS, ["Other", names.filter((n) => !grouped.includes(n))]];
+  $("vitals").replaceChildren(...groups.filter(([, checks]) => checks.some((n) => state.readings[n])).map(([title, checks]) => {
+    const g = el("div", "vital-group");
+    g.append(el("span", "label", title), ...checks.filter((n) => state.readings[n]).map(vitalRow));
+    return g;
   }));
+}
+
+function vitalRow(name) {
+  const r = state.readings[name];
+  const row = el("div", "vital" + (isHot(name) ? " hot" : ""));
+  row.title = r.summary || "";
+  let middle;
+  if (r.pct) {
+    middle = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = Math.min(r.value, 100) + "%";
+    middle.append(fill);
+    if (r.max !== undefined && r.max <= 100) {
+      const mark = el("u");
+      mark.style.left = r.max + "%";
+      mark.title = `Alerts at ${r.max}%`;
+      middle.append(mark);
+    }
+  } else {
+    middle = el("span", "note", NOTES[name] || "");
+  }
+  row.append(el("span", "name", label(name)), middle, el("span", "value", fmtValue(r)));
+  return row;
 }
 
 function renderLatest() {
