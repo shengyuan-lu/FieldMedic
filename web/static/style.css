@@ -2,7 +2,7 @@
 :root {
   --bg: #fff; --fg: #111827; --muted: #6b7280; --line: #e5e7eb; --card: #f9fafb;
   --ok: #15803d; --ok-bg: #ecfdf3; --bad: #b91c1c; --bad-bg: #fef2f2; --busy: #a16207; --busy-bg: #fefce8;
-  --accent: #1d4ed8; --accent-bg: #eff6ff; --brand: #dc2626; --code: #0f172a;
+  --accent: #1d4ed8; --accent-bg: #eff6ff; --brand: #b54a4a; --code: #0f172a;
   --radius: 10px;
 }
 * { box-sizing: border-box; }
@@ -31,7 +31,7 @@ a.more:hover { text-decoration: underline; }
 /* Header and navigation */
 header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 header p { margin: 0; font-size: 13px; }
-.brand { display: flex; align-items: center; gap: 8px; color: var(--brand); font-weight: 700; }
+.brand { display: flex; align-items: center; gap: 4px; color: var(--brand); font-weight: 700; }
 .brand img { width: 1.1em; height: 1.1em; }
 .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 /* A header menu: the models list and the account. */
