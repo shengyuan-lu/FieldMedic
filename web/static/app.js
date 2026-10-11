@@ -149,38 +149,56 @@ async function renderSession() {
   box.replaceChildren(el("span", "label", "Session"), " ", el("b", s.signed_in ? "good" : "", s.signed_in ? `Signed in as ${s.user}` : "Viewing only"), " ", link);
 }
 
-// signIn asks for the dashboard password and resolves to whether it was right.
+// signIn shows the sign-in card and resolves to whether the user signed in.
 function signIn() {
   return new Promise((resolve) => {
     const dlg = el("dialog", "signin");
     const form = el("form");
-    const user = el("input");
-    Object.assign(user, { type: "text", name: "username", autocomplete: "username", required: true, placeholder: "Username", value: "admin" });
-    const input = el("input");
-    Object.assign(input, { type: "password", name: "password", autocomplete: "current-password", required: true, placeholder: "Password" });
-    const msg = el("p", "muted small", "Changing anything here takes signing in. You'll stay signed in for 30 days.");
-    const cancel = el("button", "", "Cancel");
-    cancel.type = "button";
+    const field = (label, attrs) => {
+      const input = Object.assign(el("input"), { required: true, ...attrs });
+      const wrap = el("label", "field");
+      wrap.append(el("span", "label", label), input);
+      return [wrap, input];
+    };
+    const [userField, user] = field("Username", { type: "text", name: "username", autocomplete: "username", value: "admin" });
+    const [passField, pass] = field("Password", { type: "password", name: "password", autocomplete: "current-password" });
+    const reveal = Object.assign(el("button", "link", "Show"), { type: "button" });
+    reveal.onclick = () => {
+      pass.type = pass.type === "password" ? "text" : "password";
+      reveal.textContent = pass.type === "password" ? "Show" : "Hide";
+    };
+    passField.querySelector(".label").append(" ", reveal);
+    const error = el("p", "error");
+    error.hidden = true;
+    const submit = el("button", "primary wide", "Sign in");
+    const cancel = Object.assign(el("button", "link", "Cancel"), { type: "button" });
     const done = (ok) => { dlg.close(); dlg.remove(); resolve(ok); };
     cancel.onclick = () => done(false);
+    dlg.oncancel = () => done(false); // Esc
+    dlg.onclick = (e) => { if (e.target === dlg) done(false); }; // the backdrop
     form.onsubmit = async (e) => {
       e.preventDefault();
+      submit.disabled = true;
+      submit.textContent = "Signing in…";
       try {
-        await getJSON("api/login", { method: "POST", headers: { ...CSRF, "Content-Type": "application/json" }, body: JSON.stringify({ user: user.value, password: input.value }) });
+        await getJSON("api/login", { method: "POST", headers: { ...CSRF, "Content-Type": "application/json" }, body: JSON.stringify({ user: user.value, password: pass.value }) });
         done(true);
         renderSession();
-      } catch {
-        msg.textContent = "That username or password isn't right.";
-        msg.className = "bad small";
-        input.select();
+      } catch (err) {
+        error.textContent = err.status === 401 ? "That username or password isn't right." : "Couldn't reach FieldMedic. Try again.";
+        error.hidden = false;
+        submit.disabled = false;
+        submit.textContent = "Sign in";
+        pass.select();
       }
     };
-    const row = el("div", "row actions");
-    row.append(el("button", "primary", "Sign in"), cancel);
-    form.append(el("h3", "", "Sign in"), msg, user, input, row);
+    form.append(el("div", "brand", "✚ FieldMedic"), el("h2", "", "Sign in"),
+      el("p", "muted small", "Anyone can watch. Sign in to start failures and to acknowledge or retry incidents. You'll stay signed in for 30 days."),
+      error, userField, passField, submit, cancel);
     dlg.append(form);
     document.body.append(dlg);
     dlg.showModal();
+    pass.focus();
   });
 }
 
