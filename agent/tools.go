@@ -207,10 +207,7 @@ func Tools(m host.Machine, self int) []Tool {
 				if err != nil {
 					return "", err
 				}
-				for i, s := range lines {
-					lines[i] = trim(s, maxLine)
-				}
-				return newestLines(lines), nil
+				return logLines(lines), nil
 			}),
 		},
 		{
@@ -405,6 +402,14 @@ func Tools(m host.Machine, self int) []Tool {
 
 // maxLine is how much of one log line the model sees.
 const maxLine = 300
+
+// logLines is a log's last lines for the model: each cut to maxLine, the newest kept.
+func logLines(lines []string) string {
+	for i, s := range lines {
+		lines[i] = trim(s, maxLine)
+	}
+	return newestLines(lines)
+}
 
 // newestLines joins log lines, leaving out the oldest when they won't all fit in
 // what the model sees: the end of a log matters most, and trimming the whole
@@ -614,10 +619,7 @@ func ContainerTools(c ContainerReader) []Tool {
 				if err != nil {
 					return "", err
 				}
-				for i, s := range lines {
-					lines[i] = trim(s, maxLine)
-				}
-				return newestLines(lines), nil
+				return logLines(lines), nil
 			}),
 		},
 	}

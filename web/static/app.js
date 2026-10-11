@@ -254,17 +254,38 @@
     return state2.list[0] || null;
   }
 
-  // web/src/app.ts
+  // web/src/dom.ts
   var $ = (id) => document.getElementById(id);
-  var POLL_MS = 1e3;
-  var HIDDEN_POLL_MS = 1e4;
-  var MAX_BACKOFF_MS = 15e3;
-  var FETCH_TIMEOUT_MS = 5e3;
-  var MAX_AGE_MS = 60 * 60 * 1e3;
-  var MAX_EVENTS = 5e3;
-  var FEED_ROWS = 200;
-  var HISTORY_PAGE = 20;
-  var CSRF = { "X-FieldMedic": "1" };
+  var capitalize = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+  var fmtSeconds = (s) => s == null ? "\u2013" : s.toFixed(1) + "s";
+  var fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
+  var fmtDate = (t) => new Date(t).toLocaleString([], { hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== void 0 && text !== null) n.textContent = String(text);
+    return n;
+  }
+  function link(href, text, cls = "btn") {
+    const a = el("a", cls, text);
+    a.href = href;
+    return a;
+  }
+  function codeBlock(text, cls = "") {
+    let shown = text;
+    try {
+      const v = JSON.parse(text);
+      if (v && typeof v === "object") shown = JSON.stringify(v, null, 2);
+    } catch {
+    }
+    return el("pre", cls, shown);
+  }
+  function splitError(msg) {
+    const at = msg.indexOf("{");
+    return at < 0 ? { text: msg, json: "" } : { text: msg.slice(0, at).replace(/[:\s]+$/, ""), json: msg.slice(at) };
+  }
+
+  // web/src/labels.ts
   var NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: "Swap", inodes: "Inodes", oom: "OOM kills", containers: "Containers" };
   var NOTES = { containers: "healthy", oom: "last 10 min" };
   var GROUPS = [
@@ -273,17 +294,6 @@
     ["Storage", ["disk", "inodes", "swap", "clutter"]],
     ["Containers", ["containers", "unhealthy"]]
   ];
-  function sections(items) {
-    const listed = GROUPS.flatMap(([, names]) => names);
-    const groups = [...GROUPS, ["Other", items.map(([n]) => n).filter((n) => !listed.includes(n))]];
-    return groups.map(([title, names]) => {
-      const els = names.flatMap((n) => items.filter(([m]) => m === n).map(([, e]) => e));
-      if (!els.length) return null;
-      const g = el("div", "group");
-      g.append(el("span", "label", title), ...els);
-      return g;
-    }).filter((g) => g !== null);
-  }
   var FAULT_NAMES = {
     cpu: "High CPU Usage",
     memory: "High Memory Usage",
@@ -316,62 +326,17 @@
     review: "Second opinion"
   };
   var STATUS_LABELS = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Cleared on its own", [Status.CLOSED]: "Closed by a restart" };
-  var state = {
-    last: 0,
-    limits: null,
-    health: null,
-    readings: {},
-    // by check
-    events: [],
-    incidents: newIncidents(),
-    failures: 0,
-    lastOk: null,
-    nextPoll: 0,
-    showAll: false,
-    dirty: true,
-    earlier: [],
-    // incidents from the store, older than the live ones
-    earlierDone: false,
-    loaded: /* @__PURE__ */ new Map(),
-    // incidents folded from the store
-    loadRev: 0,
-    allTime: null
-  };
   var label = (name) => NAMES[name] || name;
   var kindLabel = (k) => KIND_LABELS[k] || k;
-  var capitalize = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
-  var fmtSeconds = (s) => s == null ? "\u2013" : s.toFixed(1) + "s";
-  var fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
-  var fmtDate = (t) => new Date(t).toLocaleString([], { hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   var idx = (n) => {
     const i = Object.keys(NAMES).indexOf(n);
     return i < 0 ? 99 : i;
   };
   var order = (a, b) => idx(a) - idx(b);
-  function el(tag, cls, text) {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== void 0 && text !== null) n.textContent = String(text);
-    return n;
-  }
-  function link(href, text, cls = "btn") {
-    const a = el("a", cls, text);
-    a.href = href;
-    return a;
-  }
-  function codeBlock(text, cls = "") {
-    let shown = text;
-    try {
-      const v = JSON.parse(text);
-      if (v && typeof v === "object") shown = JSON.stringify(v, null, 2);
-    } catch {
-    }
-    return el("pre", cls, shown);
-  }
-  function splitError(msg) {
-    const at = msg.indexOf("{");
-    return at < 0 ? { text: msg, json: "" } : { text: msg.slice(0, at).replace(/[:\s]+$/, ""), json: msg.slice(at) };
-  }
+
+  // web/src/api.ts
+  var FETCH_TIMEOUT_MS = 5e3;
+  var CSRF = { "X-FieldMedic": "1" };
   var HTTPError = class extends Error {
     status;
     constructor(message, status) {
@@ -379,6 +344,7 @@
       this.status = status;
     }
   };
+  var statusOf = (err) => err instanceof HTTPError ? err.status : 0;
   async function getJSON(path, opts = {}, accept = []) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
@@ -392,7 +358,6 @@
       clearTimeout(timer);
     }
   }
-  var statusOf = (err) => err instanceof HTTPError ? err.status : 0;
   async function post(path) {
     const send = () => getJSON(path, { method: "POST", headers: CSRF });
     try {
@@ -491,6 +456,344 @@
       user.focus();
     });
   }
+
+  // web/src/incident-view.ts
+  var statusChip = (s) => el("span", "chip " + s, STATUS_LABELS[s] || s);
+  function stepBar(inc) {
+    const { step, failed } = progress(inc);
+    const ol = el("ol", "steps");
+    STEPS.forEach((name, i) => {
+      let s = i < step ? "done" : i === step ? failed ? "fail" : inc.status === Status.OPEN ? "now" : "done" : "";
+      if ([Status.ESCALATED, Status.RESOLVED, Status.CLOSED].includes(inc.status) && i > step) s = "skip";
+      ol.append(el("li", s, name));
+    });
+    return ol;
+  }
+  function incidentView(inc, onOverview, refresh) {
+    const view = el("div", onOverview ? "card" : "");
+    const head = el("div", "incident-head");
+    head.append(el("h2", "", `${onOverview ? "Latest Incident: " : ""}Incident ${inc.id} \xB7 ${label(inc.check)}`), statusChip(inc.status));
+    view.append(head, el("p", "muted small", `Opened ${fmtDate(inc.start)} \xB7 last update ${fmtTime(inc.end)}`));
+    const alert = el("div", "alert-box");
+    alert.append(el("span", "label", "What triggered it"), el("p", "", inc.alert));
+    view.append(alert, stepBar(inc));
+    if (inc.attempts.length || inc.pending.steps.length || inc.pending.rejected.length) view.append(treeView(inc));
+    inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
+    if (inc.pending.steps.length || inc.pending.rejected.length) view.append(attemptView(inc.pending, inc.attempts.length + 1, inc, true));
+    if (!inc.attempts.length && !inc.pending.steps.length && inc.status === Status.OPEN) {
+      view.append(el("p", "muted small", "Investigating\u2026"));
+    }
+    if (inc.escalation) view.append(escalationView(inc, refresh));
+    if (inc.resolved) view.append(closedNote(inc));
+    if (onOverview) {
+      const foot = el("div", "card-foot");
+      foot.append(link("#incident-" + inc.id, "Open incident page"));
+      view.append(foot);
+    }
+    return view;
+  }
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs = {}, text) {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    if (text !== void 0) n.textContent = text;
+    return n;
+  }
+  function treeView(inc) {
+    const rows = repairTree(inc);
+    const box = el("div", "tree");
+    const t = layoutTree(rows, { kind: "alert", label: label(inc.check) + " alert", detail: inc.alert, passed: false });
+    const s = svg("svg", { viewBox: `0 0 ${t.width} ${t.height}`, width: t.width, height: t.height, role: "img", "aria-label": "Repair tree" });
+    const defs = svg("defs");
+    defs.append(...["arrow", "arrow-bad"].map((id) => {
+      const m = svg("marker", { id: `${id}-${inc.id}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
+      m.append(svg("path", { d: "M0,0 L10,5 L0,10 z", class: id }));
+      return m;
+    }));
+    s.append(defs);
+    for (const l of t.labels) s.append(svg("text", { x: l.x, y: l.y, class: "row-label" }, l.text));
+    for (const e of t.edges) {
+      s.append(svg("path", { d: e.d, class: e.bad ? "edge bad" : "edge", "marker-end": `url(#${e.bad ? "arrow-bad" : "arrow"}-${inc.id})` }));
+      if (e.label) s.append(svg("text", { x: e.label.x, y: e.label.y, class: "edge-label" }, "told why"));
+    }
+    for (const { node: n, x, y, text } of t.nodes) {
+      const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}` });
+      g.append(
+        svg("title", {}, [n.label, n.detail].filter(Boolean).join("\n")),
+        svg("rect", { x, y, width: TREE.w, height: TREE.h, rx: 8 }),
+        svg("text", { x: x + 10, y: y + TREE.h / 2 + 4, class: "node-label" }, text)
+      );
+      s.append(g);
+    }
+    const scroll = el("div", "tree-scroll");
+    scroll.append(s);
+    box.append(scroll);
+    return box;
+  }
+  function proofView(cmd, checks) {
+    const box = el("div", "proof");
+    box.append(commandCode(cmd));
+    if (checks) box.append(checklist(checks), el("p", "muted small", proofSummary(checks)));
+    return box;
+  }
+  function commandCode(cmd) {
+    const { verb, flags, target } = anatomy(cmd);
+    const code = el("code", "anatomy");
+    code.append(el("span", "verb", verb));
+    if (flags) code.append(" ", el("span", "flags", flags));
+    if (target) code.append(" ", el("span", "target", target));
+    return code;
+  }
+  function checklist(checks) {
+    const ul = el("ul", "checks");
+    for (const c of checks) {
+      const li = el("li", c.passed ? "pass" : "fail");
+      li.append(el("span", "mark", c.passed ? "\u2713" : "\u2717"), el("span", "", c.rule));
+      if (c.why) li.append(el("span", "why", " \u2014 " + c.why));
+      ul.append(li);
+    }
+    return ul;
+  }
+  function closedNote(inc) {
+    const p = el("p", "verdict small muted");
+    p.textContent = inc.status === Status.RESOLVED || inc.status === Status.CLOSED || inc.escalation ? "Closed: " + inc.resolved + "." : inc.resolved;
+    return p;
+  }
+  function attemptView(a, n, inc, live = false) {
+    const box = el("div", "attempt-card");
+    const head = el("div", "row");
+    head.append(el("h3", "", `Attempt ${n}`), live ? el("span", "chip open", "Investigating") : outcomeChip(a));
+    box.append(head);
+    if (!a.steps.length && !a.rejected.length && !a.reviews.length && !live && !a.error) {
+      box.append(el("p", "muted small", "No tool calls recorded."));
+    }
+    const tl = el("ol", "timeline");
+    const probes = [
+      ...a.steps.map((s, i) => ({ time: s.time, li: stepView(s, `${inc.id}.${n}.${i}`) })),
+      ...a.rejected.map((r) => ({ time: r.time, li: rejectView(r) })),
+      ...a.reviews.map((r) => ({ time: r.time, li: reviewView(r) }))
+    ].sort((x, y) => x.time.localeCompare(y.time));
+    tl.append(...probes.map((p) => p.li));
+    if (a.error) tl.append(failureView(a));
+    else if (a.decision) tl.append(decisionView(a));
+    if (a.ran) {
+      const proof = el("div", "proof");
+      if (a.decision?.checks) proof.append(checklist(a.decision.checks));
+      tl.append(
+        entry("checked", "Passed the safety check", a.decision?.time, proof),
+        entry("ran", "Ran the command", a.ranAt, commandCode(a.decision?.command || ""))
+      );
+    }
+    if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
+    if (a.outcome === Outcome.FIXED) tl.append(entry("verified", "Verified", a.verifiedAt, el("p", "good small", "\u2713 " + a.verify)));
+    if (a.outcome === Outcome.PERSISTED) {
+      tl.append(entry("error", "Didn't fix it", "", el("p", "small", "Still over the limit" + (n < inc.attempts.length ? ", so it tried again." : "."))));
+    }
+    if (tl.children.length) box.append(el("span", "label", "Timeline"), tl);
+    return box;
+  }
+  function entry(cls, title, time, ...body) {
+    const li = el("li", "step " + cls);
+    const head = el("div", "step-head");
+    head.append(el("b", "", title), el("span", "muted small", time ? fmtTime(time) : ""));
+    li.append(head, ...body);
+    return li;
+  }
+  function outcomeChip(a) {
+    if (a.error) return el("span", "chip escalated", "Failed");
+    if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Repaired");
+    if (a.outcome === Outcome.PERSISTED) return el("span", "chip escalated", "Didn't fix it");
+    if (a.decision && !a.decision.command) return el("span", "chip", "Asked for a person");
+    if (a.ran) return el("span", "chip open", "Checking the result");
+    return el("span", "chip", "Decided");
+  }
+  function stepView(s, key) {
+    const li = el("li", s.error ? "step error" : "step");
+    const head = el("div", "step-head");
+    const name = el("b");
+    name.append(el("span", "chip tool", "Tool"), " ", s.tool || "");
+    head.append(name, el("span", "muted small", (s.ms !== void 0 ? `${s.ms} ms \xB7 ` : "") + fmtTime(s.time)));
+    li.append(head);
+    if (s.prefetched) li.append(el("p", "auto", "Collected before the model's first turn."));
+    if (s.thinking) li.append(thought(s.thinking));
+    if (s.args && s.args !== "{}") li.append(el("span", "label", "Arguments"), codeBlock(s.args, "args"));
+    const out = el("details");
+    out.dataset.key = key;
+    out.open = !!s.error;
+    out.append(el("summary", "", s.error ? "Error" : "Result"), el("pre", "", s.output || "(nothing)"));
+    li.append(out);
+    return li;
+  }
+  function rejectView(r) {
+    const li = el("li", "step rejected");
+    li.append(el("b", "bad", "Blocked by the safety check"));
+    li.append(proofView(r.command || "", r.checks));
+    li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why."));
+    if (r.thinking) li.append(thought(r.thinking));
+    return li;
+  }
+  function reviewView(r) {
+    const li = el("li", "step review");
+    li.append(
+      el("b", "", "Sent for a second opinion"),
+      el("p", "small", capitalize(r.summary) + "."),
+      thought(capitalize(r.diagnosis), `${r.command ? "Proposed " + r.command : "Would escalate"}: ${r.reason}`, r.thinking),
+      decisionChips(r)
+    );
+    return li;
+  }
+  function thought(...parts) {
+    const q = el("blockquote", "thinking");
+    q.append(el("span", "label", "Reasoning"), ...parts.filter((t) => t).map((t) => el("p", "", t)));
+    return q;
+  }
+  function failureView(a) {
+    const { text, json } = splitError(a.error);
+    const box = entry("error", "Investigation failed", a.decision?.time, el("p", "small", text));
+    if (json) {
+      const d = el("details");
+      d.append(el("summary", "", "Raw error"), codeBlock(json));
+      box.append(d);
+    }
+    return box;
+  }
+  function decisionView(a) {
+    const d = a.decision;
+    const box = entry("decision", "Agent Decision", d.time);
+    const why = thought(d.reason, d.thinking);
+    why.querySelector(".label").after(el("p", "diagnosis", capitalize(d.summary)));
+    const action = el("div", "action");
+    action.append(
+      el("span", "label", "Action"),
+      d.command ? proofView(d.command, a.ran ? null : d.checks) : el("p", "", "Escalate to a person")
+    );
+    box.append(why, action, decisionChips(d));
+    return box;
+  }
+  function decisionChips(d) {
+    const chips = el("div", "chips");
+    for (const t of [
+      d.confidence !== void 0 && `${Math.round(d.confidence * 100)}% confident`,
+      d.risk && `${capitalize(d.risk)} risk`,
+      d.model,
+      d.steps && `${d.steps} model call${d.steps === 1 ? "" : "s"}`,
+      `${(d.tokens || 0).toLocaleString()} tokens`,
+      d.latency_ms !== void 0 && `${(d.latency_ms / 1e3).toFixed(1)}s`
+    ]) if (t) chips.append(el("span", "chip", t));
+    return chips;
+  }
+  function emailView(inc) {
+    const d = el("details", "email");
+    d.dataset.key = `email-${inc.id}`;
+    d.append(el("summary", "", "Escalation email"));
+    d.ontoggle = async () => {
+      if (!d.open || d.querySelector("iframe, .muted")) return;
+      try {
+        const m = await getJSON(`api/incidents/${inc.id}/email`);
+        const frame = el("iframe");
+        frame.setAttribute("sandbox", "");
+        frame.title = "Escalation email";
+        frame.srcdoc = m.html;
+        d.append(el("p", "small", "Subject: " + m.subject), frame);
+      } catch {
+        d.append(el("p", "muted small", "Email unavailable."));
+      }
+    };
+    return d;
+  }
+  function escalationView(inc, refresh) {
+    const e = inc.escalation;
+    const box = el("div", "escalation");
+    box.append(
+      el("h3", "", active(inc) ? "Needs a person" : "Escalated to a person"),
+      el("p", "small", active(inc) ? "FieldMedic stopped. Press Try again to let it retry." : "The problem later cleared.")
+    );
+    const failed = inc.attempts.at(-1)?.error;
+    const { text, json } = splitError(e.reason);
+    box.append(el("p", "small", failed ? `Why: the investigation failed (see Attempt ${inc.attempts.length}).` : "Why: " + text));
+    if (json && !failed) {
+      const d = el("details");
+      d.append(el("summary", "", "Raw error"), codeBlock(json));
+      box.append(d);
+    }
+    if (e.diagnosis) box.append(el("p", "small", "Diagnosis: " + e.diagnosis));
+    if (e.nextSteps.length) {
+      box.append(el("span", "label", "Suggested next steps"));
+      const ol = el("ol", "small");
+      e.nextSteps.forEach((s) => ol.append(el("li", "", s)));
+      box.append(ol);
+    }
+    if (!inc.notified.length) box.append(el("p", "muted small", "No one notified: no email or webhook set."));
+    inc.notified.forEach((n) => box.append(el("p", "muted small", `${n.summary} at ${fmtTime(n.time)}.`)));
+    inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
+    box.append(emailView(inc));
+    if (active(inc)) {
+      const actions = el("div", "row actions");
+      const msg = el("span", "muted small");
+      const button = (text2, action, primary) => {
+        const b = el("button", primary ? "primary" : "", text2);
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await post(`api/incidents/${inc.id}/${action}`);
+            msg.textContent = action === "retry" ? "Retrying." : "Acknowledged.";
+            refresh();
+          } catch (err) {
+            msg.textContent = err instanceof Error ? err.message : String(err);
+            msg.className = "bad small";
+          } finally {
+            b.disabled = false;
+          }
+        };
+        return b;
+      };
+      if (!inc.operator.some((o) => o.action === "ack")) actions.append(button("Acknowledge", "ack", false));
+      actions.append(button("Try again", "retry", true), msg);
+      box.append(actions);
+    }
+    return box;
+  }
+
+  // web/src/app.ts
+  var POLL_MS = 1e3;
+  var HIDDEN_POLL_MS = 1e4;
+  var MAX_BACKOFF_MS = 15e3;
+  var MAX_AGE_MS = 60 * 60 * 1e3;
+  var MAX_EVENTS = 5e3;
+  var FEED_ROWS = 200;
+  var HISTORY_PAGE = 20;
+  function sections(items) {
+    const listed = GROUPS.flatMap(([, names]) => names);
+    const groups = [...GROUPS, ["Other", items.map(([n]) => n).filter((n) => !listed.includes(n))]];
+    return groups.map(([title, names]) => {
+      const els = names.flatMap((n) => items.filter(([m]) => m === n).map(([, e]) => e));
+      if (!els.length) return null;
+      const g = el("div", "group");
+      g.append(el("span", "label", title), ...els);
+      return g;
+    }).filter((g) => g !== null);
+  }
+  var state = {
+    last: 0,
+    limits: null,
+    health: null,
+    readings: {},
+    // by check
+    events: [],
+    incidents: newIncidents(),
+    failures: 0,
+    lastOk: null,
+    nextPoll: 0,
+    showAll: false,
+    dirty: true,
+    earlier: [],
+    // incidents from the store, older than the live ones
+    earlierDone: false,
+    loaded: /* @__PURE__ */ new Map(),
+    // incidents folded from the store
+    loadRev: 0,
+    allTime: null
+  };
   function metricOf(check) {
     const t = state.limits?.[check]?.[0];
     return t ? { key: t.Metric, max: t.Max, pct: t.Metric === "used_pct" } : { key: "used_pct", max: void 0, pct: true };
@@ -722,18 +1025,7 @@
       root.replaceChildren(card);
       return;
     }
-    keepOpen(root, () => root.replaceChildren(incidentView(inc, true)));
-  }
-  var statusChip = (s) => el("span", "chip " + s, STATUS_LABELS[s] || s);
-  function stepBar(inc) {
-    const { step, failed } = progress(inc);
-    const ol = el("ol", "steps");
-    STEPS.forEach((name, i) => {
-      let s = i < step ? "done" : i === step ? failed ? "fail" : inc.status === Status.OPEN ? "now" : "done" : "";
-      if ([Status.ESCALATED, Status.RESOLVED, Status.CLOSED].includes(inc.status) && i > step) s = "skip";
-      ol.append(el("li", s, name));
-    });
-    return ol;
+    keepOpen(root, () => root.replaceChildren(incidentView(inc, true, poll)));
   }
   function tiles(list) {
     return list.map(([name, v]) => {
@@ -845,291 +1137,7 @@
       root.replaceChildren(back, el("div", "empty", `Incident ${id} not found.`));
       return;
     }
-    keepOpen(root, () => root.replaceChildren(back, incidentView(inc, false)));
-  }
-  function incidentView(inc, onOverview) {
-    const view = el("div", onOverview ? "card" : "");
-    const head = el("div", "incident-head");
-    head.append(el("h2", "", `${onOverview ? "Latest Incident: " : ""}Incident ${inc.id} \xB7 ${label(inc.check)}`), statusChip(inc.status));
-    view.append(head, el("p", "muted small", `Opened ${fmtDate(inc.start)} \xB7 last update ${fmtTime(inc.end)}`));
-    const alert = el("div", "alert-box");
-    alert.append(el("span", "label", "What triggered it"), el("p", "", inc.alert));
-    view.append(alert, stepBar(inc));
-    if (inc.attempts.length || inc.pending.steps.length || inc.pending.rejected.length) view.append(treeView(inc));
-    inc.attempts.forEach((a, i) => view.append(attemptView(a, i + 1, inc)));
-    if (inc.pending.steps.length || inc.pending.rejected.length) view.append(attemptView(inc.pending, inc.attempts.length + 1, inc, true));
-    if (!inc.attempts.length && !inc.pending.steps.length && inc.status === Status.OPEN) {
-      view.append(el("p", "muted small", "Investigating\u2026"));
-    }
-    if (inc.escalation) view.append(escalationView(inc));
-    if (inc.resolved) view.append(closedNote(inc));
-    if (onOverview) {
-      const foot = el("div", "card-foot");
-      foot.append(link("#incident-" + inc.id, "Open incident page"));
-      view.append(foot);
-    }
-    return view;
-  }
-  var SVG_NS = "http://www.w3.org/2000/svg";
-  function svg(tag, attrs = {}, text) {
-    const n = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
-    if (text !== void 0) n.textContent = text;
-    return n;
-  }
-  function treeView(inc) {
-    const rows = repairTree(inc);
-    const box = el("div", "tree");
-    const t = layoutTree(rows, { kind: "alert", label: label(inc.check) + " alert", detail: inc.alert, passed: false });
-    const s = svg("svg", { viewBox: `0 0 ${t.width} ${t.height}`, width: t.width, height: t.height, role: "img", "aria-label": "Repair tree" });
-    const defs = svg("defs");
-    defs.append(...["arrow", "arrow-bad"].map((id) => {
-      const m = svg("marker", { id: `${id}-${inc.id}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
-      m.append(svg("path", { d: "M0,0 L10,5 L0,10 z", class: id }));
-      return m;
-    }));
-    s.append(defs);
-    for (const l of t.labels) s.append(svg("text", { x: l.x, y: l.y, class: "row-label" }, l.text));
-    for (const e of t.edges) {
-      s.append(svg("path", { d: e.d, class: e.bad ? "edge bad" : "edge", "marker-end": `url(#${e.bad ? "arrow-bad" : "arrow"}-${inc.id})` }));
-      if (e.label) s.append(svg("text", { x: e.label.x, y: e.label.y, class: "edge-label" }, "told why"));
-    }
-    for (const { node: n, x, y, text } of t.nodes) {
-      const g = svg("g", { class: `node ${n.kind} ${n.passed ? "pass" : "fail"}` });
-      g.append(
-        svg("title", {}, [n.label, n.detail].filter(Boolean).join("\n")),
-        svg("rect", { x, y, width: TREE.w, height: TREE.h, rx: 8 }),
-        svg("text", { x: x + 10, y: y + TREE.h / 2 + 4, class: "node-label" }, text)
-      );
-      s.append(g);
-    }
-    const scroll = el("div", "tree-scroll");
-    scroll.append(s);
-    box.append(scroll);
-    return box;
-  }
-  function proofView(cmd, checks) {
-    const box = el("div", "proof");
-    box.append(commandCode(cmd));
-    if (checks) box.append(checklist(checks), el("p", "muted small", proofSummary(checks)));
-    return box;
-  }
-  function commandCode(cmd) {
-    const { verb, flags, target } = anatomy(cmd);
-    const code = el("code", "anatomy");
-    code.append(el("span", "verb", verb));
-    if (flags) code.append(" ", el("span", "flags", flags));
-    if (target) code.append(" ", el("span", "target", target));
-    return code;
-  }
-  function checklist(checks) {
-    const ul = el("ul", "checks");
-    for (const c of checks) {
-      const li = el("li", c.passed ? "pass" : "fail");
-      li.append(el("span", "mark", c.passed ? "\u2713" : "\u2717"), el("span", "", c.rule));
-      if (c.why) li.append(el("span", "why", " \u2014 " + c.why));
-      ul.append(li);
-    }
-    return ul;
-  }
-  function closedNote(inc) {
-    const p = el("p", "verdict small muted");
-    p.textContent = inc.status === Status.RESOLVED || inc.status === Status.CLOSED || inc.escalation ? "Closed: " + inc.resolved + "." : inc.resolved;
-    return p;
-  }
-  function attemptView(a, n, inc, live = false) {
-    const box = el("div", "attempt-card");
-    const head = el("div", "row");
-    head.append(el("h3", "", `Attempt ${n}`), live ? el("span", "chip open", "Investigating") : outcomeChip(a));
-    box.append(head);
-    if (!a.steps.length && !a.rejected.length && !a.reviews.length && !live && !a.error) {
-      box.append(el("p", "muted small", "No tool calls recorded."));
-    }
-    const tl = el("ol", "timeline");
-    const probes = [
-      ...a.steps.map((s, i) => ({ time: s.time, li: stepView(s, `${inc.id}.${n}.${i}`) })),
-      ...a.rejected.map((r) => ({ time: r.time, li: rejectView(r) })),
-      ...a.reviews.map((r) => ({ time: r.time, li: reviewView(r) }))
-    ].sort((x, y) => x.time.localeCompare(y.time));
-    tl.append(...probes.map((p) => p.li));
-    if (a.error) tl.append(failureView(a));
-    else if (a.decision) tl.append(decisionView(a));
-    if (a.ran) {
-      const proof = el("div", "proof");
-      if (a.decision?.checks) proof.append(checklist(a.decision.checks));
-      tl.append(
-        entry("checked", "Passed the safety check", a.decision?.time, proof),
-        entry("ran", "Ran the command", a.ranAt, commandCode(a.decision?.command || ""))
-      );
-    }
-    if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
-    if (a.outcome === Outcome.FIXED) tl.append(entry("verified", "Verified", a.verifiedAt, el("p", "good small", "\u2713 " + a.verify)));
-    if (a.outcome === Outcome.PERSISTED) {
-      tl.append(entry("error", "Didn't fix it", "", el("p", "small", "Still over the limit" + (n < inc.attempts.length ? ", so it tried again." : "."))));
-    }
-    if (tl.children.length) box.append(el("span", "label", "Timeline"), tl);
-    return box;
-  }
-  function entry(cls, title, time, ...body) {
-    const li = el("li", "step " + cls);
-    const head = el("div", "step-head");
-    head.append(el("b", "", title), el("span", "muted small", time ? fmtTime(time) : ""));
-    li.append(head, ...body);
-    return li;
-  }
-  function outcomeChip(a) {
-    if (a.error) return el("span", "chip escalated", "Failed");
-    if (a.outcome === Outcome.FIXED) return el("span", "chip repaired", "Repaired");
-    if (a.outcome === Outcome.PERSISTED) return el("span", "chip escalated", "Didn't fix it");
-    if (a.decision && !a.decision.command) return el("span", "chip", "Asked for a person");
-    if (a.ran) return el("span", "chip open", "Checking the result");
-    return el("span", "chip", "Decided");
-  }
-  function stepView(s, key) {
-    const li = el("li", s.error ? "step error" : "step");
-    const head = el("div", "step-head");
-    const name = el("b");
-    name.append(el("span", "chip tool", "Tool"), " ", s.tool || "");
-    head.append(name, el("span", "muted small", (s.ms !== void 0 ? `${s.ms} ms \xB7 ` : "") + fmtTime(s.time)));
-    li.append(head);
-    if (s.prefetched) li.append(el("p", "auto", "Collected before the model's first turn."));
-    if (s.thinking) li.append(thought(s.thinking));
-    if (s.args && s.args !== "{}") li.append(el("span", "label", "Arguments"), codeBlock(s.args, "args"));
-    const out = el("details");
-    out.dataset.key = key;
-    out.open = !!s.error;
-    out.append(el("summary", "", s.error ? "Error" : "Result"), el("pre", "", s.output || "(nothing)"));
-    li.append(out);
-    return li;
-  }
-  function rejectView(r) {
-    const li = el("li", "step rejected");
-    li.append(el("b", "bad", "Blocked by the safety check"));
-    li.append(proofView(r.command || "", r.checks));
-    li.append(el("p", "small", capitalize(r.reason) + ". The agent was told why."));
-    if (r.thinking) li.append(thought(r.thinking));
-    return li;
-  }
-  function reviewView(r) {
-    const li = el("li", "step review");
-    li.append(
-      el("b", "", "Sent for a second opinion"),
-      el("p", "small", capitalize(r.summary) + "."),
-      thought(capitalize(r.diagnosis), `${r.command ? "Proposed " + r.command : "Would escalate"}: ${r.reason}`, r.thinking),
-      decisionChips(r)
-    );
-    return li;
-  }
-  function thought(...parts) {
-    const q = el("blockquote", "thinking");
-    q.append(el("span", "label", "Reasoning"), ...parts.filter((t) => t).map((t) => el("p", "", t)));
-    return q;
-  }
-  function failureView(a) {
-    const { text, json } = splitError(a.error);
-    const box = entry("error", "Investigation failed", a.decision?.time, el("p", "small", text));
-    if (json) {
-      const d = el("details");
-      d.append(el("summary", "", "Raw error"), codeBlock(json));
-      box.append(d);
-    }
-    return box;
-  }
-  function decisionView(a) {
-    const d = a.decision;
-    const box = entry("decision", "Agent Decision", d.time);
-    const why = thought(d.reason, d.thinking);
-    why.querySelector(".label").after(el("p", "diagnosis", capitalize(d.summary)));
-    const action = el("div", "action");
-    action.append(
-      el("span", "label", "Action"),
-      d.command ? proofView(d.command, a.ran ? null : d.checks) : el("p", "", "Escalate to a person")
-    );
-    box.append(why, action, decisionChips(d));
-    return box;
-  }
-  function decisionChips(d) {
-    const chips = el("div", "chips");
-    for (const t of [
-      d.confidence !== void 0 && `${Math.round(d.confidence * 100)}% confident`,
-      d.risk && `${capitalize(d.risk)} risk`,
-      d.model,
-      d.steps && `${d.steps} model call${d.steps === 1 ? "" : "s"}`,
-      `${(d.tokens || 0).toLocaleString()} tokens`,
-      d.latency_ms !== void 0 && `${(d.latency_ms / 1e3).toFixed(1)}s`
-    ]) if (t) chips.append(el("span", "chip", t));
-    return chips;
-  }
-  function emailView(inc) {
-    const d = el("details", "email");
-    d.dataset.key = `email-${inc.id}`;
-    d.append(el("summary", "", "Escalation email"));
-    d.ontoggle = async () => {
-      if (!d.open || d.querySelector("iframe, .muted")) return;
-      try {
-        const m = await getJSON(`api/incidents/${inc.id}/email`);
-        const frame = el("iframe");
-        frame.setAttribute("sandbox", "");
-        frame.title = "Escalation email";
-        frame.srcdoc = m.html;
-        d.append(el("p", "small", "Subject: " + m.subject), frame);
-      } catch {
-        d.append(el("p", "muted small", "Email unavailable."));
-      }
-    };
-    return d;
-  }
-  function escalationView(inc) {
-    const e = inc.escalation;
-    const box = el("div", "escalation");
-    box.append(
-      el("h3", "", active(inc) ? "Needs a person" : "Escalated to a person"),
-      el("p", "small", active(inc) ? "FieldMedic stopped. Press Try again to let it retry." : "The problem later cleared.")
-    );
-    const failed = inc.attempts.at(-1)?.error;
-    const { text, json } = splitError(e.reason);
-    box.append(el("p", "small", failed ? `Why: the investigation failed (see Attempt ${inc.attempts.length}).` : "Why: " + text));
-    if (json && !failed) {
-      const d = el("details");
-      d.append(el("summary", "", "Raw error"), codeBlock(json));
-      box.append(d);
-    }
-    if (e.diagnosis) box.append(el("p", "small", "Diagnosis: " + e.diagnosis));
-    if (e.nextSteps.length) {
-      box.append(el("span", "label", "Suggested next steps"));
-      const ol = el("ol", "small");
-      e.nextSteps.forEach((s) => ol.append(el("li", "", s)));
-      box.append(ol);
-    }
-    if (!inc.notified.length) box.append(el("p", "muted small", "No one notified: no email or webhook set."));
-    inc.notified.forEach((n) => box.append(el("p", "muted small", `${n.summary} at ${fmtTime(n.time)}.`)));
-    inc.operator.forEach((o) => box.append(el("p", "muted small", `${fmtTime(o.time)}: ${o.summary}.`)));
-    box.append(emailView(inc));
-    if (active(inc)) {
-      const actions = el("div", "row actions");
-      const msg = el("span", "muted small");
-      const button = (text2, action, primary) => {
-        const b = el("button", primary ? "primary" : "", text2);
-        b.onclick = async () => {
-          b.disabled = true;
-          try {
-            await post(`api/incidents/${inc.id}/${action}`);
-            msg.textContent = action === "retry" ? "Retrying." : "Acknowledged.";
-            poll();
-          } catch (err) {
-            msg.textContent = err instanceof Error ? err.message : String(err);
-            msg.className = "bad small";
-          } finally {
-            b.disabled = false;
-          }
-        };
-        return b;
-      };
-      if (!inc.operator.some((o) => o.action === "ack")) actions.append(button("Acknowledge", "ack", false));
-      actions.append(button("Try again", "retry", true), msg);
-      box.append(actions);
-    }
-    return box;
+    keepOpen(root, () => root.replaceChildren(back, incidentView(inc, false, poll)));
   }
   function details(e) {
     const td = el("td", "text");

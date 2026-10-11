@@ -5,13 +5,13 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 ## Layout
 
 - `cli/`: subcommands
-- `agent/`: the doctor. `agent.go` tick loop; `repair.go` incidents (one at a time, a fast model first with a stronger one's second opinion on risky or unsure decisions, two attempts then escalate); `harness.go` model loop, limits and system prompt; `tools.go` read-only investigation tools; `history.go` metrics and past incidents; `notify.go` and `email.go` tell the operator
+- `agent/`: the doctor. `agent.go` tick loop; `repair.go` incidents (one at a time, a fast model first with a stronger one's second opinion on risky or unsure decisions, two attempts then escalate); `models.go` which model to ask and what its errors mean; `opinion.go` the second opinion; `harness.go` model loop, limits and system prompt; `tools.go` read-only investigation tools; `history.go` metrics and past incidents; `notify.go` and `email.go` tell the operator what escalated
 - `checks/`: one probe per file, registered in `checks.All`; limits and windows in `checks/thresholds.go`
 - `host/`: /proc and disk parsers, Docker client (through the socket proxy), and the `Machine` the tools read: `Live` (host at `/host`) or `Snapshot` (evals, tests)
 - `safety/`: the allowlist that every command must pass and that runs it; kept apart from `agent/` as the independent check
 - `llm/`: OpenAI-compatible chat with tool calling (Groq), with retries
 - `events/`: event kinds, SQLite history (`/var/log/fieldmedic/fieldmedic.db`), Prometheus `/metrics`
-- `web/`: agent HTTP API and dashboard. TypeScript in `web/src/` (`incidents.ts` folds events into incidents, `app.ts` renders), bundled by `make web` into the committed `web/static/app.js` so Go builds need no Node; light theme for projectors
+- `web/`: agent HTTP API and dashboard. TypeScript in `web/src/` (`incidents.ts` folds events into incidents, `incident-view.ts` draws one, `api.ts` requests and sign-in, `app.ts` the pages), bundled by `make web` into the committed `web/static/app.js` so Go builds need no Node; light theme for projectors
 - `jsonhttp/`: JSON-over-HTTP helpers
 - `faults/`: one failure per file, registered in `faults.Defaults`; process faults run as `fieldmedic fault` children
 - `eval/`: recorded scenarios that score the model through the real harness
