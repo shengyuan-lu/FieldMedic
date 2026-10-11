@@ -107,14 +107,58 @@ async function getJSON(path, opts = {}, accept = []) {
   const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(path, { ...opts, signal: ctl.signal });
-    if (!res.ok && !accept.includes(res.status)) throw new Error(`${path}: ${res.status} ${(await res.text()).trim()}`);
+    if (!res.ok && !accept.includes(res.status)) {
+      throw Object.assign(new Error(`${path}: ${res.status} ${(await res.text()).trim()}`), { status: res.status });
+    }
     return res.status === 204 ? null : await res.json();
   } finally {
     clearTimeout(timer);
   }
 }
 
-const post = (path) => getJSON(path, { method: "POST", headers: CSRF });
+// post makes a change; from the internet that takes signing in once, then the
+// session cookie lasts 30 days.
+async function post(path) {
+  const send = () => getJSON(path, { method: "POST", headers: CSRF });
+  try {
+    return await send();
+  } catch (err) {
+    if (err.status !== 401 || !(await signIn())) throw err;
+    return send();
+  }
+}
+
+// signIn asks for the dashboard password and resolves to whether it was right.
+function signIn() {
+  return new Promise((resolve) => {
+    const dlg = el("dialog", "signin");
+    const form = el("form");
+    const input = el("input");
+    Object.assign(input, { type: "password", autocomplete: "current-password", required: true, placeholder: "Password" });
+    const msg = el("p", "muted small", "Changing anything here takes the dashboard password. You'll stay signed in for 30 days.");
+    const cancel = el("button", "", "Cancel");
+    cancel.type = "button";
+    const done = (ok) => { dlg.close(); dlg.remove(); resolve(ok); };
+    cancel.onclick = () => done(false);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await getJSON("api/login", { method: "POST", headers: { ...CSRF, "Content-Type": "application/json" }, body: JSON.stringify({ password: input.value }) });
+        done(true);
+      } catch {
+        msg.textContent = "That password isn't right.";
+        msg.className = "bad small";
+        input.select();
+      }
+    };
+    const row = el("div", "row actions");
+    row.append(el("button", "primary", "Sign in"), cancel);
+    form.append(el("h3", "", "Sign in"), msg, input, row);
+    dlg.append(form);
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
 
 // The metric a check shows: its first threshold's, which is what alerts.
 function metricOf(check) {

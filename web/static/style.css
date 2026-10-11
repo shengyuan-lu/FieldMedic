@@ -224,3 +224,6 @@ code.anatomy .target { color: #fcd34d; }
 .proof ul.checks li.fail .mark { background: var(--bad); }
 .proof ul.checks li.fail { color: var(--bad); font-weight: 600; }
 .proof ul.checks .why { color: var(--muted); font-weight: 400; }
+dialog.signin { border: 1px solid var(--line); border-radius: 12px; padding: 20px; max-width: 360px; width: calc(100% - 32px); }
+dialog.signin::backdrop { background: rgba(15, 23, 42, .4); }
+dialog.signin input { display: block; width: 100%; box-sizing: border-box; margin: 12px 0; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 6px; }

@@ -1,10 +1,6 @@
-# The public dashboard over HTTPS from Let's Encrypt. Anyone may look; changing
-# anything (the fault buttons, ack, retry: every POST) takes the password.
+# The public dashboard over HTTPS from Let's Encrypt. Anyone may look; the agent
+# asks for the password before any change and keeps a browser signed in.
 {$FIELDMEDIC_SITE} {
-	@change not method GET HEAD
-	basic_auth @change {
-		{$FIELDMEDIC_DASHBOARD_USER} {$FIELDMEDIC_DASHBOARD_HASH}
-	}
 	# Prometheus scrapes the agent directly; the public has no use for it.
 	respond /metrics 404
 	# The dashboard loads only its own files; inline styles are the escalation email's.
