@@ -272,7 +272,7 @@ func Tools(m host.Machine, self int) []Tool {
 				var lines []string
 				for _, l := range all {
 					if a.Match == "" || strings.Contains(strings.ToLower(l.Text), strings.ToLower(a.Match)) {
-						lines = append(lines, l.Time.UTC().Format("15:04:05")+" "+trim(l.Text, maxLine))
+						lines = append(lines, l.Time.UTC().Format(time.TimeOnly)+" "+trim(l.Text, maxLine))
 					}
 				}
 				if len(lines) == 0 {

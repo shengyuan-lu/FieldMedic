@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/web"
@@ -23,7 +24,7 @@ func runStatus(ctx context.Context, _ []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "agent %s, version %s, last tick %s\n", h.Status, h.Version, h.LastTick.Local().Format("15:04:05"))
+	fmt.Fprintf(stdout, "agent %s, version %s, last tick %s\n", h.Status, h.Version, h.LastTick.Local().Format(time.TimeOnly))
 	return runFaults(ctx, nil)
 }
 
@@ -33,6 +34,9 @@ func runEvents(ctx context.Context, args []string) error {
 	all := fs.Bool("all", false, "include every reading")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *n < 0 {
+		return errors.New("-n must not be negative")
 	}
 	evs, err := client().Events(ctx)
 	if err != nil {
@@ -45,7 +49,7 @@ func runEvents(ctx context.Context, args []string) error {
 	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	for _, e := range evs {
 		kind := string(e.Kind)
-		fmt.Fprintf(w, "%s\t%s\t%s\n", e.Time.Local().Format("15:04:05"), strings.ToUpper(kind[:1])+kind[1:], e.Summary)
+		fmt.Fprintf(w, "%s\t%s\t%s\n", e.Time.Local().Format(time.TimeOnly), strings.ToUpper(kind[:1])+kind[1:], e.Summary)
 	}
 	return w.Flush()
 }

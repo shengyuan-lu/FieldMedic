@@ -166,7 +166,7 @@ async function poll() {
   let delay = document.hidden ? HIDDEN_POLL_MS : POLL_MS;
   try {
     const h = await getJSON("healthz", {}, [503]); // an unhealthy agent still reports why
-    if (h.last_event < state.last) reset();
+    if (h.last_event < state.last || (state.health && h.started !== state.health.started)) reset();
     state.health = h;
     state.limits ??= await getJSON("api/thresholds");
     const batch = await getJSON("api/events?since=" + state.last);
@@ -283,7 +283,7 @@ function renderNav() {
 
 function renderBanner() {
   let cls = "ok", title = "All systems healthy", detail = "Every check is within its limit.", href = "";
-  const inc = state.incidents.list.at(-1);
+  const inc = state.incidents.list.findLast(active) || state.incidents.list.at(-1);
   const hot = Object.keys(state.readings).filter(isHot).sort(order);
   if (state.failures > 0) {
     cls = "bad";

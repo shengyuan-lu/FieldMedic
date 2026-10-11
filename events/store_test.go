@@ -315,3 +315,15 @@ func TestUnfinished(t *testing.T) {
 		t.Fatalf("unfinished %v, %v", ids, err)
 	}
 }
+
+func TestPruneKeepsTheLatestIncident(t *testing.T) {
+	s := open(t)
+	add(t, s, 1, 0, Detect, "old", inc(41))
+	add(t, s, 2, 1, Detect, "older still the latest", inc(42))
+	if _, err := s.Prune(t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.LastIncident(); err != nil || n != 42 {
+		t.Fatalf("last incident %d, %v: numbering would start over", n, err)
+	}
+}

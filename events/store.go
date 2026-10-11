@@ -78,7 +78,8 @@ func (s *Store) LastIncident() (int, error) {
 func (s *Store) Prune(cutoff time.Time) (int64, error) {
 	res, err := s.db.Exec(`
 DELETE FROM events WHERE time < ?1 AND (incident IS NULL OR incident IN (
-	SELECT incident FROM events WHERE incident IS NOT NULL GROUP BY incident HAVING MAX(time) < ?1))`,
+	SELECT incident FROM events WHERE incident IS NOT NULL GROUP BY incident
+	HAVING MAX(time) < ?1 AND incident < (SELECT MAX(incident) FROM events)))`, // the last one numbers the next
 		cutoff.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return 0, err
