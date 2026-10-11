@@ -578,9 +578,15 @@ func (f *fixture) routed(decisions ...Decision) {
 	}
 }
 
+type okRestart struct{}
+
+func (okRestart) Restart(context.Context, string) error { return nil }
+
+// Restarting a container can be undone, so a confident, low-risk one needs no second opinion.
 func TestFastModelRepairsAlone(t *testing.T) {
 	f := newFixture(t)
-	f.routed(repairWith("rm /var/log/big.log"))
+	f.d.Policy.Containers = okRestart{}
+	f.routed(Decision{Diagnosis: "web hung", Command: "docker restart web", Confidence: 0.9, Risk: RiskLow})
 	f.at(0, "disk", 95)
 	f.at(10, "disk", 95)
 	f.want(t, events.Detect, events.Tool, events.Propose, events.Execute)
@@ -594,6 +600,8 @@ func TestSecondOpinion(t *testing.T) {
 		"risky":     {Diagnosis: "hog", Command: "kill 1", Confidence: 0.95, Risk: RiskHigh, Reason: "it loops"},
 		"unsure":    {Diagnosis: "hog", Command: "kill 1", Confidence: 0.5, Risk: RiskLow, Reason: "it loops"},
 		"escalates": {Diagnosis: "unclear", Escalate: true, Confidence: 0.4, Reason: "no idea"},
+		// Sure and calling it low risk, but deleting can't be undone.
+		"irreversible": {Diagnosis: "log", Command: "rm /var/log/big.log", Confidence: 0.95, Risk: RiskLow, Reason: "it's huge"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)

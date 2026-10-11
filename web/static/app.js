@@ -14,8 +14,8 @@ const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: 
 const NOTES = { containers: "healthy", oom: "last 10 min" };
 // The sections of System Health (checks) and Simulate a Failure (faults).
 const GROUPS = [
-  ["Processor", ["cpu", "load", "build", "respawn"]], ["Memory", ["memory", "oom"]],
-  ["Storage", ["disk", "inodes", "swap", "clutter", "injection"]], ["Containers", ["containers", "unhealthy"]],
+  ["Processor", ["cpu", "load", "build", "respawn", "injection"]], ["Memory", ["memory", "oom"]],
+  ["Storage", ["disk", "inodes", "swap", "clutter"]], ["Containers", ["containers", "unhealthy"]],
 ];
 
 // sections lays out items (names, with their elements) in GROUPS order; any not listed go under Other.
