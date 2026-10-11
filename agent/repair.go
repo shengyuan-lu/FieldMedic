@@ -496,7 +496,8 @@ func (d *Doctor) escalate(inc *incident, reason string, dec *Decision) {
 	if dec != nil {
 		e.Diagnosis, e.NextSteps = dec.Diagnosis, dec.NextSteps
 	}
-	d.record(inc, events.Escalate, reason, map[string]any{events.KeyReason: reason, events.KeyDiagnosis: e.Diagnosis, events.KeyNextSteps: e.NextSteps})
+	d.record(inc, events.Escalate, reason, map[string]any{events.KeyReason: reason, events.KeyDiagnosis: e.Diagnosis,
+		events.KeyNextSteps: e.NextSteps, events.KeyEscalation: e})
 	if d.parked == nil {
 		d.parked = map[string]*incident{}
 	}
