@@ -19,8 +19,7 @@ const (
 	Inject  Kind = "inject"
 	Recover Kind = "recover"
 
-	// Repair: detect → propose (or reject, then propose again; or review, then a
-	// stronger model proposes) → execute → verify or escalate.
+	// Repair: detect → propose (or reject, then propose again) → execute → verify or escalate.
 	// Resolve closes an incident that cleared without FieldMedic's fix.
 	Detect   Kind = "detect"
 	Resolve  Kind = "resolve"

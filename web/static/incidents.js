@@ -28,9 +28,8 @@ function newIncident(id, e) {
   };
 }
 
-// An attempt is one investigation: tool steps and turned-back proposals (and the
-// fast model's decisions sent for a second opinion), then a decision (or an
-// error), then maybe a command run and its outcome.
+// An attempt is one investigation: tool steps, turned-back and reviewed proposals,
+// then a decision (or an error), then maybe a command run and its outcome.
 function newAttempt() {
   return { steps: [], rejected: [], reviews: [], decision: null, error: "", ran: false, ranAt: "", runError: "", outcome: null, verify: "", verifiedAt: "" };
 }

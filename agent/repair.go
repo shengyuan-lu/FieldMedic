@@ -31,19 +31,14 @@ const (
 // InvestigateTimeout bounds one investigation, retries and rate-limit waits included.
 const InvestigateTimeout = 2 * time.Minute
 
-// minConfidence is how sure the fast model must be to act without a second opinion.
-const minConfidence = 0.8
-
 // InvestigateFunc runs one investigation of check's alert. record tags events with the incident.
 type InvestigateFunc func(ctx context.Context, model, check, briefing string, record RecordFunc) (Decision, error)
 
 type Doctor struct {
 	Policy safety.Policy
 	// Models in order of preference; one that is rate limited or unreachable is skipped until it's back.
-	Models []string
-	// Fast, if set, investigates first; unless it proposes a confident, low-risk
-	// repair, the first available other model decides instead.
-	Fast        string
+	Models      []string
+	Fast        string // if set, investigates first; see SecondOpinion
 	Version     string // of this agent, kept with every incident event
 	Investigate InvestigateFunc
 	Record      RecordFunc
@@ -148,12 +143,16 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	if !ok {
 		return
 	}
+	reviewer := ""
+	if model == d.Fast {
+		reviewer, _ = d.available(now, d.Fast)
+	}
 	inc.attempts++
 	inc.busy = true
 	ctx, cancel := context.WithCancel(ctx)
 	inc.cancel = cancel
 	d.wg.Add(1)
-	go d.attempt(ctx, cancel, inc, model, briefing(check, r, limit, now, now.Sub(w.over), inc.history))
+	go d.attempt(ctx, cancel, inc, model, reviewer, briefing(check, r, limit, now, now.Sub(w.over), inc.history))
 }
 
 // next is the model to start an investigation with: the fast one if it may be asked now.
@@ -162,6 +161,14 @@ func (d *Doctor) next(now time.Time) (string, bool) {
 		return d.Fast, true
 	}
 	return d.available(now, "")
+}
+
+// All is every model the Doctor may ask, each once.
+func (d *Doctor) All() []string {
+	if d.Fast == "" || slices.Contains(d.Models, d.Fast) {
+		return d.Models
+	}
+	return append(slices.Clip(d.Models), d.Fast)
 }
 
 // available is the first model other than skip that may be asked now.
@@ -174,16 +181,10 @@ func (d *Doctor) available(now time.Time, skip string) (string, bool) {
 	return "", false
 }
 
-// NeedsReview is a decision from the fast model that a stronger one should make
-// instead: an escalation, a risky repair, or one it isn't sure of.
-func NeedsReview(dec Decision) bool {
-	return dec.Escalate || dec.Risk != RiskLow || dec.Confidence < minConfidence
-}
-
 // soonest is the model that will be back first, and when.
 func (d *Doctor) soonest() (model string, at time.Time) {
-	for _, m := range slices.Concat(d.Models, []string{d.Fast}) {
-		if m != "" && (model == "" || d.downUntil[m].Before(at)) {
+	for _, m := range d.All() {
+		if model == "" || d.downUntil[m].Before(at) {
 			model, at = m, d.downUntil[m]
 		}
 	}
@@ -248,29 +249,52 @@ func (d *Doctor) close(inc *incident, r checks.Result, fixed time.Time) {
 	}
 }
 
-func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *incident, model, brief string) {
+func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *incident, model, reviewer, brief string) {
 	defer d.wg.Done()
 	defer cancel()
-	dec, took, err := d.investigate(ctx, inc, model, brief)
-
+	defer func() {
+		d.mu.Lock()
+		inc.busy = false
+		d.mu.Unlock()
+	}()
+	var took time.Duration
+	ask := func(model, brief string) (Decision, error) {
+		dec, t, err := d.investigate(ctx, inc, model, brief)
+		took = t
+		return dec, err
+	}
+	fast := model
+	model, dec, err := SecondOpinion(fast, reviewer, brief, ask, func(first Decision) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.cur == inc {
+			d.record(inc, events.Review, fmt.Sprintf("Asked %s for a second opinion: %s %s", reviewer, fast, stance(first)), decisionData(inc, fast, first, took))
+		}
+	})
+	act, ok := d.decide(inc, model, dec, took, err)
+	if !ok {
+		return
+	}
+	// Unlocked, as a container restart can be slow; busy stops another attempt meanwhile.
+	err = d.Policy.Run(ctx, act)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	defer func() { inc.busy = false }()
+	if err != nil {
+		d.failed(inc, dec.Command, err)
+		return
+	}
+	d.record(inc, events.Execute, "Ran "+dec.Command, map[string]any{events.KeyCommand: dec.Command})
+	inc.ran, inc.ranAt = dec.Command, d.now()
+}
+
+// decide records how the investigation ended and returns the action to run, if any.
+func (d *Doctor) decide(inc *incident, model string, dec Decision, took time.Duration, err error) (safety.Action, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.cur != inc {
-		return // closed while we were investigating
+		return safety.Action{}, false // closed while we were investigating
 	}
 	data := decisionData(inc, model, dec, took)
-	if reviewer, ok := d.available(d.now(), d.Fast); ok && err == nil && model == d.Fast && NeedsReview(dec) {
-		d.record(inc, events.Review, fmt.Sprintf("Asked %s for a second opinion: %s", reviewer, reviewReason(dec)), data)
-		model, brief = reviewer, ReviewBriefing(brief, d.Fast, dec)
-		d.mu.Unlock()
-		dec, took, err = d.investigate(ctx, inc, model, brief)
-		d.mu.Lock()
-		if d.cur != inc {
-			return
-		}
-		data = decisionData(inc, model, dec, took)
-	}
 	if err != nil {
 		data[events.KeyError] = err.Error()
 		data[events.KeyFailure] = failure(err)
@@ -283,16 +307,16 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 			}
 			d.downUntil[model] = now.Add(wait)
 			d.record(inc, events.Error, d.downSummary(model, err, wait, now), data)
-			return
+			return safety.Action{}, false
 		}
 		summary := failureSummary(err)
 		d.record(inc, events.Error, summary, data)
 		if failure(err) == events.FailureProvider {
 			d.escalate(inc, summary, nil) // a bad key or model name fails the same way every time
-			return
+		} else {
+			inc.history = append(inc.history, fmt.Sprintf("attempt %d ended without a decision: %s", inc.attempts, lowerFirst(summary)))
 		}
-		inc.history = append(inc.history, fmt.Sprintf("attempt %d ended without a decision: %s", inc.attempts, lowerFirst(summary)))
-		return
+		return safety.Action{}, false
 	}
 	if dec.Command != "" {
 		data[events.KeyChecks] = d.Policy.Explain(dec.Command)
@@ -300,25 +324,22 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 	d.record(inc, events.Propose, dec.Diagnosis, data)
 	if dec.Escalate {
 		d.escalate(inc, "The model requested operator review: "+dec.Reason, &dec)
-		return
+		return safety.Action{}, false
 	}
 	act, err := d.Policy.Check(dec.Command) // checked in the loop too; this is the last word
 	if err == nil && !d.windows[inc.check].under.IsZero() {
 		err = errRecovered
 	}
-	if err == nil {
-		// A container restart can be slow; busy stops another attempt meanwhile.
-		d.mu.Unlock()
-		err = d.Policy.Run(ctx, act)
-		d.mu.Lock()
-	}
 	if err != nil {
-		d.record(inc, events.Error, "Command failed: "+err.Error(), map[string]any{events.KeyCommand: dec.Command})
-		inc.history = append(inc.history, fmt.Sprintf("attempt %d: %q failed: %v", inc.attempts, dec.Command, err))
-		return
+		d.failed(inc, dec.Command, err)
+		return safety.Action{}, false
 	}
-	d.record(inc, events.Execute, "Ran "+dec.Command, map[string]any{events.KeyCommand: dec.Command})
-	inc.ran, inc.ranAt = dec.Command, d.now()
+	return act, true
+}
+
+func (d *Doctor) failed(inc *incident, cmd string, err error) {
+	d.record(inc, events.Error, "Command failed: "+err.Error(), map[string]any{events.KeyCommand: cmd})
+	inc.history = append(inc.history, fmt.Sprintf("attempt %d: %q failed: %v", inc.attempts, cmd, err))
 }
 
 // investigate records events only while inc is current.
@@ -353,28 +374,6 @@ func decisionData(inc *incident, model string, dec Decision, took time.Duration)
 		events.KeyNextSteps:    dec.NextSteps,
 		events.KeyDiagnosis:    dec.Diagnosis,
 	}
-}
-
-// reviewReason says why the fast model's decision needs a second opinion.
-func reviewReason(dec Decision) string {
-	switch {
-	case dec.Escalate:
-		return "it would escalate"
-	case dec.Risk != RiskLow:
-		return string(dec.Risk) + " risk"
-	}
-	return fmt.Sprintf("%.0f%% confident", 100*dec.Confidence)
-}
-
-// ReviewBriefing passes the fast model's conclusion to the reviewer.
-func ReviewBriefing(brief, fast string, dec Decision) string {
-	action := fmt.Sprintf("proposed %q (%s risk, %.0f%% confident) because: %s", dec.Command, dec.Risk, 100*dec.Confidence, dec.Reason)
-	if dec.Escalate {
-		action = fmt.Sprintf("would escalate (%.0f%% confident) because: %s", 100*dec.Confidence, dec.Reason)
-	}
-	return brief + fmt.Sprintf("A faster model (%s) concluded %q and %s\n"+
-		"Give a second opinion: investigate for yourself, then propose the repair you judge best or escalate.\n",
-		fast, dec.Diagnosis, action)
 }
 
 // judged is r's value of each metric check is judged on, kept with incident events.

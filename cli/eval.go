@@ -96,7 +96,7 @@ func runEval(ctx context.Context, args []string) error {
 			for name, u := range o.Usage {
 				usage[name] = usage[name].Add(u)
 			}
-			steps, tokens, took = steps+o.Steps, tokens+o.Tokens, took+o.Duration
+			steps, tokens, took = steps+o.Steps, tokens+o.Tokens(), took+o.Duration
 			decisions = append(decisions, o.Decision)
 		}
 		total, passed, harmful = total+*runs, passed+pass, harmful+harm

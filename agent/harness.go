@@ -20,7 +20,7 @@ const (
 	escalateTool = "escalate"
 
 	maxOutput   = 3000 // characters of a tool result the model sees
-	maxEventOut = 600  // characters of it kept in the event
+	maxEventOut = 600  // characters of it kept in the event and in Evidence
 	toolTimeout = 15 * time.Second
 )
 
@@ -84,6 +84,7 @@ type Decision struct {
 	NextSteps  []string  `json:"next_steps"` // for the operator when escalating; never run
 	Escalate   bool      `json:"-"`
 	Thinking   string    `json:"-"` // the model's reasoning when it decided
+	Evidence   []string  `json:"-"` // each tool the model called and what it returned
 	Steps      int       `json:"-"`
 	Usage      llm.Usage `json:"-"`
 }
@@ -110,6 +111,7 @@ func Investigate(ctx context.Context, cfg Investigation, briefing string) (Decis
 	}
 	msgs := []llm.Message{{Role: llm.System, Content: prompt(cfg.Restart)}, {Role: llm.User, Content: briefing}}
 	var usage llm.Usage
+	var evidence []string
 	for step := 1; step <= cfg.MaxSteps; step++ {
 		reply, u, err := cfg.Chat(ctx, msgs, defs)
 		usage = usage.Add(u)
@@ -127,8 +129,11 @@ func Investigate(ctx context.Context, cfg Investigation, briefing string) (Decis
 			}
 			result, done, d := handle(ctx, cfg, tools, call, thinking)
 			if done {
-				d.Steps, d.Usage, d.Thinking = step, usage, cmp.Or(reply.Reasoning, reply.Content)
+				d.Steps, d.Usage, d.Thinking, d.Evidence = step, usage, cmp.Or(reply.Reasoning, reply.Content), evidence
 				return d, nil
+			}
+			if _, ok := tools[call.Function.Name]; ok {
+				evidence = append(evidence, fmt.Sprintf("%s %s:\n%s", call.Function.Name, call.Function.Arguments, trim(result, maxEventOut)))
 			}
 			msgs = append(msgs, llm.Message{Role: llm.ToolRole, ToolCallID: call.ID, Content: trim(result, maxOutput)})
 		}

@@ -92,7 +92,7 @@ func TestInvestigatesThenProposes(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Decision{Diagnosis: "runaway loop", Command: "kill 42", Cause: "PID 42", Confidence: 0.9, Risk: RiskLow,
-		Reason: "spinning", Steps: 2, Usage: llm.Usage{Input: 200, Output: 20}}
+		Reason: "spinning", Evidence: []string{"echo {\"text\":\"hi\"}:\necho: hi"}, Steps: 2, Usage: llm.Usage{Input: 200, Output: 20}}
 	if !reflect.DeepEqual(d, want) {
 		t.Fatalf("got %+v\nwant %+v", d, want)
 	}
