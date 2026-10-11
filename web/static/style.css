@@ -29,11 +29,15 @@ a.more { color: var(--accent); text-decoration: none; font-weight: 600; font-siz
 a.more:hover { text-decoration: underline; }
 
 /* Header and navigation */
-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* The chips are as tall as the title line and sit level with it. */
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; --bar: 36px; }
+header h1 { line-height: var(--bar); }
 header p { margin: 0; font-size: 13px; }
 .brand { display: flex; align-items: center; gap: 4px; color: var(--brand); font-weight: 700; }
 .brand img { width: 1.1em; height: 1.1em; }
 .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.meta .tag { padding: 7px 14px; line-height: 20px; } /* 36px with the border, keeping label and value on one baseline */
+.meta button { height: var(--bar); padding: 0 14px; }
 /* A header menu: the models list and the account. */
 .dropdown { position: relative; }
 .dropdown summary { display: flex; align-items: baseline; gap: 4px; margin: 0; color: inherit; font-size: inherit; list-style: none; cursor: pointer; }
