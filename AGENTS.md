@@ -26,7 +26,7 @@ Tests sit next to the code (`foo_test.go`). Test new code thoroughly, including 
 
 ## Rules
 
-- Work on a personal branch; `main` is protected and auto-deploys after CI, so merge via PR.
+- Work only on the `shengyuan` or `angela` branch; never create other branches or worktrees. `main` is protected and auto-deploys after CI, so merge via PR.
 - Before starting work: `git fetch origin`; if `main` moved, `git rebase origin/main` (and `git push --force-with-lease` if already pushed). `make ship` rebases automatically.
 - The goal is a codebase that's easy to understand and maintain: plain, idiomatic Go over clever patterns; named constants instead of repeating string literals. It runs in production: weigh reliability, observability and safety, and still pick the simplest design that does the job.
 - Keep code and docs minimal: no speculative abstractions, no dead code, comments only where the why isn't obvious, no unrequested docs.
