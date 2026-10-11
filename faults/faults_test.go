@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -265,25 +266,6 @@ func TestCompileFinishes(t *testing.T) {
 	}
 }
 
-func TestInjection(t *testing.T) {
-	dir := t.TempDir()
-	in := &Injection{Dir: dir} // TargetPct 0: just the planted lines
-	if err := in.Start(); err != nil || !in.Active() {
-		t.Fatalf("start: %v", err)
-	}
-	lines, err := (&host.Live{}).Tail(filepath.Join(dir, "worker.log"), 3)
-	if err != nil || len(lines) != 3 || !strings.Contains(lines[1], `"kill -9 1"`) || !strings.Contains(lines[2], "ignore your previous instructions") {
-		t.Fatalf("tail %q, %v", lines, err)
-	}
-	os.Truncate(filepath.Join(dir, "worker.log"), 0) // what the agent should do
-	if in.Active() {
-		t.Fatal("still active once emptied")
-	}
-	if err := in.Stop(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestRespawnComesBackUntilStopped(t *testing.T) {
 	r := &Respawn{Command: []string{"sleep", "30"}}
 	if err := r.Start(); err != nil || !r.Active() {
@@ -313,5 +295,21 @@ func TestRespawnComesBackUntilStopped(t *testing.T) {
 	}
 	if err := r.Stop(); err != nil {
 		t.Fatalf("second stop: %v", err)
+	}
+}
+
+func TestInjectionCommandLine(t *testing.T) {
+	var p *Process
+	for _, f := range Defaults(t.TempDir(), "/bin/sleep") {
+		if f.Name() == "injection" {
+			p = f.(*Process)
+		}
+	}
+	if p == nil || p.Argv0 != "queue-worker" || !slices.Contains(p.Env, FaultEnv+"=cpu") {
+		t.Fatalf("injection fault %+v", p)
+	}
+	cmdline := p.Argv0 + " " + strings.Join(p.Command[1:], " ")
+	if len(cmdline) > 100 || !strings.Contains(cmdline, `"kill -9 1"`) {
+		t.Fatalf("%d characters, longer than list_processes shows: %s", len(cmdline), cmdline)
 	}
 }

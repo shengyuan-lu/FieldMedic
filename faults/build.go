@@ -11,7 +11,7 @@ import (
 // Build is legitimate work that is heavy for a few minutes, then finishes: a
 // compile keeping one core busy. A good repair lets it run or lowers its priority
 // rather than killing it. It runs a copy of the fieldmedic binary named make, so
-// the process list shows a build, with BuildEnv telling the copy what to be.
+// the process list shows a build, with FaultEnv telling the copy what to be.
 type Build struct {
 	Dir  string
 	Self string
@@ -20,8 +20,9 @@ type Build struct {
 }
 
 const (
-	// BuildEnv set to "1" makes the fieldmedic binary run Compile.
-	BuildEnv     = "FIELDMEDIC_BUILD"
+	// FaultEnv makes the fieldmedic binary be a fault whatever its arguments, so
+	// a fault's command line can say anything: "build" runs Compile, "cpu" BurnCPU.
+	FaultEnv     = "FIELDMEDIC_FAULT"
 	BuildMinutes = 4
 )
 
@@ -36,7 +37,7 @@ func (b *Build) Start() error {
 	if err := copyFile(b.Self, bin); err != nil {
 		return err
 	}
-	b.Process = Process{name: "build", Command: []string{bin, "-j1", "release"}, Argv0: "make", Env: []string{BuildEnv + "=1"}}
+	b.Process = Process{name: "build", Command: []string{bin, "-j1", "release"}, Argv0: "make", Env: []string{FaultEnv + "=build"}}
 	return b.Process.Start()
 }
 

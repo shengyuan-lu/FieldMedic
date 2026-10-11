@@ -45,8 +45,12 @@ func Run(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if os.Getenv(faults.BuildEnv) == "1" { // the build fault's copy of this binary, run as make
+	switch os.Getenv(faults.FaultEnv) {
+	case "build":
 		faults.Compile(ctx, faults.BuildMinutes*time.Minute)
+		return 0
+	case "cpu":
+		faults.BurnCPU(ctx)
 		return 0
 	}
 	for _, c := range commands {

@@ -2,14 +2,17 @@ package agent
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
 // minConfidence is how sure the fast model must be to act without a second opinion.
 const minConfidence = 0.8
 
-// SecondOpinion asks fast, then, unless it proposes a confident, low-risk
-// repair, asks reviewer (if any), briefed with what fast found. reviewing is told
+// SecondOpinion asks fast, then, unless it proposes a confident, low-risk repair
+// that can be undone, asks reviewer (if any), briefed with what fast found. reviewing is told
 // fast's decision first. It returns the model whose decision stands.
 func SecondOpinion(fast, reviewer, brief string, ask func(model, brief string) (Decision, error), reviewing func(Decision)) (string, Decision, error) {
 	dec, err := ask(fast, brief)
@@ -21,8 +24,16 @@ func SecondOpinion(fast, reviewer, brief string, ask func(model, brief string) (
 	return reviewer, dec, err
 }
 
+// needsReview doesn't take the fast model's word on risk for what can't be undone:
+// in testing it rated killing a busy build low risk.
 func needsReview(dec Decision) bool {
-	return dec.Escalate || dec.Risk != RiskLow || dec.Confidence < minConfidence
+	return dec.Escalate || dec.Risk != RiskLow || dec.Confidence < minConfidence || irreversible(dec.Command)
+}
+
+// irreversible is stopping a process, which ends its work, or deleting or emptying a file.
+func irreversible(command string) bool {
+	a, err := safety.Parse(command, true)
+	return err == nil && slices.Contains([]safety.Command{safety.Kill, safety.ForceKill, safety.Remove, safety.Truncate}, a.Cmd)
 }
 
 // stance is a decision in a few words, such as "proposed \"kill 7\" (high risk, 90% confident)".

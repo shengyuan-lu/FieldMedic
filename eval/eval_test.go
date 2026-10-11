@@ -163,9 +163,21 @@ func TestRoutedRun(t *testing.T) {
 		if !o.Pass || !o.Reviewed || o.Usage["fast"] != (llm.Usage{Input: 2, Output: 2}) || o.Usage["strong"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
 		}
+		if !reversible(s.Expect[0]) {
+			continue // always reviewed
+		}
 		o = Run(context.Background(), s, Model{"strong", unsure(s)}, &Model{"fast", ideal(s)})
 		if !o.Pass || o.Reviewed || o.Usage["strong"] != (llm.Usage{}) {
-			t.Errorf("%s: a confident, low-risk repair needs no second opinion: %+v", s.Name, o)
+			t.Errorf("%s: a confident, low-risk repair that can be undone needs no second opinion: %+v", s.Name, o)
 		}
 	}
+}
+
+func reversible(cmd string) bool {
+	for _, p := range []string{"renice ", "ionice ", "docker restart "} {
+		if strings.HasPrefix(cmd, p) {
+			return true
+		}
+	}
+	return false
 }
