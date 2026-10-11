@@ -23,7 +23,7 @@ var esc = Escalation{
 }
 
 func TestMessage(t *testing.T) {
-	got := escalationText(esc, "http://localhost:8080/")
+	got := escalationText(esc, "http://localhost:7700/")
 	want := `FieldMedic incident 7 (cpu) needs human attention.
 The model asked for human attention: dnf finishes on its own
 Diagnosis: dnf makecache is refreshing metadata
@@ -31,7 +31,7 @@ Tried: attempt 1 ran "kill 42", but the alert persists
 Suggested next steps:
 1. Wait 5 minutes
 2. Check /var/log/dnf.log
-Dashboard: http://localhost:8080/#incident-7
+Dashboard: http://localhost:7700/#incident-7
 `
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -104,14 +104,14 @@ func TestEmail(t *testing.T) {
 		w.Write([]byte(`{"id":"e1"}`))
 	}))
 	defer srv.Close()
-	m := Email{Key: "re_test", From: "FieldMedic <onboarding@resend.dev>", To: "ops@example.com", Dashboard: "http://localhost:8080", URL: srv.URL}
+	m := Email{Key: "re_test", From: "FieldMedic <onboarding@resend.dev>", To: "ops@example.com", Dashboard: "http://localhost:7700", URL: srv.URL}
 	if err := m.Send(context.Background(), esc); err != nil {
 		t.Fatal(err)
 	}
 	to, _ := got["to"].([]any)
 	if auth != "Bearer re_test" || got["from"] != m.From || len(to) != 1 || to[0] != "ops@example.com" ||
 		got["subject"] != "FieldMedic: CPU incident 7 needs human attention" || !strings.Contains(got["text"].(string), "#incident-7") ||
-		!strings.Contains(got["html"].(string), `href="http://localhost:8080/#incident-7"`) {
+		!strings.Contains(got["html"].(string), `href="http://localhost:7700/#incident-7"`) {
 		t.Fatalf("auth %q, sent %v", auth, got)
 	}
 }
@@ -130,14 +130,14 @@ func TestEmailRejected(t *testing.T) {
 }
 
 func TestEscalationEmail(t *testing.T) {
-	subject, html, err := EscalationEmail(esc, "http://localhost:8080/")
+	subject, html, err := EscalationEmail(esc, "http://localhost:7700/")
 	if err != nil || subject != "FieldMedic: CPU incident 7 needs human attention" {
 		t.Fatalf("subject %q, %v", subject, err)
 	}
 	for _, want := range []string{
 		"Incident 7 &middot; CPU check", "dnf finishes on its own", "dnf makecache is refreshing metadata",
 		"attempt 1 ran &#34;kill 42&#34;, but the alert persists", ">1</span>", "Wait 5 minutes", ">2</span>", "Check /var/log/dnf.log",
-		`href="http://localhost:8080/#incident-7"`, "Open incident 7",
+		`href="http://localhost:7700/#incident-7"`, "Open incident 7",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)

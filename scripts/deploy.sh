@@ -44,7 +44,7 @@ env_args=()
 # The injector's job is to make the machine sick, so it gets far more room than the agent.
 # No swap for it, so the oom fault meets its memory limit, not the host's.
 run fieldmedic-injector "${locked[@]}" --memory 1200m --memory-swap 1200m --cpus 0.95 \
-  -v /var/lib/fieldmedic/faults:/faults:z -e FIELDMEDIC_ADDR=:8081 "$image" injector
+  -v /var/lib/fieldmedic/faults:/faults:z -e FIELDMEDIC_ADDR=:7701 "$image" injector
 
 # An app for FieldMedic to look after. The unhealthy fault creates shop-web.hung in the
 # faults directory to fail its health check; it deletes the file when it starts.
@@ -69,10 +69,10 @@ run fieldmedic "${locked[@]}" --memory 256m --cpus 0.5 --pid host \
   --device /dev/kmsg:/dev/kmsg:r --security-opt label=disable --entrypoint /fieldmedic-agent \
   -v /:/host:rslave -e FIELDMEDIC_HOST_ROOT=/host \
   -v /var/log/fieldmedic:/var/log/fieldmedic:z -e FIELDMEDIC_DB=/var/log/fieldmedic/fieldmedic.db \
-  -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:8081 -e FIELDMEDIC_DOCKER_URL=http://fieldmedic-docker-proxy:2375 \
+  -e FIELDMEDIC_INJECTOR_URL=http://fieldmedic-injector:7701 -e FIELDMEDIC_DOCKER_URL=http://fieldmedic-docker-proxy:2375 \
   -e FIELDMEDIC_PROMETHEUS_URL=http://fieldmedic-prometheus:9090 \
   "${env_args[@]}" \
-  -p 127.0.0.1:8080:8080 "$image" agent
+  -p 127.0.0.1:7700:7700 "$image" agent
 
 # Monitoring. Node Exporter reads the host's /proc and filesystems, read-only.
 run fieldmedic-node-exporter --memory 64m --pid host --security-opt label=disable \
@@ -105,7 +105,7 @@ wait_healthy() {
 }
 # One compound command, so bash has read all of it before the rollback rewrites this file.
 if ! { wait_healthy fieldmedic-injector && wait_healthy fieldmedic &&
-  curl -fsS localhost:8080/healthz | grep -q "\"version\":\"$version\""; }; then
+  curl -fsS localhost:7700/healthz | grep -q "\"version\":\"$version\""; }; then
   if [[ -n $prev && $prev != "$rev" && -z ${FIELDMEDIC_ROLLBACK:-} ]]; then
     echo "$version is unhealthy; rolling back to ${prev:0:7}"
     git reset -q --hard "$prev"

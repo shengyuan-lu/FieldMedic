@@ -39,7 +39,7 @@ echo "== first deploy"
 gh workflow run Deploy
 sleep 10
 gh run watch "$(gh run list --workflow Deploy --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status >/dev/null
-health=$(ssh "$root" curl -fsS localhost:8080/healthz)
+health=$(ssh "$root" curl -fsS localhost:7700/healthz)
 echo "$health"
 grep -q '"model"' <<<"$health" || { echo "the agent is up but not repairing: check .env"; exit 1; }
 echo "FieldMedic is up on $ip. Commit deploy/host so make and the CLI point at it."

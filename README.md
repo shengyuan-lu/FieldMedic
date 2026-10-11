@@ -20,14 +20,14 @@ See `AGENTS.md` for the code layout and rules.
 | When | Command | What it does |
 |---|---|---|
 | Coding | `make test` | gofmt, vet, Go tests with the race detector, dashboard JS tests |
-| | `make run` | Agent + injector on your laptop (dashboard at :8080); observes only, never repairs |
+| | `make run` | Agent + injector on your laptop (dashboard at :7700); observes only, never repairs |
 | | `make smoke` | Builds the Docker image and drives it through the CLI, as CI does |
 | | `make eval [RUNS=<n>]` | Scores the model on recorded scenarios (default 3 runs each); spends Groq quota |
 | Shipping | `make ship` | Rebase, test, push, PR, wait for CI, merge; merging deploys |
 | | `make deploy` | Redeploys the current `main` |
 | | `make rollback SHA=<sha>` | Deploys an older commit |
 | | `make provision IP=<ip>` | Sets up a brand-new droplet (needs `GROQ_API_KEY`) |
-| Droplet | `make dashboard` | Dashboard via SSH tunnel at :8080, Prometheus at :9090 |
+| Droplet | `make dashboard` | Dashboard via SSH tunnel at :7700, Prometheus at :9090 |
 | | `make e2e [FAULT=<fault>]` | Injects a fault (default `disk`); passes if FieldMedic verifies a fix within 120s |
 | | `make logs` / `make ssh` | Follow the agent's logs / open a shell on the droplet |
 | | `make install` | Adds the `fieldmedic` command to your laptop |
