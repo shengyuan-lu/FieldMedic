@@ -2,7 +2,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"embed"
 	"fmt"
@@ -53,10 +52,16 @@ type History interface {
 const csrfHeader = "X-FieldMedic"
 
 // Handler serves the API and dashboard. hist may be nil, which turns off the
-// history endpoints.
-func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
+// history endpoints. With a password, changes from the internet need a session.
+func Handler(a *agent.Agent, fc Faults, hist History, password string) http.Handler {
 	started := time.Now().UTC()
 	mux := http.NewServeMux()
+	auth := newSignIn(password)
+	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
+		if csrfOK(w, r) {
+			auth.login(w, r)
+		}
+	})
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
 
@@ -134,9 +139,7 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 				if err != nil {
 					return nil, err
 				}
-				// The link goes where the viewer is: Caddy says the scheme it served.
-				dashboard := cmp.Or(r.Header.Get("X-Forwarded-Proto"), "http") + "://" + r.Host
-				subject, html, err := agent.EscalationEmail(e, dashboard)
+				subject, html, err := agent.EscalationEmail(e, origin(r))
 				return map[string]string{"subject": subject, "html": html}, err
 			})
 		})
@@ -208,7 +211,13 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != "/api/login" && !auth.allowed(r) {
+			http.Error(w, "sign in to change anything", http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func csrfOK(w http.ResponseWriter, r *http.Request) bool {
