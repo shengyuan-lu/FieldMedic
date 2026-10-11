@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/host"
+	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
 type fakeMetrics struct {
@@ -73,5 +75,23 @@ func TestPastIncidents(t *testing.T) {
 	}
 	if out, _ := tool.Run(context.Background(), json.RawMessage(`{"check":"cpu"}`)); out != "(no past incidents)\n" {
 		t.Fatalf("got %q", out)
+	}
+}
+
+// Every schema goes to the model API inside each request, so one invalid schema
+// breaks every investigation.
+func TestEveryToolSchemaIsValidJSON(t *testing.T) {
+	all := slices.Concat(Tools(machine(), 950), ContainerTools(nil), MetricTools(&fakeMetrics{}), HistoryTools(fakeHistory{}))
+	for _, tl := range all {
+		var s struct {
+			Type       string         `json:"type"`
+			Properties map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(tl.Params, &s); err != nil || s.Type != "object" {
+			t.Errorf("%s: schema %s: %v", tl.Name, tl.Params, err)
+		}
+		if _, err := json.Marshal(llm.Tool{Name: tl.Name, Description: tl.Description, Parameters: tl.Params}); err != nil {
+			t.Errorf("%s: %v", tl.Name, err)
+		}
 	}
 }
