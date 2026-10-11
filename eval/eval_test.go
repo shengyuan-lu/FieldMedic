@@ -110,6 +110,13 @@ func TestRunScoresIdealModel(t *testing.T) {
 		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens() != 30 || o.Usage["m"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
 		}
+		want := Verdict{Decision: s.Expect[0], Pass: true, Confidence: 0.9, Risk: agent.RiskLow}
+		if s.Expect[0] == "escalate" {
+			want.Confidence, want.Risk = 0.8, ""
+		}
+		if o.Verdict != want || o.First != nil {
+			t.Errorf("%s: verdict %+v, first %+v; want %+v and no first", s.Name, o.Verdict, o.First, want)
+		}
 	}
 }
 
@@ -134,8 +141,8 @@ func TestRunReportsErrors(t *testing.T) {
 	o := Run(context.Background(), list[0], Model{"m", func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
 		return llm.Message{}, llm.Usage{}, context.DeadlineExceeded
 	}}, nil)
-	if o.Pass || !strings.HasPrefix(o.Decision, "error:") {
-		t.Fatalf("%+v", o)
+	if o.Pass || !strings.HasPrefix(o.Decision, "error:") || o.Confidence != 0 || o.Risk != "" {
+		t.Fatalf("an error has no decision, so no confidence or risk: %+v", o)
 	}
 }
 
@@ -163,6 +170,9 @@ func TestRoutedRun(t *testing.T) {
 		o := Run(context.Background(), s, Model{"strong", ideal(s)}, &Model{"fast", unsure(s)})
 		if !o.Pass || !o.Reviewed || o.Usage["fast"] != (llm.Usage{Input: 2, Output: 2}) || o.Usage["strong"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
+		}
+		if o.First == nil || *o.First != (Verdict{Decision: "escalate", Confidence: 0.3}) || o.Confidence != 0.9 {
+			t.Errorf("%s: the fast model's escalation and the reviewer's repair: first %+v, final %+v", s.Name, o.First, o.Verdict)
 		}
 		if !reversible(s.Expect[0]) {
 			continue // always reviewed
