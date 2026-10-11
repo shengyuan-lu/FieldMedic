@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,5 +208,36 @@ func TestHistoryOffWithoutStore(t *testing.T) {
 	_, _, c := setup(t)
 	if code := getJSON(t, c.BaseURL+"/api/stats", nil); code == http.StatusOK {
 		t.Fatal("stats served without a store")
+	}
+}
+
+func TestOperatorActionNeedsAKnownIncident(t *testing.T) {
+	db, err := events.OpenStore(t.TempDir() + "/fm.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &agent.Agent{Version: "test", Every: time.Minute, Events: events.NewLog(10, db), Metrics: events.NewMetrics(), Log: slog.New(slog.DiscardHandler)}
+	a.Record(events.Detect, "cpu", map[string]any{events.KeyIncident: 3})
+	srv := httptest.NewServer(Handler(a, &fakeFaults{}, db))
+	defer srv.Close()
+	c := Client{BaseURL: srv.URL}
+	if err := c.Ack(context.Background(), 3); err != nil {
+		t.Fatalf("known incident: %v", err)
+	}
+	if err := c.Ack(context.Background(), 9999); err == nil || !strings.Contains(err.Error(), "no incident 9999") {
+		t.Fatalf("unknown incident: %v", err)
+	}
+	if evs, _ := db.Incident(9999); len(evs) != 0 {
+		t.Fatalf("recorded a phantom incident: %+v", evs)
+	}
+}
+
+func TestHealthSaysWhenTheAgentStarted(t *testing.T) {
+	a, _, c := setup(t)
+	a.Tick(context.Background())
+	h, err := c.Health(context.Background())
+	if err != nil || h.Started.IsZero() || time.Since(h.Started) > time.Minute {
+		t.Fatalf("started %v, %v", h.Started, err)
 	}
 }

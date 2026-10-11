@@ -45,6 +45,7 @@ func Do(req *http.Request, out any) error {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("%s %s: %s: %s", req.Method, req.URL.Path, resp.Status, strings.TrimSpace(string(msg)))
 	}
+	defer io.Copy(io.Discard, resp.Body) // read to the end, so the connection is reused
 	if out == nil {
 		return nil
 	}

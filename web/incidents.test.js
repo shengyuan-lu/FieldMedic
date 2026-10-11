@@ -27,7 +27,27 @@ test("rev counts changes per incident and overall", () => {
   assert.equal(s.byId.get(2).rev, 1);
   assert.equal(s.rev, 3);
   pruneIncidents(s, new Date(0));
-  assert.equal(s.rev, 4);
+  assert.equal(s.rev, 3, "nothing dropped, so nothing to redraw");
+});
+
+test("prune keeps an escalation that still needs a person", () => {
+  const old = "2026-10-03T10:00:00Z";
+  const s = fold(
+    ev(Kind.DETECT, { incident: 1 }, "cpu", old), ev(Kind.ESCALATE, { incident: 1 }, "operator", old),
+    ev(Kind.DETECT, { incident: 2 }, "disk", old), ev(Kind.VERIFY, { incident: 2, seconds: 3 }, "fixed", old),
+  );
+  pruneIncidents(s, new Date("2026-10-03T12:00:00Z"));
+  assert.deepEqual(s.list.map((i) => i.id), [1]);
+});
+
+test("a failed notification isn't a failed command", () => {
+  const s = fold(
+    ev(Kind.DETECT, { incident: 1 }), ev(Kind.PROPOSE, { incident: 1, command: "kill 7" }), ev(Kind.EXECUTE, { incident: 1 }),
+    ev(Kind.ESCALATE, { incident: 1 }), ev(Kind.ERROR, { incident: 1, channel: "email", error: "API key is invalid" }, "Notification by email failed"),
+  );
+  assert.equal(s.byId.get(1).attempts[0].runError, "");
+  addEvent(s, ev(Kind.ERROR, { incident: 1, command: "kill 7" }, "Command failed: no such process"));
+  assert.equal(s.byId.get(1).attempts[0].runError, "Command failed: no such process");
 });
 
 test("investigation, repair and verification", () => {

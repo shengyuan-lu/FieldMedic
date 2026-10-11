@@ -55,10 +55,8 @@ func (l *Live) sample(ctx context.Context) ([]Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(cpuSample):
+	if err := sleep(ctx, cpuSample); err != nil {
+		return nil, err
 	}
 	after, err := Processes()
 	if err != nil {

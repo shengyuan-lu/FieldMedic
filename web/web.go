@@ -28,8 +28,9 @@ type Health struct {
 	Model    string    `json:"model,omitempty"` // the models, in order; empty when repairs are off
 	Fast     string    `json:"fast,omitempty"`  // the model that investigates first, if any
 	Problems []string  `json:"problems,omitempty"`
-	// LastEvent lets the dashboard notice an agent restart that reset event IDs.
-	LastEvent int `json:"last_event"`
+	// Started and LastEvent let the dashboard notice an agent restart.
+	Started   time.Time `json:"started"`
+	LastEvent int       `json:"last_event"`
 }
 
 // Faults controls failure injection; faults.Client implements it.
@@ -53,13 +54,14 @@ const csrfHeader = "X-FieldMedic"
 // Handler serves the API and dashboard. hist may be nil, which turns off the
 // history endpoints.
 func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
+	started := time.Now().UTC()
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		last, problems := a.Health()
-		h := Health{Status: "ok", Version: a.Version, LastTick: last, Problems: problems, LastEvent: a.Events.LastID()}
+		h := Health{Status: "ok", Version: a.Version, Started: started, LastTick: last, Problems: problems, LastEvent: a.Events.LastID()}
 		if a.Doctor != nil {
 			h.Model, h.Fast = strings.Join(a.Doctor.Models, ", "), a.Doctor.Fast
 		}
@@ -118,6 +120,12 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 			http.Error(w, "bad incident id", http.StatusBadRequest)
 			return
 		}
+		if hist != nil { // every incident event is stored, so one with none doesn't exist
+			if evs, err := hist.Incident(id); err == nil && len(evs) == 0 {
+				http.Error(w, fmt.Sprintf("no incident %d", id), http.StatusNotFound)
+				return
+			}
+		}
 		action := r.PathValue("action")
 		switch action {
 		case "ack":
@@ -150,11 +158,11 @@ func Handler(a *agent.Agent, fc Faults, hist History) http.Handler {
 		switch r.PathValue("action") {
 		case "start":
 			if err = fc.Start(r.Context(), name); err == nil {
-				a.Record(events.Inject, "Injected "+name+" fault", map[string]any{"fault": name})
+				a.Record(events.Inject, "Injected "+name+" fault", map[string]any{events.KeyFault: name})
 			}
 		case "stop":
 			if err = fc.Stop(r.Context(), name); err == nil {
-				a.Record(events.Recover, "Cleared "+name+" fault", map[string]any{"fault": name})
+				a.Record(events.Recover, "Cleared "+name+" fault", map[string]any{events.KeyFault: name})
 			}
 		default:
 			http.NotFound(w, r)

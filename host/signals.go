@@ -72,10 +72,8 @@ func (*Live) ProcessTrend(ctx context.Context, pid, n int, every time.Duration) 
 	out := []TrendPoint{{RSSBytes: prev.RSS}}
 	start := time.Now()
 	for len(out) < n {
-		select {
-		case <-ctx.Done():
+		if sleep(ctx, every) != nil {
 			return out, nil
-		case <-time.After(every):
 		}
 		p, err := readProcess(pid)
 		if err != nil || p.Start != prev.Start {

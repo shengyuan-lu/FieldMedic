@@ -81,7 +81,7 @@ function addEvent(state, e) {
         inc.pending.decision = { summary: "No decision", time: e.time, ...d, tokens: tokensOf(d) };
         inc.attempts.push(inc.pending);
         inc.pending = newAttempt();
-      } else if (last) {
+      } else if (last && d.command) { // the command failed; other errors, such as a notification's, aren't the attempt's
         last.runError = e.summary;
       }
       break;
@@ -144,10 +144,12 @@ function progress(inc) {
 // not yet cleared.
 const active = (inc) => inc.status === Status.OPEN || (inc.status === Status.ESCALATED && !inc.resolved);
 
-// Drops finished incidents that ended before cutoff (a Date). Open ones stay.
+// Drops finished incidents that ended before cutoff (a Date). Active ones stay.
 function pruneIncidents(state, cutoff) {
-  state.list = state.list.filter((i) => i.status === Status.OPEN || new Date(i.end) >= cutoff);
-  state.byId = new Map(state.list.map((i) => [i.id, i]));
+  const kept = state.list.filter((i) => active(i) || new Date(i.end) >= cutoff);
+  if (kept.length === state.list.length) return; // so views keyed on rev stay put
+  state.list = kept;
+  state.byId = new Map(kept.map((i) => [i.id, i]));
   state.rev++;
 }
 

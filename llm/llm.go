@@ -162,30 +162,12 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 }
 
 func (c Client) post(ctx context.Context, body []byte) (Message, Usage, error) {
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.Timeout, 30*time.Second))
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return Message{}, Usage{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Key)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return Message{}, Usage{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		body := strings.TrimSpace(string(msg))
-		return Message{}, Usage{}, &APIError{Status: resp.StatusCode, Body: body, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), body)}
-	}
 	var out struct {
 		Choices []struct{ Message Message } `json:"choices"`
 		Usage   Usage                       `json:"usage"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return Message{}, Usage{}, fmt.Errorf("model API: malformed reply: %w", err)
+	if err := c.do(ctx, http.MethodPost, "/chat/completions", body, &out); err != nil {
+		return Message{}, Usage{}, err
 	}
 	if len(out.Choices) == 0 {
 		return Message{}, out.Usage, errors.New("model API: reply has no choices")
@@ -197,13 +179,39 @@ func (c Client) post(ctx context.Context, body []byte) (Message, Usage, error) {
 // can call tools, by looking the model up (GET /models/{model}). It generates
 // nothing, so it spends no tokens, and Groq sends no rate-limit headers for it.
 func (c Client) CheckModel(ctx context.Context, model string) error {
+	var m struct {
+		Active   bool     `json:"active"`
+		Features []string `json:"supported_features"` // not in Groq's documented schema, so absent means unknown
+	}
+	if err := c.do(ctx, http.MethodGet, "/models/"+model, nil, &m); err != nil {
+		return err
+	}
+	if !m.Active {
+		return fmt.Errorf("model %s is not active", model)
+	}
+	if len(m.Features) > 0 && !slices.Contains(m.Features, "tools") {
+		return fmt.Errorf("model %s can't call tools", model)
+	}
+	return nil
+}
+
+// do sends one request to the API, with a JSON body if there is one, and decodes
+// the reply into out. A reply that isn't 2xx is an *APIError.
+func (c Client) do(ctx context.Context, method, path string, body []byte, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.Timeout, 30*time.Second))
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/models/"+model, nil)
+	var r io.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.URL+path, r)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
@@ -211,20 +219,11 @@ func (c Client) CheckModel(ctx context.Context, model string) error {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return &APIError{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg))}
+		text := strings.TrimSpace(string(msg))
+		return &APIError{Status: resp.StatusCode, Body: text, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), text)}
 	}
-	var m struct {
-		Active   bool     `json:"active"`
-		Features []string `json:"supported_features"` // not in Groq's documented schema, so absent means unknown
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("model API: malformed reply: %w", err)
-	}
-	if !m.Active {
-		return fmt.Errorf("model %s is not active", model)
-	}
-	if len(m.Features) > 0 && !slices.Contains(m.Features, "tools") {
-		return fmt.Errorf("model %s can't call tools", model)
 	}
 	return nil
 }

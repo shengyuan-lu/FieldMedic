@@ -6,7 +6,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -117,7 +119,7 @@ func (a *Agent) record(name string, r checks.Result, err error) bool {
 		now[key] = true
 		if !a.breached[key] { // alert once when the limit is crossed, not every tick
 			a.Record(events.Alert, fmt.Sprintf("%s, over the %s limit", r.Summary, b.Threshold),
-				map[string]any{events.KeyCheck: name, "metric": b.Metric, "value": b.Value, "max": b.Max})
+				map[string]any{events.KeyCheck: name, events.KeyMetric: b.Metric, events.KeyValue: b.Value, events.KeyMax: b.Max})
 		}
 	}
 	for _, t := range checks.Thresholds[name] {
@@ -139,13 +141,27 @@ func (a *Agent) Health() (time.Time, []string) {
 	}
 	if a.HostRoot != "" {
 		// An empty directory is the mount point left behind when the mount is missing.
-		if entries, err := os.ReadDir(a.HostRoot); err != nil {
+		if empty, err := emptyDir(a.HostRoot); err != nil {
 			problems = append(problems, "host filesystem: "+err.Error())
-		} else if len(entries) == 0 {
+		} else if empty {
 			problems = append(problems, "host filesystem: nothing mounted at "+a.HostRoot)
 		}
 	}
 	return last, problems
+}
+
+// emptyDir reads one name, not the whole listing, since Health runs every tick.
+func emptyDir(dir string) (bool, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	if errors.Is(err, io.EOF) {
+		return true, nil
+	}
+	return false, err
 }
 
 // Record adds an event to the dashboard feed and, except for readings (Prometheus

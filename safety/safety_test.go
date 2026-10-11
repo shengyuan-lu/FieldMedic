@@ -149,15 +149,7 @@ func TestExplain(t *testing.T) {
 	for _, v := range p.Explain("truncate -s 0 /var/log/a.log") {
 		why = append(why, v.Why)
 	}
-	if want := []string{"only letters, digits, spaces and ./_+-", "truncate -s 0 is allowed", "/var/log/a.log", "a regular file of 4 bytes"}; !slices.Equal(why, want) {
+	if want := []string{"only letters, digits, spaces and ./_+-", "truncate -s 0 is allowed", "/var/log/a.log", "a regular file of 4 B"}; !slices.Equal(why, want) {
 		t.Errorf("evidence %q, want %q", why, want)
-	}
-}
-
-func TestHumanSize(t *testing.T) {
-	for n, want := range map[int64]string{5: "5 bytes", 2048: "2.0 KiB", 37365116109: "34.8 GiB"} {
-		if got := humanSize(n); got != want {
-			t.Errorf("%d: %s, want %s", n, got, want)
-		}
 	}
 }

@@ -227,8 +227,8 @@ func TestClamp(t *testing.T) {
 
 func TestHumanUnits(t *testing.T) {
 	for n, want := range map[int64]string{0: "0 B", 512: "512 B", 2048: "2.0 KiB", 3 << 30: "3.0 GiB"} {
-		if got := humanBytes(n); got != want {
-			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
+		if got := host.HumanBytes(n); got != want {
+			t.Errorf("host.HumanBytes(%d) = %q, want %q", n, got, want)
 		}
 	}
 	for secs, want := range map[float64]string{5: "5s", 90: "1m", 7200: "2h", 3 * 86400: "3d"} {

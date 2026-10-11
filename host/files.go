@@ -67,10 +67,8 @@ func (l *Live) ProcessIO(ctx context.Context) ([]ProcessIO, error) {
 	if err != nil {
 		return nil, err
 	}
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(ioSample):
+	if err := sleep(ctx, ioSample); err != nil {
+		return nil, err
 	}
 	after, err := ioCounters()
 	if err != nil {

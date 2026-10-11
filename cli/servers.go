@@ -22,6 +22,9 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
+// defaultAddr is where the agent serves its API and dashboard.
+const defaultAddr = ":8080"
+
 func runAgent(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
 	once := fs.Bool("once", false, "run a single tick and exit")
@@ -29,6 +32,7 @@ func runAgent(ctx context.Context, args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	root := os.Getenv("FIELDMEDIC_HOST_ROOT")
 	db, err := openStore(log)
 	if err != nil {
 		return err
@@ -47,8 +51,8 @@ func runAgent(ctx context.Context, args []string) error {
 		Version:      Version,
 		Every:        interval(),
 		HeartbeatURL: os.Getenv("FIELDMEDIC_HEARTBEAT_URL"),
-		HostRoot:     os.Getenv("FIELDMEDIC_HOST_ROOT"),
-		Checks:       checks.All(os.Getenv("FIELDMEDIC_HOST_ROOT")),
+		HostRoot:     root,
+		Checks:       checks.All(root),
 		Events:       history,
 		Metrics:      events.NewMetrics(),
 		Log:          log,
@@ -63,7 +67,7 @@ func runAgent(ctx context.Context, args []string) error {
 	}
 	// Repairs only where the host's filesystem is mounted for them, never on a
 	// developer's laptop.
-	key, root := os.Getenv("GROQ_API_KEY"), os.Getenv("FIELDMEDIC_HOST_ROOT")
+	key := os.Getenv("GROQ_API_KEY")
 	if key != "" && root != "" {
 		opened := 0 // without a store, numbering starts over
 		if db != nil {
@@ -91,7 +95,7 @@ func runAgent(ctx context.Context, args []string) error {
 	if db != nil {
 		hist = db
 	}
-	return serve(ctx, env("FIELDMEDIC_ADDR", ":8080"), web.Handler(a, injector, hist), log)
+	return serve(ctx, env("FIELDMEDIC_ADDR", defaultAddr), web.Handler(a, injector, hist), log)
 }
 
 // defaultModels call tools on Groq, each with its own free-tier quota. Low effort
@@ -281,7 +285,7 @@ func runHealthcheck(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if _, err := (web.Client{BaseURL: "http://localhost" + env("FIELDMEDIC_ADDR", ":8080")}).Health(ctx); err != nil || !*model {
+	if _, err := (web.Client{BaseURL: "http://localhost" + env("FIELDMEDIC_ADDR", defaultAddr)}).Health(ctx); err != nil || !*model {
 		return err
 	}
 	key := os.Getenv("GROQ_API_KEY")
