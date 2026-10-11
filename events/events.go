@@ -36,6 +36,9 @@ const (
 	// Notify is an operator being told about an escalation.
 	Notify Kind = "notify"
 
+	// Quiet is the agent holding off new incidents, for a deploy or a fresh start.
+	Quiet Kind = "quiet"
+
 	// Operator is a human acting on an incident: acknowledging it or asking for a retry.
 	Operator Kind = "operator"
 )

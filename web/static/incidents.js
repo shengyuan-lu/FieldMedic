@@ -7,7 +7,7 @@ const Kind = Object.freeze({
   START: "start", OBSERVE: "observe", ALERT: "alert", ERROR: "error", INJECT: "inject", RECOVER: "recover",
   DETECT: "detect", TOOL: "tool", PROPOSE: "propose", REVIEW: "review", REJECT: "reject",
   EXECUTE: "execute", VERIFY: "verify", ESCALATE: "escalate", RESOLVE: "resolve",
-  NOTIFY: "notify", OPERATOR: "operator",
+  NOTIFY: "notify", OPERATOR: "operator", QUIET: "quiet",
 });
 
 const Status = Object.freeze({ OPEN: "open", REPAIRED: "repaired", ESCALATED: "escalated", RESOLVED: "resolved" });

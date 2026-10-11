@@ -67,7 +67,7 @@ func newFixture(t *testing.T, decisions ...Decision) *fixture {
 		Record: func(k events.Kind, summary string, data map[string]any) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			if data[events.KeyIncident] == nil {
+			if data[events.KeyIncident] == nil && k != events.Quiet {
 				t.Errorf("%s event without incident", k)
 			}
 			f.kinds = append(f.kinds, k)
@@ -718,4 +718,16 @@ func TestEscalationCarriesTheReadingAndEvidence(t *testing.T) {
 	if e.Reading != "Disk / 96.0% used" || !slices.Equal(e.Evidence, evidence[2:]) {
 		t.Fatalf("reading %q, evidence %q", e.Reading, e.Evidence)
 	}
+}
+
+func TestQuietOpensNoIncidents(t *testing.T) {
+	f := newFixture(t, repairWith("rm /var/log/big.log"))
+	f.d.Quiet(f.start.Add(30*time.Second), "deploying")
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95) // over its window, but quiet
+	if len(f.kinds) != 1 || f.kinds[0] != events.Quiet || !strings.HasSuffix(f.summaries[0], ": deploying") {
+		t.Fatalf("events %v %q", f.kinds, f.summaries)
+	}
+	f.at(30, "disk", 95)
+	f.want(t, events.Quiet, events.Detect, events.Tool, events.Propose, events.Execute)
 }

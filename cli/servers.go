@@ -22,6 +22,9 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/web"
 )
 
+// startQuiet is how long a fresh agent waits before opening incidents.
+const startQuiet = time.Minute
+
 // defaultAddr is where the agent serves its API and dashboard.
 const defaultAddr = ":7700"
 
@@ -76,6 +79,7 @@ func runAgent(ctx context.Context, args []string) error {
 			}
 		}
 		a.Doctor = newDoctor(a, key, root, opened, docker, db)
+		a.Doctor.Quiet(time.Now().Add(startQuiet), "FieldMedic just started, and starting loads the machine")
 	}
 	if db != nil {
 		if err := closeUnfinished(db, a.Record); err != nil {

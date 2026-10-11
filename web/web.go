@@ -2,6 +2,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"fmt"
@@ -155,6 +156,19 @@ func Handler(a *agent.Agent, fc Faults, hist History, login Login) http.Handler 
 			reply(w, func() (any, error) { return hist.Stats(r.URL.Query().Get("version")) })
 		})
 	}
+
+	mux.HandleFunc("POST /api/quiet", func(w http.ResponseWriter, r *http.Request) {
+		if !csrfOK(w, r) {
+			return
+		}
+		mins := queryInt(r, "minutes", 0)
+		if a.Doctor == nil || mins < 1 || mins > 60 {
+			http.Error(w, "minutes must be 1 to 60, with repairs on", http.StatusBadRequest)
+			return
+		}
+		a.Doctor.Quiet(time.Now().Add(time.Duration(mins)*time.Minute), cmp.Or(r.URL.Query().Get("why"), "asked over the API"))
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	mux.HandleFunc("POST /api/incidents/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if !csrfOK(w, r) {

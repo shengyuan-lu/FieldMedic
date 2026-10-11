@@ -38,7 +38,7 @@ const FAULT_NAMES = {
 const KIND_LABELS = {
   start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
   detect: "Incident opened", tool: "Tool call", propose: "Decision", allow: "Approved", reject: "Blocked", execute: "Ran command",
-  verify: "Repaired", escalate: "Needs a person", resolve: "Cleared", notify: "Operator paged", operator: "Operator",
+  verify: "Repaired", escalate: "Needs a person", resolve: "Cleared", notify: "Person notified", operator: "Operator", quiet: "Paused", review: "Second opinion",
 };
 const STATUS_LABELS = { [Status.OPEN]: "In progress", [Status.REPAIRED]: "Repaired", [Status.ESCALATED]: "Escalated", [Status.RESOLVED]: "Cleared on its own" };
 

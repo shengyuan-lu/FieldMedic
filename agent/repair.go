@@ -49,6 +49,7 @@ type Doctor struct {
 	mu        sync.Mutex
 	wg        sync.WaitGroup
 	downUntil map[string]time.Time // by model: not asked before then, as it was rate limited or unreachable
+	quiet     time.Time            // no new incidents before then: a deploy or a fresh start
 	cur       *incident
 	parked    map[string]*incident // escalated, by check: open until it recovers or an operator retries
 	windows   map[string]*window   // by check
@@ -115,7 +116,7 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	}
 	limit := breaches[0].Threshold
 	if d.cur == nil {
-		if now.Sub(w.over) < limit.For {
+		if now.Sub(w.over) < limit.For || now.Before(d.quiet) {
 			return
 		}
 		d.Opened++
@@ -156,6 +157,16 @@ func (d *Doctor) Step(ctx context.Context, check string, r checks.Result) {
 	inc.cancel = cancel
 	d.wg.Add(1)
 	go d.attempt(ctx, cancel, inc, model, reviewer, briefing(check, r, limit, now, now.Sub(w.over), inc.history))
+}
+
+// Quiet opens no new incidents until then, for a deploy or while a fresh start
+// settles: both load the machine for a while in ways that need no repair.
+// Incidents already open carry on.
+func (d *Doctor) Quiet(until time.Time, why string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.quiet = until
+	d.Record(events.Quiet, fmt.Sprintf("No new incidents until %s: %s", until.Local().Format(time.TimeOnly), why), map[string]any{})
 }
 
 // next is the model to start an investigation with: the fast one if it may be asked now.
