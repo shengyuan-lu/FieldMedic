@@ -67,7 +67,8 @@ nav .count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 
 
 /* Vitals as compact rows */
 .vital { display: grid; grid-template-columns: 90px 1fr auto; align-items: center; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-.vital:first-child { border-top: 0; padding-top: 0; }
+.vital-group + .vital-group { margin-top: 14px; }
+.vital-group > .label + .vital { border-top: 0; padding-top: 4px; }
 .vital .name { font-weight: 600; font-size: 14px; }
 .vital .value { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; white-space: nowrap; }
 .vital .bar { position: relative; height: 6px; border-radius: 3px; background: var(--line); }
