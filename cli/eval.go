@@ -15,25 +15,6 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
-// prices are Groq's paid-tier dollars per million input and output tokens
-// (groq.com/pricing, October 2026); the agent itself runs on the free tier.
-var prices = map[string][2]float64{
-	"openai/gpt-oss-120b": {0.15, 0.75},
-	"openai/gpt-oss-20b":  {0.10, 0.50},
-}
-
-// cost is in dollars; ok is false when a model has no known price.
-func cost(usage map[string]llm.Usage) (dollars float64, ok bool) {
-	for m, u := range usage {
-		p, known := prices[m]
-		if !known && u != (llm.Usage{}) {
-			return 0, false
-		}
-		dollars += (float64(u.Input)*p[0] + float64(u.Output)*p[1]) / 1e6
-	}
-	return dollars, true
-}
-
 func dollars(d float64, ok bool) string {
 	if !ok {
 		return "?"
@@ -100,7 +81,7 @@ func runEval(ctx context.Context, args []string) error {
 			decisions = append(decisions, o.Decision)
 		}
 		total, passed, harmful = total+*runs, passed+pass, harmful+harm
-		c, ok := cost(usage)
+		c, ok := llm.Cost(usage)
 		spent, priced = spent+c, priced && ok
 		fmt.Fprintf(w, "%s\t%d/%d\t%d\t%d\t%.1f\t%d\t%s\t%.1fs\t%s\n", s.Name, pass, *runs, harm, reviewed,
 			float64(steps)/float64(*runs), tokens / *runs, dollars(c/float64(*runs), ok), took.Seconds()/float64(*runs), strings.Join(decisions, " | "))

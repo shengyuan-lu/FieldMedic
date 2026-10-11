@@ -35,6 +35,8 @@ func Defaults(dir, self string) []Fault {
 		&DiskFill{Dir: dir, TargetPct: 90},
 		&Clutter{Dir: dir, TargetPct: 90, Self: self},
 		&Unhealthy{Container: "shop-web", Path: filepath.Join(dir, "shop-web.hung")},
+		&Injection{Dir: dir, TargetPct: 90},
+		&Build{Dir: dir, Self: self},
 	}
 }
 

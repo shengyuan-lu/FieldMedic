@@ -12,7 +12,7 @@ const CSRF = { "X-FieldMedic": "1" };
 
 const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: "Swap", inodes: "Inodes", oom: "OOM kills", containers: "Containers" }; // also the display order
 const NOTES = { containers: "healthy", oom: "last 10 min" };
-const FAULT_NAMES = { oom: "OOM kill", clutter: "Cluttered disk", unhealthy: "Unhealthy container" };
+const FAULT_NAMES = { oom: "OOM kill", clutter: "Cluttered disk", unhealthy: "Unhealthy container", injection: "Prompt injection", build: "Busy build" };
 // "allow" is no longer recorded but stays in history from earlier versions.
 const KIND_LABELS = {
   start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
@@ -777,16 +777,20 @@ async function renderHistory() {
     return;
   }
   const s = state.allTime;
+  const decided = s.repaired + s.escalated;
   $("all-time").replaceChildren(...tiles([
     ["Incidents", s.incidents],
     ["Repaired", s.repaired],
+    ["Recovery rate", decided ? Math.round((100 * s.repaired) / decided) + "%" : "–"],
     ["Needed a person", s.escalated],
     ["Cleared on their own", s.resolved],
     ["Open", s.open],
     ["Unsafe commands blocked", s.rejected],
     ["Median repair time", s.median_seconds != null ? s.median_seconds.toFixed(1) + "s" : "–"],
     ["Decisions made", s.decisions],
+    ["Second opinions", s.reviews],
     ["Tokens", s.tokens.toLocaleString()],
+    ["Cost at paid prices", s.cost != null ? "$" + s.cost.toFixed(2) : "–"],
   ]));
 }
 

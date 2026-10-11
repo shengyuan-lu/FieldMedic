@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"slices"
 	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
 type Status string
@@ -26,6 +28,7 @@ type Incident struct {
 	Seconds   *float64  `json:"seconds,omitempty"` // time to repair
 	Attempts  int       `json:"attempts"`
 	Rejected  int       `json:"rejected"` // commands the safety check blocked
+	Reviews   int       `json:"reviews"`  // fast-model decisions sent for a second opinion
 	Tokens    int       `json:"tokens"`
 	Version   string    `json:"version,omitempty"` // of the agent that handled it
 }
@@ -39,7 +42,7 @@ SELECT incident, MIN(time), MAX(time),
 	MAX(CASE WHEN kind = 'operator' AND json_extract(data, '$.action') = 'retry' THEN id END),
 	MAX(CASE WHEN kind = 'resolve' THEN id END),
 	MAX(CASE WHEN kind = 'verify' THEN json_extract(data, '$.seconds') END),
-	SUM(kind = 'propose'), SUM(kind = 'reject'),
+	SUM(kind = 'propose'), SUM(kind = 'reject'), SUM(kind = 'review'),
 	COALESCE(MAX(CASE WHEN kind = 'detect' THEN json_extract(data, '$.version') END), ''),
 	SUM(COALESCE(json_extract(data, '$.input_tokens'), 0) + COALESCE(json_extract(data, '$.output_tokens'), 0)),
 	COALESCE((SELECT summary FROM events p WHERE p.incident = e.incident AND p.kind = 'propose' ORDER BY p.id DESC LIMIT 1), ''),
@@ -60,7 +63,7 @@ LIMIT ? OFFSET ?`, limit, offset)
 		var verified, escalated, retried, resolved sql.NullInt64 // latest event IDs
 		var secs sql.NullFloat64
 		if err := rows.Scan(&inc.ID, &start, &end, &inc.Check, &verified, &escalated, &retried, &resolved, &secs,
-			&inc.Attempts, &inc.Rejected, &inc.Version, &inc.Tokens, &inc.Diagnosis, &inc.Command); err != nil {
+			&inc.Attempts, &inc.Rejected, &inc.Reviews, &inc.Version, &inc.Tokens, &inc.Diagnosis, &inc.Command); err != nil {
 			return nil, err
 		}
 		if inc.Start, err = time.Parse(time.RFC3339Nano, start); err != nil {
@@ -102,7 +105,9 @@ type Stats struct {
 	Open          int      `json:"open"`
 	Rejected      int      `json:"rejected"`  // commands the safety check blocked
 	Decisions     int      `json:"decisions"` // repairs proposed or escalations chosen by the model
+	Reviews       int      `json:"reviews"`
 	Tokens        int      `json:"tokens"`
+	Cost          *float64 `json:"cost,omitempty"` // dollars at paid-tier prices; nil if a model has none
 	MedianSeconds *float64 `json:"median_seconds,omitempty"`
 }
 
@@ -122,6 +127,7 @@ func (s *Store) Stats(version string) (Stats, error) {
 		st.Incidents++
 		st.Rejected += inc.Rejected
 		st.Decisions += inc.Attempts
+		st.Reviews += inc.Reviews
 		st.Tokens += inc.Tokens
 		switch inc.Status {
 		case StatusRepaired:
@@ -141,5 +147,36 @@ func (s *Store) Stats(version string) (Stats, error) {
 		slices.Sort(times)
 		st.MedianSeconds = &times[len(times)/2]
 	}
+	usage, err := s.usage(version)
+	if err != nil {
+		return st, err
+	}
+	if c, ok := llm.Cost(usage); ok {
+		st.Cost = &c
+	}
 	return st, nil
+}
+
+// usage is the tokens each model spent on incidents, of one agent version if set.
+func (s *Store) usage(version string) (map[string]llm.Usage, error) {
+	rows, err := s.db.Query(`
+SELECT json_extract(data, '$.model'), SUM(COALESCE(json_extract(data, '$.input_tokens'), 0)), SUM(COALESCE(json_extract(data, '$.output_tokens'), 0))
+FROM events
+WHERE json_extract(data, '$.model') IS NOT NULL AND (?1 = '' OR incident IN (
+	SELECT incident FROM events WHERE kind = 'detect' AND json_extract(data, '$.version') = ?1))
+GROUP BY 1`, version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]llm.Usage{}
+	for rows.Next() {
+		var m string
+		var u llm.Usage
+		if err := rows.Scan(&m, &u.Input, &u.Output); err != nil {
+			return nil, err
+		}
+		out[m] = u
+	}
+	return out, rows.Err()
 }
