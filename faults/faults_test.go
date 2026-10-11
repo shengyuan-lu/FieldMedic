@@ -283,3 +283,35 @@ func TestInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRespawnComesBackUntilStopped(t *testing.T) {
+	r := &Respawn{Command: []string{"sleep", "30"}}
+	if err := r.Start(); err != nil || !r.Active() {
+		t.Fatalf("start: %v", err)
+	}
+	first := r.proc.cmd.Process.Pid
+	r.proc.cmd.Process.Kill() // what the agent does
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		r.mu.Lock()
+		back := r.proc.Active() && r.proc.cmd.Process.Pid != first
+		r.mu.Unlock()
+		if back {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !r.proc.Active() || r.proc.cmd.Process.Pid == first {
+		t.Fatal("didn't come back after being killed")
+	}
+	if err := r.Stop(); err != nil || r.Active() {
+		t.Fatalf("stop: %v", err)
+	}
+	time.Sleep(1500 * time.Millisecond) // past the restart delay
+	if r.proc.Active() {
+		t.Fatal("came back after Stop")
+	}
+	if err := r.Stop(); err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+}

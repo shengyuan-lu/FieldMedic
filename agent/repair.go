@@ -326,7 +326,7 @@ func (d *Doctor) decide(inc *incident, model string, dec Decision, took time.Dur
 	}
 	d.record(inc, events.Propose, dec.Diagnosis, data)
 	if dec.Escalate {
-		d.escalate(inc, "The model requested operator review: "+dec.Reason, &dec)
+		d.escalate(inc, "The model asked for human attention: "+dec.Reason, &dec)
 		return safety.Action{}, false
 	}
 	act, err := d.Policy.Check(dec.Command) // checked in the loop too; this is the last word

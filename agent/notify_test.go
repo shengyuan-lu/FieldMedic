@@ -3,24 +3,28 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/shengyuan-lu/fieldmedic/events"
 )
 
 var esc = Escalation{
-	Incident: 7, Check: "cpu", Reason: "The model requested operator review: dnf finishes on its own",
+	Incident: 7, Check: "cpu", Reason: "The model asked for human attention: dnf finishes on its own",
 	Diagnosis: "dnf makecache is refreshing metadata", NextSteps: []string{"Wait 5 minutes", "Check /var/log/dnf.log"},
 	History: []string{`attempt 1 ran "kill 42", but the alert persists`},
 }
 
 func TestMessage(t *testing.T) {
 	got := escalationText(esc, "http://localhost:8080/")
-	want := `FieldMedic incident 7 (cpu) needs an operator.
-The model requested operator review: dnf finishes on its own
+	want := `FieldMedic incident 7 (cpu) needs human attention.
+The model asked for human attention: dnf finishes on its own
 Diagnosis: dnf makecache is refreshing metadata
 Tried: attempt 1 ran "kill 42", but the alert persists
 Suggested next steps:
@@ -31,7 +35,7 @@ Dashboard: http://localhost:8080/#incident-7
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
-	if short := escalationText(Escalation{Incident: 1, Check: "disk", Reason: "r"}, ""); short != "FieldMedic incident 1 (disk) needs an operator.\nr\n" {
+	if short := escalationText(Escalation{Incident: 1, Check: "disk", Reason: "r"}, ""); short != "FieldMedic incident 1 (disk) needs human attention.\nr\n" {
 		t.Fatalf("minimal message: %q", short)
 	}
 }
@@ -105,7 +109,8 @@ func TestEmail(t *testing.T) {
 	}
 	to, _ := got["to"].([]any)
 	if auth != "Bearer re_test" || got["from"] != m.From || len(to) != 1 || to[0] != "ops@example.com" ||
-		got["subject"] != "FieldMedic incident 7 (cpu) needs an operator" || !strings.Contains(got["text"].(string), "#incident-7") {
+		got["subject"] != "FieldMedic: CPU incident 7 needs human attention" || !strings.Contains(got["text"].(string), "#incident-7") ||
+		!strings.Contains(got["html"].(string), `href="http://localhost:8080/#incident-7"`) {
 		t.Fatalf("auth %q, sent %v", auth, got)
 	}
 }
@@ -120,5 +125,63 @@ func TestEmailRejected(t *testing.T) {
 	err := Email{Key: "bad", To: "ops@example.com", URL: srv.URL, Backoff: time.Millisecond}.Send(context.Background(), esc)
 	if err == nil || !strings.Contains(err.Error(), "API key is invalid") || n.Load() != notifyAttempts {
 		t.Fatalf("got %v after %d requests", err, n.Load())
+	}
+}
+
+func TestEscalationEmail(t *testing.T) {
+	subject, html, err := escalationEmail(esc, "http://localhost:8080/")
+	if err != nil || subject != "FieldMedic: CPU incident 7 needs human attention" {
+		t.Fatalf("subject %q, %v", subject, err)
+	}
+	for _, want := range []string{
+		"Incident 7 &middot; CPU check", "dnf finishes on its own", "dnf makecache is refreshing metadata",
+		"attempt 1 ran &#34;kill 42&#34;, but the alert persists", ">1</span>", "Wait 5 minutes", ">2</span>", "Check /var/log/dnf.log",
+		`href="http://localhost:8080/#incident-7"`, "Open incident 7",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+
+	// Model text is escaped, and sections with nothing to say are left out.
+	_, html, _ = escalationEmail(Escalation{Incident: 2, Check: "disk", Reason: `<script>alert(1)</script>`}, "")
+	if strings.Contains(html, "<script>") || !strings.Contains(html, "&lt;script&gt;") {
+		t.Error("reason not escaped")
+	}
+	for _, absent := range []string{"Diagnosis", "What FieldMedic tried", "Suggested next steps", "Open incident"} {
+		if strings.Contains(html, absent) {
+			t.Errorf("empty section %q shown", absent)
+		}
+	}
+	if s, _, _ := escalationEmail(Escalation{Incident: 3, Check: "memory"}, ""); s != "FieldMedic: Memory incident 3 needs human attention" {
+		t.Errorf("subject %q", s)
+	}
+}
+
+type fakeNotifier struct {
+	err  error
+	sent []Escalation
+}
+
+func (f *fakeNotifier) Send(_ context.Context, e Escalation) error {
+	f.sent = append(f.sent, e)
+	return f.err
+}
+
+func TestNotifyAllTriesEveryChannel(t *testing.T) {
+	email, hook := &fakeNotifier{err: errors.New("API key is invalid")}, &fakeNotifier{}
+	var kinds, summaries []string
+	var data []map[string]any
+	NotifyAll([]Channel{{"email", email}, {"webhook", hook}}, func(k events.Kind, s string, d map[string]any) {
+		kinds, summaries, data = append(kinds, string(k)), append(summaries, s), append(data, d)
+	})(esc)
+	if len(email.sent) != 1 || len(hook.sent) != 1 {
+		t.Fatalf("sent email %d, webhook %d", len(email.sent), len(hook.sent))
+	}
+	if !slices.Equal(kinds, []string{"error", "notify"}) || summaries[0] != "Notification by email failed: API key is invalid" || summaries[1] != "Notified by webhook" {
+		t.Fatalf("recorded %v %q", kinds, summaries)
+	}
+	if data[0][events.KeyChannel] != "email" || data[0][events.KeyIncident] != 7 || data[1][events.KeyChannel] != "webhook" {
+		t.Fatalf("data %v", data)
 	}
 }

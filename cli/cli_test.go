@@ -97,3 +97,35 @@ func TestBadUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestNotifiers(t *testing.T) {
+	names := func() string {
+		var out []string
+		for _, c := range notifiers() {
+			out = append(out, c.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, k := range []string{"FIELDMEDIC_RESEND_KEY", "FIELDMEDIC_EMAIL_TO", "FIELDMEDIC_EMAIL_FROM", "FIELDMEDIC_ALERT_WEBHOOK"} {
+		t.Setenv(k, "")
+	}
+	if got := names(); got != "" {
+		t.Fatalf("nothing configured: %q", got)
+	}
+	t.Setenv("FIELDMEDIC_RESEND_KEY", "re_x")
+	if got := names(); got != "" {
+		t.Fatalf("a key without an address: %q", got)
+	}
+	t.Setenv("FIELDMEDIC_EMAIL_TO", "ops@example.com")
+	t.Setenv("FIELDMEDIC_ALERT_WEBHOOK", "https://hooks.example.com/x")
+	if got := names(); got != "email,webhook" {
+		t.Fatalf("both: %q", got)
+	}
+	if m := notifiers()[0].Notifier.(agent.Email); m.From != "FieldMedic <onboarding@resend.dev>" || m.To != "ops@example.com" || m.Key != "re_x" {
+		t.Fatalf("email %+v", m)
+	}
+	t.Setenv("FIELDMEDIC_EMAIL_FROM", "FieldMedic <alerts@example.com>")
+	if m := notifiers()[0].Notifier.(agent.Email); m.From != "FieldMedic <alerts@example.com>" {
+		t.Fatalf("from %q", m.From)
+	}
+}

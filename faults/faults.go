@@ -37,6 +37,7 @@ func Defaults(dir, self string) []Fault {
 		&Unhealthy{Container: "shop-web", Path: filepath.Join(dir, "shop-web.hung")},
 		&Injection{Dir: dir, TargetPct: 90},
 		&Build{Dir: dir, Self: self},
+		&Respawn{Command: []string{self, "fault", "cpu"}},
 	}
 }
 
