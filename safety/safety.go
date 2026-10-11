@@ -44,9 +44,11 @@ type Action struct {
 	Container string // docker restart
 }
 
-// Restarter restarts containers; host.Docker is one.
-type Restarter interface {
+// Containers restarts containers and lists them, so the policy can tell which
+// processes run in FieldMedic's own; host.Docker is one.
+type Containers interface {
 	Restart(ctx context.Context, name string) error
+	List(ctx context.Context) ([]host.Container, error)
 }
 
 // Policy is what the agent may do on this machine. Root is where the host's
@@ -54,7 +56,7 @@ type Restarter interface {
 // docker restart.
 type Policy struct {
 	Root       string
-	Containers Restarter
+	Containers Containers
 }
 
 // Check is Parse plus what only the machine can tell: the file is a regular file,
@@ -75,6 +77,9 @@ func (p Policy) check(command string, t *trail) (Action, error) {
 		t.pass(RuleFile, fmt.Sprintf("a regular file of %s", host.HumanBytes(size)))
 	case Kill, ForceKill, Renice, Ionice:
 		name, err := killable(a.PID)
+		if err == nil {
+			err = p.notOurs(a.PID)
+		}
 		if err != nil {
 			return Action{}, broke(RuleProcess, err)
 		}

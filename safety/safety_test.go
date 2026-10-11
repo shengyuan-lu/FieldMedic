@@ -2,11 +2,15 @@ package safety
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 // setup returns a root standing in for the host's filesystem, holding
@@ -91,7 +95,13 @@ func TestProtected(t *testing.T) {
 	}
 }
 
-type fakeRestarter struct{ restarted []string }
+type fakeRestarter struct {
+	restarted []string
+	list      []host.Container
+	err       error
+}
+
+func (f *fakeRestarter) List(context.Context) ([]host.Container, error) { return f.list, f.err }
 
 func (f *fakeRestarter) Restart(_ context.Context, name string) error {
 	f.restarted = append(f.restarted, name)
@@ -151,5 +161,41 @@ func TestExplain(t *testing.T) {
 	}
 	if want := []string{"only letters, digits, spaces and ./_+-", "truncate -s 0 is allowed", "/var/log/a.log", "a regular file of 4 B"}; !slices.Equal(why, want) {
 		t.Errorf("evidence %q, want %q", why, want)
+	}
+}
+
+func TestFieldMedicsOwnProcessesAreProtected(t *testing.T) {
+	proc = t.TempDir()
+	t.Cleanup(func() { proc = "/proc" })
+	ours, theirs, faults := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	for pid, cgroup := range map[int]string{
+		101: "0::/system.slice/docker-" + ours + ".scope\n",
+		102: "0::/system.slice/docker-" + theirs + ".scope\n",
+		103: "0::/user.slice/user-1000.slice/session-3.scope\n",
+		104: "0::/system.slice/docker-" + faults + ".scope\n",
+	} {
+		os.MkdirAll(filepath.Join(proc, strconv.Itoa(pid)), 0o755)
+		os.WriteFile(filepath.Join(proc, strconv.Itoa(pid), "cgroup"), []byte(cgroup), 0o644)
+	}
+	c := &fakeRestarter{list: []host.Container{{ID: ours, Name: "fieldmedic-caddy"}, {ID: theirs, Name: "shop-web"}, {ID: faults, Name: "fieldmedic-injector"}}}
+	p := Policy{Containers: c}
+	if err := p.notOurs(101); err == nil || !strings.Contains(err.Error(), "FieldMedic's fieldmedic-caddy container") {
+		t.Errorf("a process in FieldMedic's proxy: %v", err)
+	}
+	if err := p.notOurs(102); err != nil {
+		t.Errorf("a process in someone else's container: %v", err)
+	}
+	if err := p.notOurs(104); err != nil {
+		t.Errorf("an injected fault is there to be stopped: %v", err)
+	}
+	if err := p.notOurs(103); err != nil {
+		t.Errorf("a process outside any container: %v", err)
+	}
+	c.err = errors.New("proxy down")
+	if err := p.notOurs(102); err == nil {
+		t.Error("a container that can't be looked up should be refused")
+	}
+	if err := (Policy{}).notOurs(101); err != nil {
+		t.Errorf("without Docker access there's nothing to check: %v", err)
 	}
 }

@@ -16,6 +16,10 @@ docker image inspect "$image" &>/dev/null || docker pull -q "$image" >/dev/null
 docker network inspect fieldmedic &>/dev/null || docker network create fieldmedic >/dev/null
 
 # Files the containers read; a change to any of them counts as a config change.
+# Pulling images and restarting containers load the machine for a minute; ask
+# the running agent not to treat that as an incident.
+curl -fsS -m 5 -X POST -H 'X-FieldMedic: 1' 'localhost:7700/api/quiet?minutes=3&why=deploying' >/dev/null || true
+
 files_hash=$({ cat deploy/prometheus.yml deploy/alerts.yml deploy/grafana/* deploy/Caddyfile .env 2>/dev/null || true; } | sha256sum | cut -c1-16) # .env is optional
 
 # run NAME ARGS...: (re)create container NAME, attached to the fieldmedic network, logs

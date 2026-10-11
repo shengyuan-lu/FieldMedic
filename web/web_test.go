@@ -284,3 +284,16 @@ func TestEscalationEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestQuietNeedsRepairsAndSaneMinutes(t *testing.T) {
+	_, _, c := setup(t)
+	resp, err := http.Post(c.BaseURL+"/api/quiet?minutes=3", "", nil)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("without the header: %v %v", resp.StatusCode, err)
+	}
+	req, _ := http.NewRequest("POST", c.BaseURL+"/api/quiet?minutes=3", nil)
+	req.Header.Set(csrfHeader, "1")
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("repairs are off in this test agent: %d", resp.StatusCode)
+	}
+}

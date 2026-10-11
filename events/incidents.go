@@ -15,6 +15,7 @@ const (
 	StatusRepaired  Status = "repaired"
 	StatusEscalated Status = "escalated"
 	StatusResolved  Status = "resolved" // cleared without FieldMedic's fix
+	StatusClosed    Status = "closed"   // FieldMedic restarted before it finished
 )
 
 type Incident struct {
@@ -43,6 +44,7 @@ SELECT incident, MIN(time), MAX(time),
 	MAX(CASE WHEN kind = 'verify' THEN id END), MAX(CASE WHEN kind = 'escalate' THEN id END),
 	MAX(CASE WHEN kind = 'operator' AND json_extract(data, '$.action') = 'retry' THEN id END),
 	MAX(CASE WHEN kind = 'resolve' THEN id END),
+	MAX(CASE WHEN kind = 'resolve' AND json_extract(data, '$.restart') THEN id END),
 	MAX(CASE WHEN kind = 'verify' THEN json_extract(data, '$.seconds') END),
 	SUM(kind = 'propose'), SUM(kind = 'reject'), SUM(kind = 'review'),
 	COALESCE(MAX(CASE WHEN kind = 'detect' THEN json_extract(data, '$.version') END), ''),
@@ -62,9 +64,9 @@ LIMIT ? OFFSET ?`, limit, offset)
 	for rows.Next() {
 		var inc Incident
 		var start, end string
-		var verified, escalated, retried, resolved sql.NullInt64 // latest event IDs
+		var verified, escalated, retried, resolved, closed sql.NullInt64 // latest event IDs
 		var secs sql.NullFloat64
-		if err := rows.Scan(&inc.ID, &start, &end, &inc.Check, &verified, &escalated, &retried, &resolved, &secs,
+		if err := rows.Scan(&inc.ID, &start, &end, &inc.Check, &verified, &escalated, &retried, &resolved, &closed, &secs,
 			&inc.Attempts, &inc.Rejected, &inc.Reviews, &inc.Version, &inc.Tokens, &inc.Diagnosis, &inc.Command); err != nil {
 			return nil, err
 		}
@@ -74,7 +76,7 @@ LIMIT ? OFFSET ?`, limit, offset)
 		if inc.End, err = time.Parse(time.RFC3339Nano, end); err != nil {
 			return nil, err
 		}
-		inc.Status = status(verified.Int64, escalated.Int64, retried.Int64, resolved.Int64)
+		inc.Status = status(verified.Int64, escalated.Int64, retried.Int64, resolved.Int64, closed.Int64)
 		inc.unfinished = inc.Status == StatusOpen || inc.Status == StatusEscalated && resolved.Int64 < escalated.Int64
 		if secs.Valid {
 			inc.Seconds = &secs.Float64
@@ -93,14 +95,17 @@ func (s *Store) Unfinished() ([]Incident, error) {
 
 // status decides as the dashboard does (web/static/incidents.js): the latest of a
 // fix, an escalation and an operator's retry wins, and clearing on its own counts
-// only after the latest of them. Arguments are event IDs, 0 for none.
-func status(verified, escalated, retried, resolved int64) Status {
+// only after the latest of them, unless a restart closed it. Arguments are event
+// IDs, 0 for none.
+func status(verified, escalated, retried, resolved, closed int64) Status {
 	last := max(verified, escalated, retried)
 	switch {
 	case last > 0 && last == verified:
 		return StatusRepaired
 	case last > 0 && last == escalated:
 		return StatusEscalated
+	case resolved > last && resolved == closed:
+		return StatusClosed
 	case resolved > last:
 		return StatusResolved
 	}
@@ -112,6 +117,7 @@ type Stats struct {
 	Repaired      int      `json:"repaired"`
 	Escalated     int      `json:"escalated"`
 	Resolved      int      `json:"resolved"`
+	Closed        int      `json:"closed"` // by a restart
 	Open          int      `json:"open"`
 	Rejected      int      `json:"rejected"`  // commands the safety check blocked
 	Decisions     int      `json:"decisions"` // repairs proposed or escalations chosen by the model
@@ -149,6 +155,8 @@ func (s *Store) Stats(version string) (Stats, error) {
 			st.Escalated++
 		case StatusResolved:
 			st.Resolved++
+		case StatusClosed:
+			st.Closed++
 		case StatusOpen:
 			st.Open++
 		}

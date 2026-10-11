@@ -228,6 +228,11 @@ test("an investigation waiting on a second opinion is still under way", () => {
   assert.equal(repairTree(inc).length, 1);
 });
 
+test("an incident a restart closed isn't one that cleared on its own", () => {
+  const s = fold(ev(Kind.DETECT, { incident: 1 }), ev(Kind.RESOLVE, { incident: 1, restart: true }, "Closed when FieldMedic restarted"));
+  assert.equal(s.byId.get(1).status, Status.CLOSED);
+});
+
 test("layoutTree puts the alert first and joins steps with edges in order", () => {
   const t = layoutTree([{ attempt: 1, live: false, nodes: [step("probe", "filesystems"), step("candidate", "truncate -s 0 /var/log/a.log")] }], alertNode);
   assert.deepEqual(t.nodes.map((n) => [n.node.kind, n.x, n.y]), [

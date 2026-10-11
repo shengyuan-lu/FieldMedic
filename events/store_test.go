@@ -327,3 +327,21 @@ func TestPruneKeepsTheLatestIncident(t *testing.T) {
 		t.Fatalf("last incident %d, %v: numbering would start over", n, err)
 	}
 }
+
+func TestClosedByARestart(t *testing.T) {
+	s := open(t)
+	add(t, s, 1, 0, Detect, "cpu", inc(1, KeyCheck, "cpu"))
+	add(t, s, 2, 1, Resolve, "Closed when FieldMedic restarted", inc(1, KeyRestart, true))
+	add(t, s, 3, 2, Detect, "disk", inc(2, KeyCheck, "disk"))
+	add(t, s, 4, 3, Resolve, "Back under the limit", inc(2))
+	list, _ := s.Incidents(10, 0)
+	if list[0].Status != StatusResolved || list[1].Status != StatusClosed {
+		t.Fatalf("statuses %s, %s", list[1].Status, list[0].Status)
+	}
+	if st, _ := s.Stats(""); st.Closed != 1 || st.Resolved != 1 {
+		t.Fatalf("stats %+v", st)
+	}
+	if left, _ := s.Unfinished(); len(left) != 0 {
+		t.Fatalf("a closed incident is finished: %+v", left)
+	}
+}

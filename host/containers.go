@@ -19,6 +19,7 @@ import (
 )
 
 type Container struct {
+	ID       string    `json:"id,omitempty"`
 	Name     string    `json:"name"`
 	Image    string    `json:"image"`
 	State    string    `json:"state"`  // running, restarting, exited, ...
@@ -54,6 +55,7 @@ type Docker struct {
 // health check that runs every second. Restarts and Started need Details.
 func (c Docker) List(ctx context.Context) ([]Container, error) {
 	var list []struct {
+		ID     string `json:"Id"`
 		Names  []string
 		Image  string
 		State  string
@@ -64,7 +66,7 @@ func (c Docker) List(ctx context.Context) ([]Container, error) {
 	}
 	out := make([]Container, 0, len(list))
 	for _, l := range list {
-		ct := Container{Image: l.Image, State: l.State, Health: healthOf(l.Status)}
+		ct := Container{ID: l.ID, Image: l.Image, State: l.State, Health: healthOf(l.Status)}
 		if len(l.Names) > 0 {
 			ct.Name = strings.TrimPrefix(l.Names[0], "/")
 		}
