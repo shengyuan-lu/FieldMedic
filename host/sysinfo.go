@@ -3,6 +3,7 @@ package host
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -78,59 +79,99 @@ func parseMeminfo(r io.Reader) (Memory, error) {
 	return m, s.Err()
 }
 
+// CPUShare is how the CPUs spent a sample, in percent.
+type CPUShare struct{ User, System, IOWait, Steal, Idle float64 }
+
+// Busy is the share spent working, which leaves out idle and waiting on disk.
+func (c CPUShare) Busy() float64 { return 100 - c.Idle - c.IOWait }
+
 // CPUUsedPct samples /proc/stat twice and returns the busy share in between.
 func CPUUsedPct(ctx context.Context, sample time.Duration) (float64, error) {
-	a, err := readCPU()
+	c, _, err := SampleCPU(ctx, sample)
+	return c.Busy(), err
+}
+
+// SampleCPU samples /proc/stat twice and returns how the CPUs spent the time in
+// between, with the run queue at the end.
+func SampleCPU(ctx context.Context, sample time.Duration) (CPUShare, RunQueue, error) {
+	a, _, err := readStat()
 	if err != nil {
-		return 0, err
+		return CPUShare{}, RunQueue{}, err
 	}
 	select {
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return CPUShare{}, RunQueue{}, ctx.Err()
 	case <-time.After(sample):
 	}
-	b, err := readCPU()
+	b, q, err := readStat()
 	if err != nil {
-		return 0, err
+		return CPUShare{}, RunQueue{}, err
 	}
-	return pct(b.busy-a.busy, b.total-a.total), nil
+	return b.since(a), q, nil
 }
 
-type cpuTimes struct{ busy, total uint64 }
+// RunQueue is how many tasks are running or waiting for a CPU, and how many are
+// blocked, almost always on disk. Load averages count both.
+type RunQueue struct{ Running, Blocked int }
 
-func readCPU() (cpuTimes, error) {
+// cpuTimes are the aggregate "cpu" line's ticks: user nice system idle iowait irq softirq steal.
+type cpuTimes [8]uint64
+
+func (t cpuTimes) since(a cpuTimes) CPUShare {
+	var d cpuTimes
+	var total uint64
+	for i := range t {
+		d[i] = t[i] - a[i]
+		total += d[i]
+	}
+	return CPUShare{User: pct(d[0]+d[1], total), System: pct(d[2]+d[5]+d[6], total), Idle: pct(d[3], total),
+		IOWait: pct(d[4], total), Steal: pct(d[7], total)}
+}
+
+func readStat() (cpuTimes, RunQueue, error) {
 	f, err := os.Open("/proc/stat")
 	if err != nil {
-		return cpuTimes{}, err
+		return cpuTimes{}, RunQueue{}, err
 	}
 	defer f.Close()
-	return parseCPUStat(f)
+	return parseProcStat(f)
 }
 
-// parseCPUStat reads the aggregate "cpu" line: user nice system idle iowait irq softirq steal ...
-func parseCPUStat(r io.Reader) (cpuTimes, error) {
-	line, err := bufio.NewReader(r).ReadString('\n')
-	if err != nil && err != io.EOF {
-		return cpuTimes{}, err
-	}
-	f := strings.Fields(line)
-	if len(f) < 9 || f[0] != "cpu" {
-		return cpuTimes{}, fmt.Errorf("stat: unexpected first line %q", line)
-	}
+func parseProcStat(r io.Reader) (cpuTimes, RunQueue, error) {
 	var t cpuTimes
-	var idle uint64
-	for i, s := range f[1:9] {
-		v, err := strconv.ParseUint(s, 10, 64)
-		if err != nil {
-			return cpuTimes{}, err
+	var q RunQueue
+	s := bufio.NewScanner(r)
+	for first := true; s.Scan(); first = false {
+		f := strings.Fields(s.Text())
+		if first {
+			if len(f) < 9 || f[0] != "cpu" {
+				return t, q, fmt.Errorf("stat: unexpected first line %q", s.Text())
+			}
+			for i := range t {
+				v, err := strconv.ParseUint(f[i+1], 10, 64)
+				if err != nil {
+					return t, q, err
+				}
+				t[i] = v
+			}
+			continue
 		}
-		t.total += v
-		if i == 3 || i == 4 { // idle, iowait
-			idle += v
+		if len(f) == 2 && (f[0] == "procs_running" || f[0] == "procs_blocked") {
+			n, err := strconv.Atoi(f[1])
+			if err != nil {
+				return t, q, err
+			}
+			if f[0] == "procs_running" {
+				q.Running = n
+			} else {
+				q.Blocked = n
+			}
 		}
 	}
-	t.busy = t.total - idle
-	return t, nil
+	if s.Err() == nil && t == (cpuTimes{}) {
+		return t, q, errors.New("stat: empty")
+	}
+	return t, q, s.Err()
 }
 
 func pct(part, whole uint64) float64 {

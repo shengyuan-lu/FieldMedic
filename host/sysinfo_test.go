@@ -20,14 +20,19 @@ func TestParseMeminfo(t *testing.T) {
 }
 
 func TestParseCPUStat(t *testing.T) {
-	c, err := parseCPUStat(strings.NewReader("cpu  10 0 10 70 10 0 0 0 0 0\ncpu0 10 0 10 70 10 0 0 0 0 0\n"))
+	a, _, err := parseProcStat(strings.NewReader("cpu  10 0 10 70 10 0 0 0 0 0\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.total != 100 || c.busy != 20 {
-		t.Fatalf("got %+v", c)
+	b, q, err := parseProcStat(strings.NewReader("cpu  30 10 20 90 30 5 5 10 0 0\ncpu0 1 1 1 1 1 1 1 1\nintr 5\nprocs_running 3\nprocs_blocked 1\n"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := parseCPUStat(strings.NewReader("intr 1 2 3\n")); err == nil {
+	c := b.since(a)
+	if q != (RunQueue{Running: 3, Blocked: 1}) || c.User != 30 || c.System != 20 || c.Idle != 20 || c.IOWait != 20 || c.Steal != 10 || c.Busy() != 60 {
+		t.Fatalf("got %+v, %+v", c, q)
+	}
+	if _, _, err := parseProcStat(strings.NewReader("intr 1 2 3\n")); err == nil {
 		t.Fatal("want error for non-cpu line")
 	}
 }

@@ -25,10 +25,12 @@ type Tool struct {
 	Run         func(ctx context.Context, args json.RawMessage) (string, error)
 }
 
+const pressureTool = "pressure"
+
 // Tools returns the investigation tools over m. self is FieldMedic's PID (0 if none),
 // shown so the model doesn't try to stop it.
 func Tools(m host.Machine, self int) []Tool {
-	return []Tool{
+	tools := []Tool{
 		{
 			Name:        "list_processes",
 			Description: "Busiest processes with owner, state, CPU, memory, age, and whether FieldMedic may stop them.",
@@ -124,16 +126,23 @@ func Tools(m host.Machine, self int) []Tool {
 			}),
 		},
 		{
-			Name:        "load",
-			Description: "Load averages over 1, 5 and 15 minutes, against the number of cores.",
-			Params:      noParams,
-			Run: withArgs(func(context.Context, struct{}) (string, error) {
-				l, err := m.Load()
+			Name: "load",
+			Description: "Load averages over 1, 5 and 15 minutes against the number of cores, and over the last second " +
+				"how the CPUs spent their time and how many tasks were running or blocked. " +
+				"High load with idle CPUs and nothing blocked is short tasks piling up, not a busy machine.",
+			Params: noParams,
+			Run: withArgs(func(ctx context.Context, _ struct{}) (string, error) {
+				l, err := m.Load(ctx)
 				if err != nil {
 					return "", err
 				}
-				return fmt.Sprintf("load %.2f %.2f %.2f (1/5/15 min) on %d CPU(s); %.0f%% of capacity over 1 min\n",
-					l.Load1, l.Load5, l.Load15, l.CPUs, l.PerCPUPct()), nil
+				out := fmt.Sprintf("load %.2f %.2f %.2f (1/5/15 min) on %d CPU(s); %.0f%% of capacity over 1 min\n",
+					l.Load1, l.Load5, l.Load15, l.CPUs, l.PerCPUPct())
+				if c := l.CPU; c != nil {
+					out += fmt.Sprintf("last second: user %.0f%% system %.0f%% iowait %.0f%% steal %.0f%% idle %.0f%%; %d running, %d blocked\n",
+						c.User, c.System, c.IOWait, c.Steal, c.Idle, l.Queue.Running, l.Queue.Blocked)
+				}
+				return out, nil
 			}),
 		},
 		{
@@ -205,7 +214,7 @@ func Tools(m host.Machine, self int) []Tool {
 			}),
 		},
 		{
-			Name: "pressure",
+			Name: pressureTool,
 			Description: "How much running tasks waited for CPU, memory and disk I/O over the last 10, 60 and 300 seconds. " +
 				"Busy is fine while waits stay low; high waits mean the machine is suffering.",
 			Params: noParams,
@@ -386,6 +395,12 @@ func Tools(m host.Machine, self int) []Tool {
 			}),
 		},
 	}
+	// A kernel without pressure stall information answers every call with an
+	// error, so the model shouldn't be offered the tool.
+	if p, err := m.Pressure(); err != nil || len(p) == 0 {
+		tools = slices.DeleteFunc(tools, func(t Tool) bool { return t.Name == pressureTool })
+	}
+	return tools
 }
 
 // maxLine is how much of one log line the model sees.

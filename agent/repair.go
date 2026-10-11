@@ -291,10 +291,13 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 func (d *Doctor) decide(inc *incident, model string, dec Decision, took time.Duration, err error) (safety.Action, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.cur != inc {
-		return safety.Action{}, false // closed while we were investigating
-	}
 	data := decisionData(inc, model, dec, took)
+	if d.cur != inc { // closed while we were investigating
+		if dec.Usage != (llm.Usage{}) {
+			d.record(inc, events.Error, "Stopped investigating: the check went back under its limit", data) // so its tokens count
+		}
+		return safety.Action{}, false
+	}
 	if err != nil {
 		data[events.KeyError] = err.Error()
 		data[events.KeyFailure] = failure(err)
