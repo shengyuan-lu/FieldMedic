@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -53,7 +52,7 @@ func MetricTools(r MetricReader) []Tool {
 			if !ok {
 				return "", fmt.Errorf("no metric %q; choose one of %s", a.Metric, strings.Join(names, ", "))
 			}
-			span := time.Duration(min(cmp.Or(a.Minutes, defaultHistoryMinutes), maxHistoryMinutes)) * time.Minute
+			span := time.Duration(clamp(a.Minutes, defaultHistoryMinutes, maxHistoryMinutes)) * time.Minute
 			end := time.Now()
 			pts, err := r.Range(ctx, q, end.Add(-span), end, max(span/historyPoints, 15*time.Second))
 			if err != nil {

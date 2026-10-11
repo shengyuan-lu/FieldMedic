@@ -283,11 +283,11 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err != nil {
+		inc.ran = ""
 		d.failed(inc, dec.Command, err)
 		return
 	}
 	d.record(inc, events.Execute, "Ran "+dec.Command, map[string]any{events.KeyCommand: dec.Command})
-	inc.ran, inc.ranAt = dec.Command, d.now()
 }
 
 // decide records how the investigation ended and returns the action to run, if any.
@@ -339,12 +339,14 @@ func (d *Doctor) decide(inc *incident, model string, dec Decision, took time.Dur
 	}
 	act, err := d.Policy.Check(dec.Command) // checked in the loop too; this is the last word
 	if err == nil && !d.windows[inc.check].under.IsZero() {
+		inc.attempts-- // one good reading isn't the model's fault; ask again if the alert holds
 		err = errRecovered
 	}
 	if err != nil {
 		d.failed(inc, dec.Command, err)
 		return safety.Action{}, false
 	}
+	inc.ran, inc.ranAt = dec.Command, d.now() // so the incident closing during a slow command counts as a fix
 	return act, true
 }
 
