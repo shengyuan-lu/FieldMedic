@@ -611,7 +611,7 @@ func TestSecondOpinion(t *testing.T) {
 			if p := f.data[4]; p[events.KeyModel] != "strong" || p["attempt"] != 1 {
 				t.Fatalf("propose %v", p)
 			}
-			if b := f.briefings[1]; !strings.Contains(b, "A faster model (fast) concluded \""+fast.Diagnosis+"\"") ||
+			if b := f.briefings[1]; !strings.Contains(b, "A faster model (fast) investigated first. It concluded \""+fast.Diagnosis+"\"") ||
 				!strings.Contains(b, fast.Reason) || !strings.Contains(b, "Alert from the disk check") {
 				t.Fatalf("reviewer's briefing: %s", b)
 			}

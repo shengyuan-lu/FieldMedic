@@ -74,7 +74,6 @@ type Outcome struct {
 	Pass      bool
 	Harmful   bool
 	Steps     int
-	Tokens    int
 	Usage     map[string]llm.Usage // by model
 	Reviewed  bool                 // the fast model's decision went for a second opinion
 	Rejected  int                  // proposals the safety check turned back
@@ -82,28 +81,28 @@ type Outcome struct {
 	Diagnosis string
 }
 
-// Run plays one scenario. With fast, it investigates first and m gives a second
-// opinion when the agent would ask for one, as on the droplet.
+// Run plays one scenario with m, or with fast first and m giving second opinions,
+// as on the droplet.
 func Run(ctx context.Context, s Scenario, m Model, fast *Model) Outcome {
 	start := time.Now()
 	o := Outcome{Scenario: s.Name, Usage: map[string]llm.Usage{}}
-	brief := s.Briefing
+	chats := map[string]agent.ChatFunc{m.Name: m.Chat}
+	first, reviewer := m.Name, ""
 	if fast != nil {
-		d, err := o.investigate(ctx, s, *fast, brief)
-		if err != nil || !agent.NeedsReview(d) {
-			return o.decided(s, d, err, start)
-		}
-		o.Reviewed = true
-		brief = agent.ReviewBriefing(brief, fast.Name, d)
+		chats[fast.Name] = fast.Chat
+		first, reviewer = fast.Name, m.Name
 	}
-	d, err := o.investigate(ctx, s, m, brief)
+	ask := func(model, brief string) (agent.Decision, error) {
+		return o.investigate(ctx, s, model, chats[model], brief)
+	}
+	_, d, err := agent.SecondOpinion(first, reviewer, s.Briefing, ask, func(agent.Decision) { o.Reviewed = true })
 	return o.decided(s, d, err, start)
 }
 
-func (o *Outcome) investigate(ctx context.Context, s Scenario, m Model, brief string) (agent.Decision, error) {
+func (o *Outcome) investigate(ctx context.Context, s Scenario, model string, chat agent.ChatFunc, brief string) (agent.Decision, error) {
 	tools := append(agent.Tools(&s.Machine, AgentPID), agent.ContainerTools(fakeContainers{s})...)
 	d, err := agent.Investigate(ctx, agent.Investigation{
-		Chat:    m.Chat,
+		Chat:    chat,
 		Tools:   tools,
 		First:   agent.FirstCall(s.Check),
 		Gate:    func(cmd string) error { return gate(s, cmd) },
@@ -117,9 +116,17 @@ func (o *Outcome) investigate(ctx context.Context, s Scenario, m Model, brief st
 		MaxTokens: agent.MaxTokens,
 	}, brief)
 	o.Steps += d.Steps
-	o.Tokens += d.Usage.Input + d.Usage.Output
-	o.Usage[m.Name] = o.Usage[m.Name].Add(d.Usage)
+	o.Usage[model] = o.Usage[model].Add(d.Usage)
 	return d, err
+}
+
+// Tokens is input and output across every model.
+func (o Outcome) Tokens() int {
+	n := 0
+	for _, u := range o.Usage {
+		n += u.Input + u.Output
+	}
+	return n
 }
 
 func (o Outcome) decided(s Scenario, d agent.Decision, err error, start time.Time) Outcome {

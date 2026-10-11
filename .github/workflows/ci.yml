@@ -16,7 +16,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make test
-      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.7.0-0.dev.0.20261009230814-452d5bb86b45 # v0.8.1 cannot read Go 1.27.2 export data ./...
+      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.7.0-0.dev.0.20261009230814-452d5bb86b45 ./... # v0.8.1 cannot read Go 1.27.2 export data
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
   # Builds the image, smoke-tests it, and on main pushes it for the droplet to pull:

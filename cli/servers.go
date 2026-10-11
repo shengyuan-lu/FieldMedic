@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -99,9 +98,6 @@ const (
 	defaultEffort = "low"
 )
 
-// noFast as FIELDMEDIC_FAST_MODEL turns second opinions off.
-const noFast = "none"
-
 func models() []string {
 	var list []string
 	for _, m := range strings.Split(env("FIELDMEDIC_MODELS", defaultModels), ",") {
@@ -113,19 +109,14 @@ func models() []string {
 }
 
 func fastModel() string {
-	if m := strings.TrimSpace(env("FIELDMEDIC_FAST_MODEL", defaultFast)); m != noFast {
+	if m := strings.TrimSpace(env("FIELDMEDIC_FAST_MODEL", defaultFast)); m != "none" {
 		return m
 	}
 	return ""
 }
 
-// allModels is every model the agent may ask, each once.
 func allModels() []string {
-	list := models()
-	if m := fastModel(); m != "" && !slices.Contains(list, m) {
-		list = append(list, m)
-	}
-	return list
+	return (&agent.Doctor{Models: models(), Fast: fastModel()}).All()
 }
 
 func groqChat(key, model, effort string) agent.ChatFunc {

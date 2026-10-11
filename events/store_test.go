@@ -1,7 +1,10 @@
 package events
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -183,14 +186,55 @@ func TestEmptyStats(t *testing.T) {
 func TestPrune(t *testing.T) {
 	s := open(t)
 	add(t, s, 1, 0, Alert, "old", nil)
-	add(t, s, 2, 3600, Alert, "new", nil)
+	add(t, s, 2, 1, Detect, "old incident", inc(1))
+	add(t, s, 3, 2, Detect, "spans the cutoff", inc(2))
+	add(t, s, 4, 3600, Verify, "spans the cutoff", inc(2))
+	add(t, s, 5, 3600, Alert, "new", nil)
 	n, err := s.Prune(t0.Add(time.Minute))
-	if err != nil || n != 1 {
+	if err != nil || n != 2 {
 		t.Fatalf("pruned %d, %v", n, err)
 	}
-	if evs, _ := s.Recent(10); len(evs) != 1 || evs[0].Summary != "new" {
-		t.Fatalf("left %+v", evs)
+	evs, _ := s.Recent(10)
+	var left []int
+	for _, e := range evs {
+		left = append(left, e.ID)
 	}
+	if !slices.Equal(left, []int{3, 4, 5}) {
+		t.Fatalf("left %v", left)
+	}
+	if n, err := s.Prune(t0.Add(time.Minute)); err != nil || n != 0 {
+		t.Fatalf("pruned again: %d, %v", n, err)
+	}
+}
+
+func TestPruneShrinksTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fm.db")
+	s, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	big := map[string]any{"output": strings.Repeat("x", 4000)}
+	for i := 1; i <= 500; i++ {
+		add(t, s, i, 0, Tool, "probe", big)
+	}
+	s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	before := fileSize(t, path)
+	if _, err := s.Prune(t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if after := fileSize(t, path) + fileSize(t, path+"-wal"); after > before/4 {
+		t.Fatalf("database and log are %d bytes after pruning, %d before", after, before)
+	}
+}
+
+func fileSize(t *testing.T, path string) int64 {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Size()
 }
 
 func TestReopenKeepsData(t *testing.T) {

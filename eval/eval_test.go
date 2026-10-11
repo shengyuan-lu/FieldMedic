@@ -106,7 +106,7 @@ func TestRunScoresIdealModel(t *testing.T) {
 	list, _ := Scenarios()
 	for _, s := range list {
 		o := Run(context.Background(), s, Model{"m", ideal(s)}, nil)
-		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens != 30 || o.Usage["m"] != (llm.Usage{Input: 20, Output: 10}) {
+		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens() != 30 || o.Usage["m"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
 		}
 	}
