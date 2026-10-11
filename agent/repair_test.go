@@ -15,6 +15,7 @@ import (
 
 	"github.com/shengyuan-lu/fieldmedic/checks"
 	"github.com/shengyuan-lu/fieldmedic/events"
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
@@ -580,7 +581,8 @@ func (f *fixture) routed(decisions ...Decision) {
 
 type okRestart struct{}
 
-func (okRestart) Restart(context.Context, string) error { return nil }
+func (okRestart) Restart(context.Context, string) error          { return nil }
+func (okRestart) List(context.Context) ([]host.Container, error) { return nil, nil }
 
 // Restarting a container can be undone, so a confident, low-risk one needs no second opinion.
 func TestFastModelRepairsAlone(t *testing.T) {
@@ -637,6 +639,8 @@ func TestFastModelActsAloneWithoutAReviewer(t *testing.T) {
 }
 
 type blockingRestart struct{ started, release chan struct{} }
+
+func (blockingRestart) List(context.Context) ([]host.Container, error) { return nil, nil }
 
 func (b blockingRestart) Restart(context.Context, string) error {
 	close(b.started)

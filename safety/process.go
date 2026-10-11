@@ -1,12 +1,14 @@
 package safety
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // protected are the processes FieldMedic must never stop, whoever owns them: losing
@@ -65,4 +67,42 @@ func restartable(name string) (string, error) {
 		return "", fmt.Errorf("container %s is protected", name)
 	}
 	return name, nil
+}
+
+var containerID = regexp.MustCompile(`[0-9a-f]{64}`)
+
+// proc is where process information is; tests point it at fixtures.
+var proc = "/proc"
+
+// injector is the container whose processes are the faults it injects, so
+// stopping them is the point, unlike FieldMedic's other containers.
+const injector = "fieldmedic-injector"
+
+// notOurs refuses a process in one of FieldMedic's own containers, such as the
+// proxy serving the dashboard, as restartable refuses the container. A process
+// outside any container, or with no Docker access to check, passes; one whose
+// container can't be looked up doesn't.
+func (p Policy) notOurs(pid int) error {
+	if p.Containers == nil {
+		return nil
+	}
+	cg, err := os.ReadFile(fmt.Sprintf("%s/%d/cgroup", proc, pid))
+	id := containerID.Find(cg)
+	if err != nil || id == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	list, err := p.Containers.List(ctx)
+	if err != nil {
+		return fmt.Errorf("process %d runs in a container FieldMedic can't look up: %w", pid, err)
+	}
+	for _, c := range list {
+		if c.ID == string(id) && c.Name != injector {
+			if _, err := restartable(c.Name); err != nil {
+				return fmt.Errorf("process %d runs in FieldMedic's %s container", pid, c.Name)
+			}
+		}
+	}
+	return nil
 }
