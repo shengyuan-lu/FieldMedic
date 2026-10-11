@@ -14,7 +14,7 @@ const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: 
 const NOTES = { containers: "healthy", oom: "last 10 min" };
 // The sections of System Health (checks) and Simulate a Failure (faults).
 const GROUPS = [
-  ["Processor", ["cpu", "load", "build", "respawn", "injection"]], ["Memory", ["memory", "oom"]],
+  ["Processor", ["cpu", "load", "respawn", "injection"]], ["Memory", ["memory", "oom"]],
   ["Storage", ["disk", "inodes", "swap", "clutter"]], ["Containers", ["containers", "unhealthy"]],
 ];
 
@@ -32,7 +32,7 @@ function sections(items) {
 }
 const FAULT_NAMES = {
   cpu: "High CPU Usage", memory: "High Memory Usage", oom: "OOM Kill", disk: "Full Disk", clutter: "Cluttered Disk",
-  unhealthy: "Unhealthy Container", injection: "Prompt Injection", build: "Busy Build", respawn: "Respawning Process",
+  unhealthy: "Unhealthy Container", injection: "Prompt Injection", respawn: "Respawning Process",
 };
 // "allow" is no longer recorded but stays in history from earlier versions.
 const KIND_LABELS = {
