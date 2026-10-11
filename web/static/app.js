@@ -14,7 +14,7 @@ const NAMES = { cpu: "CPU", memory: "Memory", disk: "Disk", load: "Load", swap: 
 const NOTES = { containers: "healthy", oom: "last 10 min" };
 // System Health's sections; a check not listed goes under Other.
 const GROUPS = [["Processor", ["cpu", "load"]], ["Memory", ["memory", "oom"]], ["Storage", ["disk", "inodes", "swap"]], ["Containers", ["containers"]]];
-const FAULT_NAMES = { oom: "OOM kill", clutter: "Cluttered disk", unhealthy: "Unhealthy container", injection: "Prompt injection", build: "Busy build" };
+const FAULT_NAMES = { oom: "OOM kill", clutter: "Cluttered disk", unhealthy: "Unhealthy container", injection: "Prompt injection", build: "Busy build", respawn: "Respawning process" };
 // "allow" is no longer recorded but stays in history from earlier versions.
 const KIND_LABELS = {
   start: "Agent started", observe: "Reading", alert: "Alert", error: "Error", inject: "Fault started", recover: "Recovered",
@@ -542,12 +542,17 @@ function treeView(inc) {
 // proofView is a command and the safety check's verdict on each rule, in order.
 function proofView(cmd, checks) {
   const box = el("div", "proof");
+  box.append(commandCode(cmd));
+  if (checks) box.append(checklist(checks), el("p", "muted small", proofSummary(checks)));
+  return box;
+}
+
+// commandCode is a command with its verb, options and target in their own colors.
+function commandCode(cmd) {
   const { verb, flags, target } = anatomy(cmd);
   const code = el("code", "anatomy");
   code.append(el("span", "verb", verb), flags && " ", flags && el("span", "flags", flags), target && " ", target && el("span", "target", target));
-  box.append(code);
-  if (checks) box.append(checklist(checks), el("p", "muted small", proofSummary(checks)));
-  return box;
+  return code;
 }
 
 // checklist is each rule the safety check verified, with what showed it held or why it broke.
@@ -594,7 +599,7 @@ function attemptView(a, n, inc, live = false) {
     const proof = el("div", "proof");
     if (a.decision?.checks) proof.append(checklist(a.decision.checks));
     tl.append(entry("checked", "Passed the safety check", a.decision?.time, proof),
-      entry("ran", "Ran the command", a.ranAt, el("code", "", a.decision?.command || "")));
+      entry("ran", "Ran the command", a.ranAt, commandCode(a.decision?.command || "")));
   }
   if (a.runError) tl.append(entry("error", "The command failed", "", el("p", "small", a.runError)));
   if (a.outcome === Outcome.FIXED) tl.append(entry("verified", "Verified", a.verifiedAt, el("p", "good small", "✓ " + a.verify)));

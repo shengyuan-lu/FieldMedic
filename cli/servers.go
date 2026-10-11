@@ -167,36 +167,21 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 		},
 	}
 	if n := notifiers(); len(n) > 0 {
-		d.Notify = func(e agent.Escalation) {
-			for _, c := range n {
-				data := map[string]any{events.KeyIncident: e.Incident, events.KeyChannel: c.name}
-				if err := c.Send(context.Background(), e); err != nil {
-					data[events.KeyError] = err.Error()
-					a.Record(events.Error, "Operator notification by "+c.name+" failed: "+err.Error(), data)
-					continue
-				}
-				a.Record(events.Notify, "Operator notified by "+c.name, data)
-			}
-		}
+		d.Notify = agent.NotifyAll(n, a.Record)
 	}
 	return d
 }
 
-type channel struct {
-	name string
-	agent.Notifier
-}
-
-// notifiers are the ways to reach an operator that the environment configures.
-func notifiers() []channel {
+// notifiers are the ways to reach a person that the environment configures.
+func notifiers() []agent.Channel {
 	dashboard := os.Getenv("FIELDMEDIC_DASHBOARD_URL")
-	var list []channel
+	var list []agent.Channel
 	if key, to := os.Getenv("FIELDMEDIC_RESEND_KEY"), os.Getenv("FIELDMEDIC_EMAIL_TO"); key != "" && to != "" {
 		from := env("FIELDMEDIC_EMAIL_FROM", "FieldMedic <onboarding@resend.dev>")
-		list = append(list, channel{"email", agent.Email{Key: key, From: from, To: to, Dashboard: dashboard}})
+		list = append(list, agent.Channel{Name: "email", Notifier: agent.Email{Key: key, From: from, To: to, Dashboard: dashboard}})
 	}
 	if url := os.Getenv("FIELDMEDIC_ALERT_WEBHOOK"); url != "" {
-		list = append(list, channel{"webhook", agent.Webhook{URL: url, Dashboard: dashboard}})
+		list = append(list, agent.Channel{Name: "webhook", Notifier: agent.Webhook{URL: url, Dashboard: dashboard}})
 	}
 	return list
 }

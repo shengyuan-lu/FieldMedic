@@ -10,18 +10,41 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/jsonhttp"
 )
 
 // notifyAttempts is how many times each notifier tries to deliver an escalation.
 const notifyAttempts = 3
 
-// Notifier tells an operator about an escalation.
+// Notifier tells a person about an escalation.
 type Notifier interface {
 	Send(ctx context.Context, e Escalation) error
 }
 
-// Webhook tells an operator when FieldMedic escalates. The body works for Slack
+// Channel is a named way to reach a person, such as "email".
+type Channel struct {
+	Name string
+	Notifier
+}
+
+// NotifyAll returns a Doctor.Notify that tries every channel, so one failing
+// doesn't keep the others quiet, and records how each went.
+func NotifyAll(channels []Channel, record RecordFunc) func(Escalation) {
+	return func(e Escalation) {
+		for _, c := range channels {
+			data := map[string]any{events.KeyIncident: e.Incident, events.KeyChannel: c.Name}
+			if err := c.Send(context.Background(), e); err != nil {
+				data[events.KeyError] = err.Error()
+				record(events.Error, "Notification by "+c.Name+" failed: "+err.Error(), data)
+				continue
+			}
+			record(events.Notify, "Notified by "+c.Name, data)
+		}
+	}
+}
+
+// Webhook tells a person when FieldMedic escalates. The body works for Slack
 // ("text") and Discord ("content") as is, and carries the escalation as JSON for
 // anything else.
 type Webhook struct {
@@ -33,29 +56,6 @@ type Webhook struct {
 func (w Webhook) Send(ctx context.Context, e Escalation) error {
 	text := escalationText(e, w.Dashboard)
 	return postJSON(ctx, w.URL, "", map[string]any{"text": text, "content": text, "escalation": e}, w.Backoff)
-}
-
-// ResendURL is Resend's send-email endpoint. Email goes over HTTPS because cloud
-// providers commonly block outbound SMTP, as DigitalOcean does.
-const ResendURL = "https://api.resend.com/emails"
-
-// Email sends escalations through Resend's API.
-type Email struct {
-	Key       string // Resend API key
-	From, To  string
-	Dashboard string        // linked from the message; optional
-	URL       string        // ResendURL if empty
-	Backoff   time.Duration // as for Webhook
-}
-
-func (m Email) Send(ctx context.Context, e Escalation) error {
-	msg := map[string]any{
-		"from":    m.From,
-		"to":      []string{m.To},
-		"subject": fmt.Sprintf("FieldMedic incident %d (%s) needs an operator", e.Incident, e.Check),
-		"text":    escalationText(e, m.Dashboard),
-	}
-	return postJSON(ctx, cmp.Or(m.URL, ResendURL), m.Key, msg, m.Backoff)
 }
 
 // postJSON posts v to url, with key as a bearer token if set, retrying failures
@@ -94,10 +94,10 @@ func post(ctx context.Context, url, key string, body []byte) error {
 	return jsonhttp.Do(req, nil)
 }
 
-// escalationText is the escalation as text an operator can act on.
+// escalationText is the escalation as text a person can act on.
 func escalationText(e Escalation, dashboard string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "FieldMedic incident %d (%s) needs an operator.\n%s\n", e.Incident, e.Check, e.Reason)
+	fmt.Fprintf(&b, "FieldMedic incident %d (%s) needs human attention.\n%s\n", e.Incident, e.Check, e.Reason)
 	if e.Diagnosis != "" {
 		fmt.Fprintf(&b, "Diagnosis: %s\n", e.Diagnosis)
 	}
@@ -111,7 +111,11 @@ func escalationText(e Escalation, dashboard string) string {
 		}
 	}
 	if dashboard != "" {
-		fmt.Fprintf(&b, "Dashboard: %s/#incident-%d\n", strings.TrimRight(dashboard, "/"), e.Incident)
+		fmt.Fprintf(&b, "Dashboard: %s\n", incidentURL(dashboard, e.Incident))
 	}
 	return b.String()
+}
+
+func incidentURL(dashboard string, id int) string {
+	return fmt.Sprintf("%s/#incident-%d", strings.TrimRight(dashboard, "/"), id)
 }

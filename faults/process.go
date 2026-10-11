@@ -50,6 +50,13 @@ func (p *Process) Start() error {
 	return nil
 }
 
+// exited is closed when the current child exits.
+func (p *Process) exited() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.done
+}
+
 // Active is true while the child runs; the agent may have stopped it.
 func (p *Process) Active() bool {
 	p.mu.Lock()
