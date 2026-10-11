@@ -98,6 +98,9 @@ func post(ctx context.Context, url, key string, body []byte) error {
 func escalationText(e Escalation, dashboard string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "FieldMedic incident %d (%s) needs human attention.\n%s\n", e.Incident, e.Check, e.Reason)
+	if e.Reading != "" {
+		fmt.Fprintf(&b, "Now: %s\n", e.Reading)
+	}
 	if e.Diagnosis != "" {
 		fmt.Fprintf(&b, "Diagnosis: %s\n", e.Diagnosis)
 	}

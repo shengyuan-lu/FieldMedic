@@ -33,6 +33,10 @@
     <div style="margin-top:4px; font-size:15px; line-height:1.5; color:#7f1d1d;">{{.Reason}}</div>
   </div>
 
+  {{if .Reading}}
+  <div style="margin-top:12px; font-size:14px; color:#334155;"><b>Now:</b> {{.Reading}}</div>
+  {{end}}
+
   {{if .Diagnosis}}
   <div style="margin-top:20px; font-size:12px; color:#64748b; font-weight:700; text-transform:uppercase; letter-spacing:.05em;">Diagnosis</div>
   <div style="margin-top:4px; font-size:15px; line-height:1.5;">{{.Diagnosis}}</div>
@@ -41,6 +45,14 @@
   {{if .History}}
   <div style="margin-top:20px; font-size:12px; color:#64748b; font-weight:700; text-transform:uppercase; letter-spacing:.05em;">What FieldMedic tried</div>
   {{range .History}}<div style="margin-top:8px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:14px; line-height:1.5; color:#334155;">{{.}}</div>{{end}}
+  {{end}}
+
+  {{if .Findings}}
+  <div style="margin-top:20px; font-size:12px; color:#64748b; font-weight:700; text-transform:uppercase; letter-spacing:.05em;">What FieldMedic looked at</div>
+  {{range .Findings}}
+  <div style="margin-top:8px; font-size:13px; font-weight:700; font-family:ui-monospace, Menlo, Consolas, monospace; color:#1d4ed8;">{{.Tool}}</div>
+  <pre style="margin:4px 0 0; padding:10px 12px; background:#0f172a; color:#e2e8f0; border-radius:8px; font-size:12px; line-height:1.5; font-family:ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word;">{{.Output}}</pre>
+  {{end}}
   {{end}}
 
   {{if .NextSteps}}

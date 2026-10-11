@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"strings"
 	"time"
 )
 
@@ -39,6 +40,19 @@ var checkNames = map[string]string{"cpu": "CPU", "memory": "Memory", "disk": "Di
 
 func checkName(check string) string { return cmp.Or(checkNames[check], check) }
 
+// finding is one tool the model ran and what it saw.
+type finding struct{ Tool, Output string }
+
+// findings splits Evidence entries, "tool {args}:\noutput", for the email.
+func findings(evidence []string) []finding {
+	var out []finding
+	for _, ev := range evidence {
+		tool, output, _ := strings.Cut(ev, ":\n")
+		out = append(out, finding{strings.TrimSuffix(tool, " {}"), output})
+	}
+	return out
+}
+
 //go:embed email.html
 var emailHTML string
 
@@ -50,7 +64,8 @@ func escalationEmail(e Escalation, dashboard string) (subject, html string, err 
 		Escalation
 		CheckName string
 		Link      string
-	}{e, checkName(e.Check), ""}
+		Findings  []finding
+	}{e, checkName(e.Check), "", findings(e.Evidence)}
 	if dashboard != "" {
 		data.Link = incidentURL(dashboard, e.Incident)
 	}

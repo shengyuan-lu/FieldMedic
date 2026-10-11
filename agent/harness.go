@@ -103,15 +103,16 @@ func Investigate(ctx context.Context, cfg Investigation, briefing string) (Decis
 		tools[t.Name] = t
 		defs = append(defs, llm.Tool{Name: t.Name, Description: t.Description, Parameters: t.Params})
 	}
+	var evidence []string
 	if c := cfg.First; c != nil {
 		if t, ok := tools[c.Tool]; ok {
 			out := runAndRecord(ctx, cfg, t, json.RawMessage(c.Args), "", true)
 			briefing += fmt.Sprintf("\nAlready collected, %s %s:\n%s", c.Tool, c.Args, trim(out, maxOutput))
+			evidence = append(evidence, fmt.Sprintf("%s %s:\n%s", c.Tool, c.Args, trim(out, maxEventOut)))
 		}
 	}
 	msgs := []llm.Message{{Role: llm.System, Content: prompt(cfg.Restart)}, {Role: llm.User, Content: briefing}}
 	var usage llm.Usage
-	var evidence []string
 	for step := 1; step <= cfg.MaxSteps; step++ {
 		reply, u, err := cfg.Chat(ctx, msgs, defs)
 		usage = usage.Add(u)

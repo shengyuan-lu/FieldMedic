@@ -690,3 +690,20 @@ func TestShutdownIsNotAnOutage(t *testing.T) {
 		t.Fatalf("summary %q, a down until %v, notified %v", f.summaries[1], f.d.downUntil["a"], f.notified)
 	}
 }
+
+func TestEscalationCarriesTheReadingAndEvidence(t *testing.T) {
+	var evidence []string
+	for i := range 6 {
+		evidence = append(evidence, fmt.Sprintf("probe%d {}:\nout%d", i, i))
+	}
+	f := newFixture(t, Decision{Escalate: true, Diagnosis: "unclear", Reason: "no safe fix", Evidence: evidence})
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 96)
+	if len(f.notified) != 1 {
+		t.Fatalf("notified %v", f.notified)
+	}
+	e := f.notified[0]
+	if e.Reading != "Disk / 96.0% used" || !slices.Equal(e.Evidence, evidence[2:]) {
+		t.Fatalf("reading %q, evidence %q", e.Reading, e.Evidence)
+	}
+}
