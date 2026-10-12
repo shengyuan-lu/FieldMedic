@@ -55,6 +55,7 @@ In `/home/fieldmedic/fieldmedic/.env` on the droplet:
 | `GROQ_API_KEY` | Turns on repairs; without it the agent only watches |
 | `FIELDMEDIC_MODELS` | Models in fallback order (default `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b`) |
 | `FIELDMEDIC_FAST_MODEL` | Investigates first; a stronger model reviews risky or unsure decisions (default `openai/gpt-oss-20b`; `none` turns it off) |
+| `FIELDMEDIC_ROUTING` | `risk` routes on each command's risk as FieldMedic assesses it from the machine, instead of the model's own rating (off by default) |
 | `FIELDMEDIC_REASONING_EFFORT` | `low` (default), `medium` or `high` |
 | `FIELDMEDIC_DASHBOARD_USERS` | Who may make changes, as `<name>:<password>,…`; sessions last 30 days |
 | `FIELDMEDIC_RESEND_KEY`, `FIELDMEDIC_EMAIL_TO` | Emails escalations through Resend; `FIELDMEDIC_EMAIL_FROM` defaults to `onboarding@resend.dev`, which only reaches the Resend account's own address |

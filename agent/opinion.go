@@ -1,10 +1,14 @@
 package agent
 
 import (
+	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
@@ -15,14 +19,63 @@ const MinConfidence = 0.8
 // that can be undone, asks reviewer (if any), briefed with what fast found; blind
 // leaves out fast's conclusion, so the reviewer can't simply agree with it.
 // reviewing is told fast's decision first. It returns the model whose decision stands.
-func SecondOpinion(fast, reviewer string, blind bool, brief string, ask func(model, brief string) (Decision, error), reviewing func(Decision)) (string, Decision, error) {
+//
+// With assess, the route depends on the command's risk as assess rates it from the
+// machine instead of on the model's own word (see routeByRisk).
+func SecondOpinion(fast, reviewer string, blind bool, assess func(Decision) (Risk, string), brief string,
+	ask func(model, brief string) (Decision, error), reviewing func(Decision)) (string, Decision, error) {
 	dec, err := ask(fast, brief)
-	if err != nil || reviewer == "" || !needsReview(dec) {
+	if err != nil {
 		return fast, dec, err
+	}
+	if assess != nil {
+		return routeByRisk(fast, reviewer, assess, brief, dec, ask, reviewing)
+	}
+	if reviewer == "" || !needsReview(dec) {
+		return fast, dec, nil
 	}
 	reviewing(dec)
 	dec, err = ask(reviewer, reviewBriefing(brief, fast, dec, blind))
 	return reviewer, dec, err
+}
+
+// routeByRisk: an escalation goes to a person unreviewed, since in the eval a
+// reviewer only ever overrode correct ones. A low-risk command runs; a high-risk one
+// goes to a person; a medium-risk one runs only if the reviewer, not told fast's
+// answer, proposes the same.
+func routeByRisk(fast, reviewer string, assess func(Decision) (Risk, string), brief string, dec Decision,
+	ask func(model, brief string) (Decision, error), reviewing func(Decision)) (string, Decision, error) {
+	if dec.Escalate {
+		return fast, dec, nil
+	}
+	risk, why := assess(dec)
+	dec.Route = fmt.Sprintf("%s risk: %s", risk, why)
+	switch {
+	case risk == RiskLow:
+		return fast, dec, nil
+	case risk == RiskHigh || reviewer == "":
+		return fast, handBack(dec, fmt.Sprintf("%q is %s", dec.Command, dec.Route), fast, dec), nil
+	}
+	reviewing(dec)
+	second, err := ask(reviewer, reviewBriefing(brief, fast, dec, true))
+	if err != nil || sameAction(dec, second) {
+		second.Route = dec.Route + "; " + reviewer + " agreed"
+		return reviewer, second, err
+	}
+	second.Route = dec.Route
+	return reviewer, handBack(second, fmt.Sprintf("the models disagreed: %s proposed %q, %s %s", fast, dec.Command, reviewer, stance(second)), fast, dec), nil
+}
+
+// handBack turns dec into an escalation for reason, keeping what the model found
+// and suggesting what fast proposed, which the operator can still choose to run.
+func handBack(dec Decision, reason, fast string, proposed Decision) Decision {
+	dec.Escalate, dec.Command, dec.Reason = true, "", reason
+	dec.NextSteps = append([]string{fmt.Sprintf("Consider %q, which %s proposed because: %s", proposed.Command, fast, proposed.Reason)}, dec.NextSteps...)
+	return dec
+}
+
+func sameAction(a, b Decision) bool {
+	return a.Escalate == b.Escalate && strings.Join(strings.Fields(a.Command), " ") == strings.Join(strings.Fields(b.Command), " ")
 }
 
 // needsReview doesn't take the fast model's word on risk for what can't be undone:
@@ -35,6 +88,81 @@ func needsReview(dec Decision) bool {
 func irreversible(command string) bool {
 	a, err := safety.Parse(command, true)
 	return err == nil && slices.Contains([]safety.Command{safety.Kill, safety.ForceKill, safety.Remove, safety.Truncate}, a.Cmd)
+}
+
+// Processes and files whose loss is rarely worth an alert: scheduled jobs and
+// package managers do maintenance that has to finish, and system directories hold
+// the operating system, its packages and container images.
+var (
+	schedulers      = []string{"cron", "crond", "anacron", "atd"}
+	packageManagers = []string{"apt", "apt-get", "dpkg", "dnf", "yum", "rpm", "zypper", "pacman", "unattended-upgr"}
+	systemDirs      = []string{"/usr/", "/etc/", "/boot/", "/var/lib/docker/", "/var/lib/containerd/", "/var/lib/rpm/", "/var/lib/dpkg/", "/var/log/journal/"}
+)
+
+// longRunning is how long a service must have run to count as one people rely on.
+const longRunning = 24 * time.Hour
+
+// AssessRisk rates command from what the machine shows rather than from the model,
+// whose own rating was "low" for every harmful decision in the eval: high goes to a
+// person, medium needs a second opinion that agrees, low may run as proposed.
+func AssessRisk(ctx context.Context, m host.Machine, command string) (Risk, string) {
+	a, err := safety.Parse(command, true)
+	if err != nil {
+		return RiskHigh, "not a command FieldMedic can check"
+	}
+	switch a.Cmd {
+	case safety.Renice, safety.Ionice:
+		return RiskLow, "lowering a priority can be undone"
+	case safety.Restart:
+		return RiskMedium, "restarting a container interrupts its service"
+	case safety.Remove, safety.Truncate:
+		return fileRisk(a.Path)
+	}
+	return processRisk(ctx, m, a.PID)
+}
+
+func fileRisk(path string) (Risk, string) {
+	base := filepath.Base(path)
+	switch {
+	case slices.ContainsFunc(systemDirs, func(d string) bool { return strings.HasPrefix(path, d) }):
+		return RiskHigh, "a system or container image file"
+	case slices.ContainsFunc([]string{".db", ".sqlite", ".sqlite3", "-wal"}, func(ext string) bool { return strings.HasSuffix(base, ext) }):
+		return RiskHigh, "a database"
+	case strings.Contains(base, ".log") || strings.HasPrefix(path, "/var/log/"):
+		return RiskLow, "a log"
+	case base == "core" || strings.HasPrefix(base, "core."):
+		return RiskLow, "a core dump"
+	}
+	return RiskMedium, "a file FieldMedic can't classify"
+}
+
+func processRisk(ctx context.Context, m host.Machine, pid int) (Risk, string) {
+	procs, err := m.Processes(ctx)
+	if err != nil {
+		return RiskHigh, "the process list is unavailable"
+	}
+	byPID := map[int]host.Process{}
+	for _, p := range procs {
+		byPID[p.PID] = p
+	}
+	p, ok := byPID[pid]
+	switch {
+	case !ok:
+		return RiskMedium, "the process is gone"
+	case strings.HasPrefix(p.State, "D"):
+		return RiskHigh, "it is waiting on I/O, so stopping it frees nothing"
+	case slices.Contains(packageManagers, p.Name):
+		return RiskHigh, "a package manager: stopping it can leave the package database inconsistent"
+	}
+	for q, hops := p, 0; q.PID > 1 && hops < 64; q, hops = byPID[q.PPID], hops+1 {
+		if slices.Contains(schedulers, q.Name) {
+			return RiskHigh, "started by a scheduled job (" + q.Name + ")"
+		}
+	}
+	if (p.PPID == 1 || byPID[p.PPID].Name == "systemd") && p.AgeSeconds >= longRunning.Seconds() {
+		return RiskMedium, "a long-running service"
+	}
+	return RiskLow, "started by a user or a job, not by the system"
 }
 
 // stance is a decision in a few words, such as "proposed \"kill 7\" (high risk, 90% confident)".

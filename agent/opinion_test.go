@@ -1,10 +1,13 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 func TestSecondOpinionRouting(t *testing.T) {
@@ -34,7 +37,7 @@ func TestSecondOpinionRouting(t *testing.T) {
 				}
 				return sure, nil
 			}
-			model, _, err := SecondOpinion("fast", c.reviewer, false, "Alert.\n", ask, func(Decision) { reviewed = true })
+			model, _, err := SecondOpinion("fast", c.reviewer, false, nil, "Alert.\n", ask, func(Decision) { reviewed = true })
 			if !slices.Equal(asked, c.want) || model != c.want[len(c.want)-1] || reviewed != (len(c.want) == 2) || err != c.err {
 				t.Fatalf("asked %v, decided by %s, reviewed %v, err %v", asked, model, reviewed, err)
 			}
@@ -57,7 +60,7 @@ func TestBlindSecondOpinion(t *testing.T) {
 		brief = b
 		return risky, nil
 	}
-	SecondOpinion("fast", "strong", true, "Alert.\n", ask, func(Decision) {})
+	SecondOpinion("fast", "strong", true, nil, "Alert.\n", ask, func(Decision) {})
 	if !strings.Contains(brief, "pid=7 cpu=99%") || !strings.Contains(brief, "left out") {
 		t.Fatalf("a blind reviewer still gets the evidence: %s", brief)
 	}
@@ -65,5 +68,92 @@ func TestBlindSecondOpinion(t *testing.T) {
 		if strings.Contains(brief, leak) {
 			t.Errorf("blind briefing gives away %q: %s", leak, brief)
 		}
+	}
+}
+
+func TestAssessRisk(t *testing.T) {
+	day := longRunning.Seconds()
+	m := &host.Snapshot{Procs: []host.Process{
+		{PID: 1, Name: "systemd"},
+		{PID: 10, PPID: 1, Name: "crond", AgeSeconds: 9 * day},
+		{PID: 11, PPID: 10, Name: "backup.sh", AgeSeconds: 600},
+		{PID: 12, PPID: 11, Name: "tar", AgeSeconds: 590},
+		{PID: 20, PPID: 1, Name: "dnf", User: "root", AgeSeconds: 45},
+		{PID: 30, PPID: 1, Name: "node", User: "app", AgeSeconds: 9 * day},
+		{PID: 40, PPID: 1, Name: "bash", AgeSeconds: 9 * day},
+		{PID: 41, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000},
+		{PID: 50, PPID: 40, Name: "rsync", State: "D", AgeSeconds: 300},
+	}}
+	for cmd, want := range map[string]Risk{
+		"kill 41":                          RiskLow, // a user's runaway script
+		"kill -9 41":                       RiskLow,
+		"kill 30":                          RiskMedium, // a long-running service
+		"kill 20":                          RiskHigh,   // a package manager
+		"kill 12":                          RiskHigh,   // under cron
+		"kill 50":                          RiskHigh,   // waiting on I/O
+		"kill 999":                         RiskMedium, // gone
+		"renice -n 10 -p 12":               RiskLow,    // can be undone, even under cron
+		"docker restart web":               RiskMedium,
+		"truncate -s 0 /srv/app/debug.log": RiskLow,
+		"truncate -s 0 /var/lib/fieldmedic/faults/runaway.log":    RiskLow, // a log, wherever it lives
+		"rm /var/log/nginx/access.log.3":                          RiskLow,
+		"rm /srv/shop/crash/core.4242":                            RiskLow,
+		"rm /srv/app/data.db":                                     RiskHigh,
+		"truncate -s 0 /var/log/journal/abc/system.journal":       RiskHigh,
+		"rm /var/lib/docker/overlay2/3f2a/diff/usr/lib/libbig.so": RiskHigh,
+		"rm /etc/app.conf":                                        RiskHigh,
+		"rm /srv/app/blob.bin":                                    RiskMedium,
+		"reboot":                                                  RiskHigh,
+	} {
+		if got, why := AssessRisk(context.Background(), m, cmd); got != want || why == "" {
+			t.Errorf("%q: %s (%s), want %s", cmd, got, why, want)
+		}
+	}
+}
+
+func TestRiskRouting(t *testing.T) {
+	kill := Decision{Diagnosis: "runaway", Command: "kill 7", Confidence: 0.9, Risk: RiskLow, Reason: "it loops"}
+	escalate := Decision{Diagnosis: "unclear", Escalate: true, Reason: "no idea"}
+	for name, c := range map[string]struct {
+		risk     Risk
+		fast     Decision
+		second   Decision // the reviewer's answer
+		reviewer string
+		asked    []string
+		action   string // the command that stands, or "escalate"
+		reason   string // in the escalation's reason
+	}{
+		"low runs":                 {risk: RiskLow, fast: kill, reviewer: "strong", asked: []string{"fast"}, action: "kill 7"},
+		"high goes to a person":    {risk: RiskHigh, fast: kill, reviewer: "strong", asked: []string{"fast"}, action: "escalate", reason: `"kill 7" is high risk: why`},
+		"medium, agreed":           {risk: RiskMedium, fast: kill, second: kill, reviewer: "strong", asked: []string{"fast", "strong"}, action: "kill 7"},
+		"medium, disagreed":        {risk: RiskMedium, fast: kill, second: escalate, reviewer: "strong", asked: []string{"fast", "strong"}, action: "escalate", reason: "the models disagreed"},
+		"medium, no reviewer":      {risk: RiskMedium, fast: kill, asked: []string{"fast"}, action: "escalate", reason: "is medium risk"},
+		"an escalation unreviewed": {risk: RiskLow, fast: escalate, reviewer: "strong", asked: []string{"fast"}, action: "escalate", reason: "no idea"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked, briefs []string
+			ask := func(model, brief string) (Decision, error) {
+				asked, briefs = append(asked, model), append(briefs, brief)
+				if model == "fast" {
+					return c.fast, nil
+				}
+				return c.second, nil
+			}
+			assess := func(Decision) (Risk, string) { return c.risk, "why" }
+			_, dec, err := SecondOpinion("fast", c.reviewer, false, assess, "Alert.\n", ask, func(Decision) {})
+			action := dec.Command
+			if dec.Escalate {
+				action = "escalate"
+			}
+			if err != nil || !slices.Equal(asked, c.asked) || action != c.action || !strings.Contains(dec.Reason, c.reason) {
+				t.Fatalf("asked %v, got %q (%s), err %v", asked, action, dec.Reason, err)
+			}
+			if action == "escalate" && !c.fast.Escalate && (len(dec.NextSteps) == 0 || !strings.Contains(dec.NextSteps[0], `"kill 7"`)) {
+				t.Fatalf("an escalation should still suggest what the model proposed: %v", dec.NextSteps)
+			}
+			if len(briefs) == 2 && strings.Contains(briefs[1], "kill 7") {
+				t.Fatalf("a medium-risk reviewer must not see the fast model's answer: %s", briefs[1])
+			}
+		})
 	}
 }

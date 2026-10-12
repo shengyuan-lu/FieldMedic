@@ -63,6 +63,7 @@ const (
 	KeyConfidence = "confidence"
 	KeyRisk       = "risk"
 	KeyNextSteps  = "next_steps"
+	KeyRoute      = "route" // the assessed risk that decided a decision's route
 	KeyThinking   = "thinking"
 	KeySteps      = "steps"
 	KeyLatencyMS  = "latency_ms"

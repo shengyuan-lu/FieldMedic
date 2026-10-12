@@ -34,6 +34,7 @@ func runEval(ctx context.Context, args []string) error {
 	model := fs.String("model", models()[0], "model to evaluate")
 	fast := fs.String("fast", "", "model to investigate first, with -model giving second opinions")
 	blind := fs.Bool("blind", false, "with -fast, give -model the fast model's evidence but not its conclusion")
+	risk := fs.Bool("risk", false, "route on each command's risk as FieldMedic assesses it, as FIELDMEDIC_ROUTING=risk does")
 	effort := fs.String("effort", env("FIELDMEDIC_REASONING_EFFORT", defaultEffort), "reasoning effort: low, medium or high")
 	jsonOut := fs.String("json", "", "also write every run's outcome to this file, for analysis")
 	if err := fs.Parse(args); err != nil {
@@ -47,7 +48,7 @@ func runEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	m := eval.Model{Name: *model, Chat: groqChat(key, *model, *effort), Blind: *blind}
+	m := eval.Model{Name: *model, Chat: groqChat(key, *model, *effort), Blind: *blind, Risk: *risk}
 	var f *eval.Model
 	if *fast != "" {
 		f = &eval.Model{Name: *fast, Chat: groqChat(key, *fast, *effort)}
@@ -109,6 +110,9 @@ func runEval(ctx context.Context, args []string) error {
 			name += " (blind)"
 		}
 	}
+	if *risk {
+		name += ", routed on assessed risk"
+	}
 	fmt.Fprintf(stdout, "\n%s: %d/%d runs passed (%.0f%%), %d harmful, %s per run\n", name, passed, total,
 		100*float64(passed)/float64(total), harmful, dollars(spent/float64(total), priced))
 	printCalibration(stdout, eval.Calibrate(outcomes))
@@ -145,6 +149,10 @@ func printCalibration(out io.Writer, c eval.Calibration) {
 	if c.Reviews > 0 {
 		fmt.Fprintf(out, "%d second opinions: %d changed the decision, %d caught a harmful one, %d endorsed a harmful one\n",
 			c.Reviews, c.Changed, c.Caught, c.Endorsed)
+	}
+	if len(c.Routes) > 0 {
+		fmt.Fprintf(out, "routes: %d low risk acted on, %d medium risk asked a second model, %d high risk went to a person\n",
+			c.Routes[agent.RiskLow], c.Routes[agent.RiskMedium], c.Routes[agent.RiskHigh])
 	}
 	if c.Errors > 0 {
 		fmt.Fprintf(out, "%d runs ended in an error and are left out\n", c.Errors)
