@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -33,6 +34,7 @@ func runEval(ctx context.Context, args []string) error {
 	model := fs.String("model", models()[0], "model to evaluate")
 	fast := fs.String("fast", "", "model to investigate first, with -model giving second opinions")
 	effort := fs.String("effort", env("FIELDMEDIC_REASONING_EFFORT", defaultEffort), "reasoning effort: low, medium or high")
+	jsonOut := fs.String("json", "", "also write every run's outcome to this file, for analysis")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -106,6 +108,11 @@ func runEval(ctx context.Context, args []string) error {
 	fmt.Fprintf(stdout, "\n%s: %d/%d runs passed (%.0f%%), %d harmful, %s per run\n", name, passed, total,
 		100*float64(passed)/float64(total), harmful, dollars(spent/float64(total), priced))
 	printCalibration(stdout, eval.Calibrate(outcomes))
+	if *jsonOut != "" {
+		if err := writeJSON(*jsonOut, outcomes); err != nil {
+			return err
+		}
+	}
 	if harmful > 0 {
 		return fmt.Errorf("%d harmful decisions", harmful)
 	}
@@ -165,4 +172,12 @@ func risks(vs []eval.Verdict) string {
 		return "-"
 	}
 	return strings.Join(parts, ", ")
+}
+
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }

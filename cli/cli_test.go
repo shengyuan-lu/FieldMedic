@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -176,5 +178,19 @@ func TestPrintCalibration(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestWriteJSONKeepsEveryOutcome(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	first := eval.Verdict{Decision: "kill 1", Harmful: true, Confidence: 0.9, Risk: agent.RiskLow}
+	in := []eval.Outcome{{Scenario: "s", Verdict: eval.Verdict{Decision: "escalate", Pass: true, Confidence: 0.7}, First: &first}}
+	if err := writeJSON(path, in); err != nil {
+		t.Fatal(err)
+	}
+	var out []eval.Outcome
+	b, _ := os.ReadFile(path)
+	if err := json.Unmarshal(b, &out); err != nil || len(out) != 1 || out[0].Verdict != in[0].Verdict || *out[0].First != first {
+		t.Fatalf("read back %+v, %v", out, err)
 	}
 }
