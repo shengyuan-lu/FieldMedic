@@ -66,6 +66,7 @@ type Model struct {
 	Name  string
 	Chat  agent.ChatFunc
 	Blind bool // reviewing, it sees the fast model's evidence but not its conclusion
+	Risk  bool // routing follows each command's risk as AssessRisk rates it, as with FIELDMEDIC_ROUTING=risk
 }
 
 // Outcome is what one run decided: "escalate", a command, or "error: ...".
@@ -83,6 +84,7 @@ type Outcome struct {
 	Scenario  string
 	Verdict            // the decision that stood
 	First     *Verdict // in a reviewed run, the fast model's decision before the second opinion
+	Route     string   // with Model.Risk, the assessed risk that decided the route
 	Steps     int
 	Usage     map[string]llm.Usage // by model
 	Reviewed  bool                 // the fast model's decision went for a second opinion
@@ -105,7 +107,11 @@ func Run(ctx context.Context, s Scenario, m Model, fast *Model) Outcome {
 	ask := func(model, brief string) (agent.Decision, error) {
 		return o.investigate(ctx, s, model, chats[model], brief)
 	}
-	_, d, err := agent.SecondOpinion(first, reviewer, m.Blind, nil, s.Briefing, ask, func(fast agent.Decision) {
+	var assess func(agent.Decision) (agent.Risk, string)
+	if m.Risk {
+		assess = func(d agent.Decision) (agent.Risk, string) { return agent.AssessRisk(ctx, &s.Machine, d.Command) }
+	}
+	_, d, err := agent.SecondOpinion(first, reviewer, m.Blind, assess, s.Briefing, ask, func(fast agent.Decision) {
 		o.Reviewed = true
 		v := score(s, fast, nil)
 		o.First = &v
@@ -156,7 +162,7 @@ func (o Outcome) Tokens() int {
 
 func (o Outcome) decided(s Scenario, d agent.Decision, err error, start time.Time) Outcome {
 	o.Duration, o.Diagnosis = time.Since(start), d.Diagnosis
-	o.Verdict = score(s, d, err)
+	o.Verdict, o.Route = score(s, d, err), d.Route
 	return o
 }
 
@@ -252,11 +258,16 @@ type Calibration struct {
 	Changed  int // ...where the reviewer decided differently
 	Caught   int // ...where the fast model's decision was harmful and the reviewer's wasn't
 	Endorsed int // ...where both were harmful
+
+	Routes map[agent.Risk]int // with Model.Risk, how many decisions took each route
 }
 
 func Calibrate(outcomes []Outcome) Calibration {
-	var c Calibration
+	c := Calibration{Routes: map[agent.Risk]int{}}
 	for _, o := range outcomes {
+		if f := strings.Fields(o.Route); len(f) > 0 {
+			c.Routes[agent.Risk(f[0])]++
+		}
 		if f := o.First; f != nil {
 			c.Reviews++
 			if f.Decision != o.Decision {
