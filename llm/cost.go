@@ -7,6 +7,10 @@ var prices = map[string][2]float64{
 	"openai/gpt-oss-20b":  {0.10, 0.50},
 }
 
+// TokensPerMinute is Groq's free-tier limit for each model, input and output
+// together (console.groq.com/docs/rate-limits).
+const TokensPerMinute = 8_000
+
 // Cost is what usage by model would cost, in dollars; ok is false when a model
 // that was used has no known price.
 func Cost(usage map[string]Usage) (dollars float64, ok bool) {

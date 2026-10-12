@@ -238,7 +238,7 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		return dec, err
 	}
 	fast := model
-	model, dec, err := SecondOpinion(fast, reviewer, brief, ask, func(first Decision) {
+	model, dec, err := SecondOpinion(fast, reviewer, false, brief, ask, func(first Decision) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.cur == inc {

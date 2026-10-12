@@ -34,7 +34,7 @@ func TestSecondOpinionRouting(t *testing.T) {
 				}
 				return sure, nil
 			}
-			model, _, err := SecondOpinion("fast", c.reviewer, "Alert.\n", ask, func(Decision) { reviewed = true })
+			model, _, err := SecondOpinion("fast", c.reviewer, false, "Alert.\n", ask, func(Decision) { reviewed = true })
 			if !slices.Equal(asked, c.want) || model != c.want[len(c.want)-1] || reviewed != (len(c.want) == 2) || err != c.err {
 				t.Fatalf("asked %v, decided by %s, reviewed %v, err %v", asked, model, reviewed, err)
 			}
@@ -43,5 +43,27 @@ func TestSecondOpinionRouting(t *testing.T) {
 				t.Fatalf("reviewer's briefing: %s", briefs[1])
 			}
 		})
+	}
+}
+
+func TestBlindSecondOpinion(t *testing.T) {
+	risky := Decision{Diagnosis: "a runaway loop", Command: "kill 7", Confidence: 0.9, Risk: RiskMedium, Reason: "it spins",
+		Evidence: []string{"list_processes {}:\npid=7 cpu=99%"}}
+	var brief string
+	ask := func(model, b string) (Decision, error) {
+		if model == "fast" {
+			return risky, nil
+		}
+		brief = b
+		return risky, nil
+	}
+	SecondOpinion("fast", "strong", true, "Alert.\n", ask, func(Decision) {})
+	if !strings.Contains(brief, "pid=7 cpu=99%") || !strings.Contains(brief, "left out") {
+		t.Fatalf("a blind reviewer still gets the evidence: %s", brief)
+	}
+	for _, leak := range []string{"kill 7", "runaway loop", "it spins", "90%", "medium"} {
+		if strings.Contains(brief, leak) {
+			t.Errorf("blind briefing gives away %q: %s", leak, brief)
+		}
 	}
 }

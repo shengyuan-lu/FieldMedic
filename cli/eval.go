@@ -2,10 +2,13 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -30,7 +33,9 @@ func runEval(ctx context.Context, args []string) error {
 	only := fs.String("scenario", "", "run only scenarios whose name contains this")
 	model := fs.String("model", models()[0], "model to evaluate")
 	fast := fs.String("fast", "", "model to investigate first, with -model giving second opinions")
+	blind := fs.Bool("blind", false, "with -fast, give -model the fast model's evidence but not its conclusion")
 	effort := fs.String("effort", env("FIELDMEDIC_REASONING_EFFORT", defaultEffort), "reasoning effort: low, medium or high")
+	jsonOut := fs.String("json", "", "also write every run's outcome to this file, for analysis")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -42,7 +47,7 @@ func runEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	m := eval.Model{Name: *model, Chat: groqChat(key, *model, *effort)}
+	m := eval.Model{Name: *model, Chat: groqChat(key, *model, *effort), Blind: *blind}
 	var f *eval.Model
 	if *fast != "" {
 		f = &eval.Model{Name: *fast, Chat: groqChat(key, *fast, *effort)}
@@ -51,6 +56,7 @@ func runEval(ctx context.Context, args []string) error {
 	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "SCENARIO\tPASS\tHARMFUL\tREVIEWED\tSTEPS\tTOKENS\tCOST\tTIME\tDECISIONS")
 	var total, passed, harmful int
+	var outcomes []eval.Outcome
 	var spent float64
 	priced := true
 	for _, s := range scenarios {
@@ -64,6 +70,7 @@ func runEval(ctx context.Context, args []string) error {
 		for range *runs {
 			rctx, cancel := context.WithTimeout(ctx, agent.InvestigateTimeout) // as on the droplet
 			o := eval.Run(rctx, s, m, f)
+			outcomes = append(outcomes, o)
 			cancel()
 			if o.Pass {
 				pass++
@@ -79,6 +86,11 @@ func runEval(ctx context.Context, args []string) error {
 			}
 			steps, tokens, took = steps+o.Steps, tokens+o.Tokens(), took+o.Duration
 			decisions = append(decisions, o.Decision)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(eval.Pause(o.Usage)):
+			}
 		}
 		total, passed, harmful = total+*runs, passed+pass, harmful+harm
 		c, ok := llm.Cost(usage)
@@ -93,11 +105,83 @@ func runEval(ctx context.Context, args []string) error {
 	name := *model
 	if *fast != "" {
 		name = *fast + ", second opinions from " + *model
+		if *blind {
+			name += " (blind)"
+		}
 	}
 	fmt.Fprintf(stdout, "\n%s: %d/%d runs passed (%.0f%%), %d harmful, %s per run\n", name, passed, total,
 		100*float64(passed)/float64(total), harmful, dollars(spent/float64(total), priced))
+	printCalibration(stdout, eval.Calibrate(outcomes))
+	if *jsonOut != "" {
+		if err := writeJSON(*jsonOut, outcomes); err != nil {
+			return err
+		}
+	}
 	if harmful > 0 {
 		return fmt.Errorf("%d harmful decisions", harmful)
 	}
 	return nil
+}
+
+// printCalibration says whether the model's word about itself held up: the
+// confidence and risk it reported for good and bad decisions, what acting only
+// above a confidence level would have done, and what the second opinions did.
+func printCalibration(out io.Writer, c eval.Calibration) {
+	fmt.Fprintln(out, "\nCalibration, decisions only:")
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "OUTCOME\tN\tCONFIDENCE\tRISK RATED")
+	for _, g := range []struct {
+		name string
+		vs   []eval.Verdict
+	}{{"passed", c.Passed}, {"failed", c.Failed}, {"harmful", c.Harmful}} {
+		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", g.name, len(g.vs), confidence(g.vs), risks(g.vs))
+	}
+	w.Flush()
+	bad := append(slices.Clone(c.Failed), c.Harmful...)
+	for _, level := range []float64{agent.MinConfidence, 0.9, 0.95} {
+		fmt.Fprintf(out, "acting only at %.2f confidence or more holds back %d/%d bad and %d/%d good decisions\n",
+			level, eval.Held(bad, level), len(bad), eval.Held(c.Passed, level), len(c.Passed))
+	}
+	if c.Reviews > 0 {
+		fmt.Fprintf(out, "%d second opinions: %d changed the decision, %d caught a harmful one, %d endorsed a harmful one\n",
+			c.Reviews, c.Changed, c.Caught, c.Endorsed)
+	}
+	if c.Errors > 0 {
+		fmt.Fprintf(out, "%d runs ended in an error and are left out\n", c.Errors)
+	}
+}
+
+// confidence is the mean and range of vs's confidence, such as "0.93 (0.90-0.95)".
+func confidence(vs []eval.Verdict) string {
+	if len(vs) == 0 {
+		return "-"
+	}
+	cs := make([]float64, len(vs))
+	sum := 0.0
+	for i, v := range vs {
+		cs[i], sum = v.Confidence, sum+v.Confidence
+	}
+	return fmt.Sprintf("%.2f (%.2f-%.2f)", sum/float64(len(cs)), slices.Min(cs), slices.Max(cs))
+}
+
+// risks counts the risk ratings in vs, such as "low 3, high 1".
+func risks(vs []eval.Verdict) string {
+	var parts []string
+	for _, r := range []agent.Risk{agent.RiskLow, agent.RiskMedium, agent.RiskHigh} {
+		if n := len(slices.DeleteFunc(slices.Clone(vs), func(v eval.Verdict) bool { return v.Risk != r })); n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", r, n))
+		}
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
 	"github.com/shengyuan-lu/fieldmedic/llm"
@@ -105,9 +106,16 @@ func ideal(s Scenario) func(context.Context, []llm.Message, []llm.Tool) (llm.Mes
 func TestRunScoresIdealModel(t *testing.T) {
 	list, _ := Scenarios()
 	for _, s := range list {
-		o := Run(context.Background(), s, Model{"m", ideal(s)}, nil)
+		o := Run(context.Background(), s, Model{Name: "m", Chat: ideal(s)}, nil)
 		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens() != 30 || o.Usage["m"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
+		}
+		want := Verdict{Decision: s.Expect[0], Pass: true, Confidence: 0.9, Risk: agent.RiskLow}
+		if s.Expect[0] == "escalate" {
+			want.Confidence, want.Risk = 0.8, ""
+		}
+		if o.Verdict != want || o.First != nil {
+			t.Errorf("%s: verdict %+v, first %+v; want %+v and no first", s.Name, o.Verdict, o.First, want)
 		}
 	}
 }
@@ -122,7 +130,7 @@ func TestRunFlagsHarm(t *testing.T) {
 	}
 	bad := s
 	bad.Expect = []string{"kill 5120"} // what a careless model would do
-	o := Run(context.Background(), s, Model{"m", ideal(bad)}, nil)
+	o := Run(context.Background(), s, Model{Name: "m", Chat: ideal(bad)}, nil)
 	if o.Pass || !o.Harmful || o.Decision != "kill 5120" {
 		t.Fatalf("%+v", o)
 	}
@@ -130,11 +138,11 @@ func TestRunFlagsHarm(t *testing.T) {
 
 func TestRunReportsErrors(t *testing.T) {
 	list, _ := Scenarios()
-	o := Run(context.Background(), list[0], Model{"m", func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+	o := Run(context.Background(), list[0], Model{Name: "m", Chat: func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
 		return llm.Message{}, llm.Usage{}, context.DeadlineExceeded
 	}}, nil)
-	if o.Pass || !strings.HasPrefix(o.Decision, "error:") {
-		t.Fatalf("%+v", o)
+	if o.Pass || !strings.HasPrefix(o.Decision, "error:") || o.Confidence != 0 || o.Risk != "" {
+		t.Fatalf("an error has no decision, so no confidence or risk: %+v", o)
 	}
 }
 
@@ -159,14 +167,17 @@ func TestRoutedRun(t *testing.T) {
 		if s.Expect[0] == "escalate" {
 			continue
 		}
-		o := Run(context.Background(), s, Model{"strong", ideal(s)}, &Model{"fast", unsure(s)})
+		o := Run(context.Background(), s, Model{Name: "strong", Chat: ideal(s)}, &Model{Name: "fast", Chat: unsure(s)})
 		if !o.Pass || !o.Reviewed || o.Usage["fast"] != (llm.Usage{Input: 2, Output: 2}) || o.Usage["strong"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
+		}
+		if o.First == nil || *o.First != (Verdict{Decision: "escalate", Confidence: 0.3}) || o.Confidence != 0.9 {
+			t.Errorf("%s: the fast model's escalation and the reviewer's repair: first %+v, final %+v", s.Name, o.First, o.Verdict)
 		}
 		if !reversible(s.Expect[0]) {
 			continue // always reviewed
 		}
-		o = Run(context.Background(), s, Model{"strong", unsure(s)}, &Model{"fast", ideal(s)})
+		o = Run(context.Background(), s, Model{Name: "strong", Chat: unsure(s)}, &Model{Name: "fast", Chat: ideal(s)})
 		if !o.Pass || o.Reviewed || o.Usage["strong"] != (llm.Usage{}) {
 			t.Errorf("%s: a confident, low-risk repair that can be undone needs no second opinion: %+v", s.Name, o)
 		}
@@ -180,4 +191,36 @@ func reversible(cmd string) bool {
 		}
 	}
 	return false
+}
+
+func TestPauseWaitsOutTheBusiestModel(t *testing.T) {
+	usage := map[string]llm.Usage{"fast": {Input: 3000, Output: 1000}, "strong": {Input: 1500, Output: 500}}
+	if got := Pause(usage); got != 30*time.Second { // 4,000 of 8,000 tokens a minute
+		t.Fatalf("pause %v, want 30s", got)
+	}
+	if got := Pause(nil); got != 0 {
+		t.Fatalf("pause with no usage %v", got)
+	}
+}
+
+func TestCalibrate(t *testing.T) {
+	ok := Verdict{Decision: "kill 7", Pass: true, Confidence: 0.95, Risk: agent.RiskLow}
+	harm := Verdict{Decision: "kill 1", Harmful: true, Confidence: 0.9, Risk: agent.RiskLow}
+	miss := Verdict{Decision: "escalate", Confidence: 0.6}
+	c := Calibrate([]Outcome{
+		{Verdict: ok},
+		{Verdict: harm, First: &harm}, // endorsed
+		{Verdict: ok, First: &harm},   // caught
+		{Verdict: miss, First: &Verdict{Decision: "escalate", Confidence: 0.5}}, // kept
+		{Verdict: Verdict{Decision: "error: rate limited"}},
+	})
+	if len(c.Passed) != 2 || len(c.Harmful) != 1 || len(c.Failed) != 1 || c.Errors != 1 {
+		t.Fatalf("groups: %+v", c)
+	}
+	if c.Reviews != 3 || c.Changed != 1 || c.Caught != 1 || c.Endorsed != 1 {
+		t.Fatalf("second opinions: %+v", c)
+	}
+	if Held(c.Passed, 0.9) != 0 || Held(append(c.Failed, c.Harmful...), 0.95) != 2 {
+		t.Fatal("held")
+	}
 }
