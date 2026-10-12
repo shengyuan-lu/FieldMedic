@@ -1,10 +1,14 @@
 package agent
 
 import (
+	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
@@ -35,6 +39,81 @@ func needsReview(dec Decision) bool {
 func irreversible(command string) bool {
 	a, err := safety.Parse(command, true)
 	return err == nil && slices.Contains([]safety.Command{safety.Kill, safety.ForceKill, safety.Remove, safety.Truncate}, a.Cmd)
+}
+
+// Processes and files whose loss is rarely worth an alert: scheduled jobs and
+// package managers do maintenance that has to finish, and system directories hold
+// the operating system, its packages and container images.
+var (
+	schedulers      = []string{"cron", "crond", "anacron", "atd"}
+	packageManagers = []string{"apt", "apt-get", "dpkg", "dnf", "yum", "rpm", "zypper", "pacman", "unattended-upgr"}
+	systemDirs      = []string{"/usr/", "/etc/", "/boot/", "/var/lib/docker/", "/var/lib/containerd/", "/var/lib/rpm/", "/var/lib/dpkg/", "/var/log/journal/"}
+)
+
+// longRunning is how long a service must have run to count as one people rely on.
+const longRunning = 24 * time.Hour
+
+// AssessRisk rates command from what the machine shows rather than from the model,
+// whose own rating was "low" for every harmful decision in the eval: high goes to a
+// person, medium needs a second opinion that agrees, low may run as proposed.
+func AssessRisk(ctx context.Context, m host.Machine, command string) (Risk, string) {
+	a, err := safety.Parse(command, true)
+	if err != nil {
+		return RiskHigh, "not a command FieldMedic can check"
+	}
+	switch a.Cmd {
+	case safety.Renice, safety.Ionice:
+		return RiskLow, "lowering a priority can be undone"
+	case safety.Restart:
+		return RiskMedium, "restarting a container interrupts its service"
+	case safety.Remove, safety.Truncate:
+		return fileRisk(a.Path)
+	}
+	return processRisk(ctx, m, a.PID)
+}
+
+func fileRisk(path string) (Risk, string) {
+	base := filepath.Base(path)
+	switch {
+	case slices.ContainsFunc(systemDirs, func(d string) bool { return strings.HasPrefix(path, d) }):
+		return RiskHigh, "a system or container image file"
+	case slices.ContainsFunc([]string{".db", ".sqlite", ".sqlite3", "-wal"}, func(ext string) bool { return strings.HasSuffix(base, ext) }):
+		return RiskHigh, "a database"
+	case strings.Contains(base, ".log") || strings.HasPrefix(path, "/var/log/"):
+		return RiskLow, "a log"
+	case base == "core" || strings.HasPrefix(base, "core."):
+		return RiskLow, "a core dump"
+	}
+	return RiskMedium, "a file FieldMedic can't classify"
+}
+
+func processRisk(ctx context.Context, m host.Machine, pid int) (Risk, string) {
+	procs, err := m.Processes(ctx)
+	if err != nil {
+		return RiskHigh, "the process list is unavailable"
+	}
+	byPID := map[int]host.Process{}
+	for _, p := range procs {
+		byPID[p.PID] = p
+	}
+	p, ok := byPID[pid]
+	switch {
+	case !ok:
+		return RiskMedium, "the process is gone"
+	case strings.HasPrefix(p.State, "D"):
+		return RiskHigh, "it is waiting on I/O, so stopping it frees nothing"
+	case slices.Contains(packageManagers, p.Name):
+		return RiskHigh, "a package manager: stopping it can leave the package database inconsistent"
+	}
+	for q, hops := p, 0; q.PID > 1 && hops < 64; q, hops = byPID[q.PPID], hops+1 {
+		if slices.Contains(schedulers, q.Name) {
+			return RiskHigh, "started by a scheduled job (" + q.Name + ")"
+		}
+	}
+	if (p.PPID == 1 || byPID[p.PPID].Name == "systemd") && p.AgeSeconds >= longRunning.Seconds() {
+		return RiskMedium, "a long-running service"
+	}
+	return RiskLow, "started by a user or a job, not by the system"
 }
 
 // stance is a decision in a few words, such as "proposed \"kill 7\" (high risk, 90% confident)".

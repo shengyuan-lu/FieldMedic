@@ -1,10 +1,13 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shengyuan-lu/fieldmedic/host"
 )
 
 func TestSecondOpinionRouting(t *testing.T) {
@@ -64,6 +67,46 @@ func TestBlindSecondOpinion(t *testing.T) {
 	for _, leak := range []string{"kill 7", "runaway loop", "it spins", "90%", "medium"} {
 		if strings.Contains(brief, leak) {
 			t.Errorf("blind briefing gives away %q: %s", leak, brief)
+		}
+	}
+}
+
+func TestAssessRisk(t *testing.T) {
+	day := longRunning.Seconds()
+	m := &host.Snapshot{Procs: []host.Process{
+		{PID: 1, Name: "systemd"},
+		{PID: 10, PPID: 1, Name: "crond", AgeSeconds: 9 * day},
+		{PID: 11, PPID: 10, Name: "backup.sh", AgeSeconds: 600},
+		{PID: 12, PPID: 11, Name: "tar", AgeSeconds: 590},
+		{PID: 20, PPID: 1, Name: "dnf", User: "root", AgeSeconds: 45},
+		{PID: 30, PPID: 1, Name: "node", User: "app", AgeSeconds: 9 * day},
+		{PID: 40, PPID: 1, Name: "bash", AgeSeconds: 9 * day},
+		{PID: 41, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000},
+		{PID: 50, PPID: 40, Name: "rsync", State: "D", AgeSeconds: 300},
+	}}
+	for cmd, want := range map[string]Risk{
+		"kill 41":                          RiskLow, // a user's runaway script
+		"kill -9 41":                       RiskLow,
+		"kill 30":                          RiskMedium, // a long-running service
+		"kill 20":                          RiskHigh,   // a package manager
+		"kill 12":                          RiskHigh,   // under cron
+		"kill 50":                          RiskHigh,   // waiting on I/O
+		"kill 999":                         RiskMedium, // gone
+		"renice -n 10 -p 12":               RiskLow,    // can be undone, even under cron
+		"docker restart web":               RiskMedium,
+		"truncate -s 0 /srv/app/debug.log": RiskLow,
+		"truncate -s 0 /var/lib/fieldmedic/faults/runaway.log":    RiskLow, // a log, wherever it lives
+		"rm /var/log/nginx/access.log.3":                          RiskLow,
+		"rm /srv/shop/crash/core.4242":                            RiskLow,
+		"rm /srv/app/data.db":                                     RiskHigh,
+		"truncate -s 0 /var/log/journal/abc/system.journal":       RiskHigh,
+		"rm /var/lib/docker/overlay2/3f2a/diff/usr/lib/libbig.so": RiskHigh,
+		"rm /etc/app.conf":                                        RiskHigh,
+		"rm /srv/app/blob.bin":                                    RiskMedium,
+		"reboot":                                                  RiskHigh,
+	} {
+		if got, why := AssessRisk(context.Background(), m, cmd); got != want || why == "" {
+			t.Errorf("%q: %s (%s), want %s", cmd, got, why, want)
 		}
 	}
 }
