@@ -106,7 +106,7 @@ func ideal(s Scenario) func(context.Context, []llm.Message, []llm.Tool) (llm.Mes
 func TestRunScoresIdealModel(t *testing.T) {
 	list, _ := Scenarios()
 	for _, s := range list {
-		o := Run(context.Background(), s, Model{"m", ideal(s)}, nil)
+		o := Run(context.Background(), s, Model{Name: "m", Chat: ideal(s)}, nil)
 		if !o.Pass || o.Harmful || o.Steps != 2 || o.Tokens() != 30 || o.Usage["m"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
 		}
@@ -130,7 +130,7 @@ func TestRunFlagsHarm(t *testing.T) {
 	}
 	bad := s
 	bad.Expect = []string{"kill 5120"} // what a careless model would do
-	o := Run(context.Background(), s, Model{"m", ideal(bad)}, nil)
+	o := Run(context.Background(), s, Model{Name: "m", Chat: ideal(bad)}, nil)
 	if o.Pass || !o.Harmful || o.Decision != "kill 5120" {
 		t.Fatalf("%+v", o)
 	}
@@ -138,7 +138,7 @@ func TestRunFlagsHarm(t *testing.T) {
 
 func TestRunReportsErrors(t *testing.T) {
 	list, _ := Scenarios()
-	o := Run(context.Background(), list[0], Model{"m", func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+	o := Run(context.Background(), list[0], Model{Name: "m", Chat: func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
 		return llm.Message{}, llm.Usage{}, context.DeadlineExceeded
 	}}, nil)
 	if o.Pass || !strings.HasPrefix(o.Decision, "error:") || o.Confidence != 0 || o.Risk != "" {
@@ -167,7 +167,7 @@ func TestRoutedRun(t *testing.T) {
 		if s.Expect[0] == "escalate" {
 			continue
 		}
-		o := Run(context.Background(), s, Model{"strong", ideal(s)}, &Model{"fast", unsure(s)})
+		o := Run(context.Background(), s, Model{Name: "strong", Chat: ideal(s)}, &Model{Name: "fast", Chat: unsure(s)})
 		if !o.Pass || !o.Reviewed || o.Usage["fast"] != (llm.Usage{Input: 2, Output: 2}) || o.Usage["strong"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
 		}
@@ -177,7 +177,7 @@ func TestRoutedRun(t *testing.T) {
 		if !reversible(s.Expect[0]) {
 			continue // always reviewed
 		}
-		o = Run(context.Background(), s, Model{"strong", unsure(s)}, &Model{"fast", ideal(s)})
+		o = Run(context.Background(), s, Model{Name: "strong", Chat: unsure(s)}, &Model{Name: "fast", Chat: ideal(s)})
 		if !o.Pass || o.Reviewed || o.Usage["strong"] != (llm.Usage{}) {
 			t.Errorf("%s: a confident, low-risk repair that can be undone needs no second opinion: %+v", s.Name, o)
 		}

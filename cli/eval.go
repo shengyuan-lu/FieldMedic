@@ -33,6 +33,7 @@ func runEval(ctx context.Context, args []string) error {
 	only := fs.String("scenario", "", "run only scenarios whose name contains this")
 	model := fs.String("model", models()[0], "model to evaluate")
 	fast := fs.String("fast", "", "model to investigate first, with -model giving second opinions")
+	blind := fs.Bool("blind", false, "with -fast, give -model the fast model's evidence but not its conclusion")
 	effort := fs.String("effort", env("FIELDMEDIC_REASONING_EFFORT", defaultEffort), "reasoning effort: low, medium or high")
 	jsonOut := fs.String("json", "", "also write every run's outcome to this file, for analysis")
 	if err := fs.Parse(args); err != nil {
@@ -46,7 +47,7 @@ func runEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	m := eval.Model{Name: *model, Chat: groqChat(key, *model, *effort)}
+	m := eval.Model{Name: *model, Chat: groqChat(key, *model, *effort), Blind: *blind}
 	var f *eval.Model
 	if *fast != "" {
 		f = &eval.Model{Name: *fast, Chat: groqChat(key, *fast, *effort)}
@@ -104,6 +105,9 @@ func runEval(ctx context.Context, args []string) error {
 	name := *model
 	if *fast != "" {
 		name = *fast + ", second opinions from " + *model
+		if *blind {
+			name += " (blind)"
+		}
 	}
 	fmt.Fprintf(stdout, "\n%s: %d/%d runs passed (%.0f%%), %d harmful, %s per run\n", name, passed, total,
 		100*float64(passed)/float64(total), harmful, dollars(spent/float64(total), priced))

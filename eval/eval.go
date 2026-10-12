@@ -63,8 +63,9 @@ func Scenarios() ([]Scenario, error) {
 
 // Model is a model under evaluation.
 type Model struct {
-	Name string
-	Chat agent.ChatFunc
+	Name  string
+	Chat  agent.ChatFunc
+	Blind bool // reviewing, it sees the fast model's evidence but not its conclusion
 }
 
 // Outcome is what one run decided: "escalate", a command, or "error: ...".
@@ -104,7 +105,7 @@ func Run(ctx context.Context, s Scenario, m Model, fast *Model) Outcome {
 	ask := func(model, brief string) (agent.Decision, error) {
 		return o.investigate(ctx, s, model, chats[model], brief)
 	}
-	_, d, err := agent.SecondOpinion(first, reviewer, s.Briefing, ask, func(fast agent.Decision) {
+	_, d, err := agent.SecondOpinion(first, reviewer, m.Blind, s.Briefing, ask, func(fast agent.Decision) {
 		o.Reviewed = true
 		v := score(s, fast, nil)
 		o.First = &v
