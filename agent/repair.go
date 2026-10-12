@@ -33,8 +33,11 @@ type InvestigateFunc func(ctx context.Context, model, check, briefing string, re
 type Doctor struct {
 	Policy safety.Policy
 	// Models in order of preference; one that is rate limited or unreachable is skipped until it's back.
-	Models      []string
-	Fast        string // if set, investigates first; see SecondOpinion
+	Models []string
+	Fast   string // if set, investigates first; see SecondOpinion
+	// Assess, if set, rates a command's risk from the machine, and routing follows
+	// it instead of the model's own rating; see AssessRisk.
+	Assess      func(ctx context.Context, command string) (Risk, string)
 	Version     string // of this agent, kept with every incident event
 	Investigate InvestigateFunc
 	Record      RecordFunc
@@ -238,7 +241,11 @@ func (d *Doctor) attempt(ctx context.Context, cancel context.CancelFunc, inc *in
 		return dec, err
 	}
 	fast := model
-	model, dec, err := SecondOpinion(fast, reviewer, false, brief, ask, func(first Decision) {
+	var assess func(Decision) (Risk, string)
+	if d.Assess != nil {
+		assess = func(dec Decision) (Risk, string) { return d.Assess(ctx, dec.Command) }
+	}
+	model, dec, err := SecondOpinion(fast, reviewer, false, assess, brief, ask, func(first Decision) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.cur == inc {
@@ -357,6 +364,7 @@ func decisionData(inc *incident, model string, dec Decision, took time.Duration)
 		events.KeyThinking:     dec.Thinking,
 		events.KeyNextSteps:    dec.NextSteps,
 		events.KeyDiagnosis:    dec.Diagnosis,
+		events.KeyRoute:        dec.Route,
 	}
 }
 

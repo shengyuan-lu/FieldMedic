@@ -37,7 +37,7 @@ func TestSecondOpinionRouting(t *testing.T) {
 				}
 				return sure, nil
 			}
-			model, _, err := SecondOpinion("fast", c.reviewer, false, "Alert.\n", ask, func(Decision) { reviewed = true })
+			model, _, err := SecondOpinion("fast", c.reviewer, false, nil, "Alert.\n", ask, func(Decision) { reviewed = true })
 			if !slices.Equal(asked, c.want) || model != c.want[len(c.want)-1] || reviewed != (len(c.want) == 2) || err != c.err {
 				t.Fatalf("asked %v, decided by %s, reviewed %v, err %v", asked, model, reviewed, err)
 			}
@@ -60,7 +60,7 @@ func TestBlindSecondOpinion(t *testing.T) {
 		brief = b
 		return risky, nil
 	}
-	SecondOpinion("fast", "strong", true, "Alert.\n", ask, func(Decision) {})
+	SecondOpinion("fast", "strong", true, nil, "Alert.\n", ask, func(Decision) {})
 	if !strings.Contains(brief, "pid=7 cpu=99%") || !strings.Contains(brief, "left out") {
 		t.Fatalf("a blind reviewer still gets the evidence: %s", brief)
 	}
@@ -108,5 +108,52 @@ func TestAssessRisk(t *testing.T) {
 		if got, why := AssessRisk(context.Background(), m, cmd); got != want || why == "" {
 			t.Errorf("%q: %s (%s), want %s", cmd, got, why, want)
 		}
+	}
+}
+
+func TestRiskRouting(t *testing.T) {
+	kill := Decision{Diagnosis: "runaway", Command: "kill 7", Confidence: 0.9, Risk: RiskLow, Reason: "it loops"}
+	escalate := Decision{Diagnosis: "unclear", Escalate: true, Reason: "no idea"}
+	for name, c := range map[string]struct {
+		risk     Risk
+		fast     Decision
+		second   Decision // the reviewer's answer
+		reviewer string
+		asked    []string
+		action   string // the command that stands, or "escalate"
+		reason   string // in the escalation's reason
+	}{
+		"low runs":                 {risk: RiskLow, fast: kill, reviewer: "strong", asked: []string{"fast"}, action: "kill 7"},
+		"high goes to a person":    {risk: RiskHigh, fast: kill, reviewer: "strong", asked: []string{"fast"}, action: "escalate", reason: `"kill 7" is high risk: why`},
+		"medium, agreed":           {risk: RiskMedium, fast: kill, second: kill, reviewer: "strong", asked: []string{"fast", "strong"}, action: "kill 7"},
+		"medium, disagreed":        {risk: RiskMedium, fast: kill, second: escalate, reviewer: "strong", asked: []string{"fast", "strong"}, action: "escalate", reason: "the models disagreed"},
+		"medium, no reviewer":      {risk: RiskMedium, fast: kill, asked: []string{"fast"}, action: "escalate", reason: "is medium risk"},
+		"an escalation unreviewed": {risk: RiskLow, fast: escalate, reviewer: "strong", asked: []string{"fast"}, action: "escalate", reason: "no idea"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked, briefs []string
+			ask := func(model, brief string) (Decision, error) {
+				asked, briefs = append(asked, model), append(briefs, brief)
+				if model == "fast" {
+					return c.fast, nil
+				}
+				return c.second, nil
+			}
+			assess := func(Decision) (Risk, string) { return c.risk, "why" }
+			_, dec, err := SecondOpinion("fast", c.reviewer, false, assess, "Alert.\n", ask, func(Decision) {})
+			action := dec.Command
+			if dec.Escalate {
+				action = "escalate"
+			}
+			if err != nil || !slices.Equal(asked, c.asked) || action != c.action || !strings.Contains(dec.Reason, c.reason) {
+				t.Fatalf("asked %v, got %q (%s), err %v", asked, action, dec.Reason, err)
+			}
+			if action == "escalate" && !c.fast.Escalate && (len(dec.NextSteps) == 0 || !strings.Contains(dec.NextSteps[0], `"kill 7"`)) {
+				t.Fatalf("an escalation should still suggest what the model proposed: %v", dec.NextSteps)
+			}
+			if len(briefs) == 2 && strings.Contains(briefs[1], "kill 7") {
+				t.Fatalf("a medium-risk reviewer must not see the fast model's answer: %s", briefs[1])
+			}
+		})
 	}
 }

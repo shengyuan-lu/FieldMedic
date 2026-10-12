@@ -695,3 +695,26 @@ func TestQuietOpensNoIncidents(t *testing.T) {
 	f.at(30, "disk", 95)
 	f.want(t, events.Quiet, events.Detect, events.Tool, events.Propose, events.Execute)
 }
+
+func TestRoutesOnAssessedRisk(t *testing.T) {
+	f := newFixture(t)
+	f.routed(repairWith("rm /var/log/big.log"))
+	f.d.Assess = func(_ context.Context, cmd string) (Risk, string) {
+		if cmd != "rm /var/log/big.log" {
+			t.Errorf("assessed %q", cmd)
+		}
+		return RiskHigh, "a database"
+	}
+	f.at(0, "disk", 95)
+	f.at(10, "disk", 95)
+	f.want(t, events.Detect, events.Tool, events.Propose, events.Escalate)
+	if !slices.Equal(f.used, []string{"fast"}) {
+		t.Fatalf("a high-risk command goes to a person, not a reviewer: used %v", f.used)
+	}
+	if r := f.data[2][events.KeyRoute]; r != "high risk: a database" {
+		t.Fatalf("route on the decision: %v", r)
+	}
+	if _, err := os.Stat(filepath.Join(f.d.Policy.Root, "var/log/big.log")); err != nil {
+		t.Fatal("ran a high-risk command")
+	}
+}

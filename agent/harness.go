@@ -85,6 +85,7 @@ type Decision struct {
 	Reason     string    `json:"reason"`
 	NextSteps  []string  `json:"next_steps"` // for the operator when escalating; never run
 	Escalate   bool      `json:"-"`
+	Route      string    `json:"-"` // how risk routing decided, if it did
 	Thinking   string    `json:"-"` // the model's reasoning when it decided
 	Evidence   []string  `json:"-"` // each tool the model called and what it returned
 	Steps      int       `json:"-"`

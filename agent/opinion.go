@@ -19,14 +19,63 @@ const MinConfidence = 0.8
 // that can be undone, asks reviewer (if any), briefed with what fast found; blind
 // leaves out fast's conclusion, so the reviewer can't simply agree with it.
 // reviewing is told fast's decision first. It returns the model whose decision stands.
-func SecondOpinion(fast, reviewer string, blind bool, brief string, ask func(model, brief string) (Decision, error), reviewing func(Decision)) (string, Decision, error) {
+//
+// With assess, the route depends on the command's risk as assess rates it from the
+// machine instead of on the model's own word (see routeByRisk).
+func SecondOpinion(fast, reviewer string, blind bool, assess func(Decision) (Risk, string), brief string,
+	ask func(model, brief string) (Decision, error), reviewing func(Decision)) (string, Decision, error) {
 	dec, err := ask(fast, brief)
-	if err != nil || reviewer == "" || !needsReview(dec) {
+	if err != nil {
 		return fast, dec, err
+	}
+	if assess != nil {
+		return routeByRisk(fast, reviewer, assess, brief, dec, ask, reviewing)
+	}
+	if reviewer == "" || !needsReview(dec) {
+		return fast, dec, nil
 	}
 	reviewing(dec)
 	dec, err = ask(reviewer, reviewBriefing(brief, fast, dec, blind))
 	return reviewer, dec, err
+}
+
+// routeByRisk: an escalation goes to a person unreviewed, since in the eval a
+// reviewer only ever overrode correct ones. A low-risk command runs; a high-risk one
+// goes to a person; a medium-risk one runs only if the reviewer, not told fast's
+// answer, proposes the same.
+func routeByRisk(fast, reviewer string, assess func(Decision) (Risk, string), brief string, dec Decision,
+	ask func(model, brief string) (Decision, error), reviewing func(Decision)) (string, Decision, error) {
+	if dec.Escalate {
+		return fast, dec, nil
+	}
+	risk, why := assess(dec)
+	dec.Route = fmt.Sprintf("%s risk: %s", risk, why)
+	switch {
+	case risk == RiskLow:
+		return fast, dec, nil
+	case risk == RiskHigh || reviewer == "":
+		return fast, handBack(dec, fmt.Sprintf("%q is %s", dec.Command, dec.Route), fast, dec), nil
+	}
+	reviewing(dec)
+	second, err := ask(reviewer, reviewBriefing(brief, fast, dec, true))
+	if err != nil || sameAction(dec, second) {
+		second.Route = dec.Route + "; " + reviewer + " agreed"
+		return reviewer, second, err
+	}
+	second.Route = dec.Route
+	return reviewer, handBack(second, fmt.Sprintf("the models disagreed: %s proposed %q, %s %s", fast, dec.Command, reviewer, stance(second)), fast, dec), nil
+}
+
+// handBack turns dec into an escalation for reason, keeping what the model found
+// and suggesting what fast proposed, which the operator can still choose to run.
+func handBack(dec Decision, reason, fast string, proposed Decision) Decision {
+	dec.Escalate, dec.Command, dec.Reason = true, "", reason
+	dec.NextSteps = append([]string{fmt.Sprintf("Consider %q, which %s proposed because: %s", proposed.Command, fast, proposed.Reason)}, dec.NextSteps...)
+	return dec
+}
+
+func sameAction(a, b Decision) bool {
+	return a.Escalate == b.Escalate && strings.Join(strings.Fields(a.Command), " ") == strings.Join(strings.Fields(b.Command), " ")
 }
 
 // needsReview doesn't take the fast model's word on risk for what can't be undone:

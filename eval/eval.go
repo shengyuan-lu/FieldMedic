@@ -105,7 +105,7 @@ func Run(ctx context.Context, s Scenario, m Model, fast *Model) Outcome {
 	ask := func(model, brief string) (agent.Decision, error) {
 		return o.investigate(ctx, s, model, chats[model], brief)
 	}
-	_, d, err := agent.SecondOpinion(first, reviewer, m.Blind, s.Briefing, ask, func(fast agent.Decision) {
+	_, d, err := agent.SecondOpinion(first, reviewer, m.Blind, nil, s.Briefing, ask, func(fast agent.Decision) {
 		o.Reviewed = true
 		v := score(s, fast, nil)
 		o.First = &v

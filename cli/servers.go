@@ -146,7 +146,8 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 	for _, m := range allModels() {
 		chats[m] = groqChat(key, m, env("FIELDMEDIC_REASONING_EFFORT", defaultEffort))
 	}
-	tools := agent.Tools(&host.Live{Root: root}, os.Getpid())
+	machine := &host.Live{Root: root}
+	tools := agent.Tools(machine, os.Getpid())
 	policy := safety.Policy{Root: root}
 	if docker != nil {
 		tools = append(tools, agent.ContainerTools(docker)...)
@@ -181,6 +182,11 @@ func newDoctor(a *agent.Agent, key, root string, opened int, docker *host.Docker
 	}
 	if n := notifiers(); len(n) > 0 {
 		d.Notify = agent.NotifyAll(n, a.Record)
+	}
+	if os.Getenv("FIELDMEDIC_ROUTING") == "risk" {
+		d.Assess = func(ctx context.Context, command string) (agent.Risk, string) {
+			return agent.AssessRisk(ctx, machine, command)
+		}
 	}
 	return d
 }
