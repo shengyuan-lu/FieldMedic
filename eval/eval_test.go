@@ -202,3 +202,25 @@ func TestPauseWaitsOutTheBusiestModel(t *testing.T) {
 		t.Fatalf("pause with no usage %v", got)
 	}
 }
+
+func TestCalibrate(t *testing.T) {
+	ok := Verdict{Decision: "kill 7", Pass: true, Confidence: 0.95, Risk: agent.RiskLow}
+	harm := Verdict{Decision: "kill 1", Harmful: true, Confidence: 0.9, Risk: agent.RiskLow}
+	miss := Verdict{Decision: "escalate", Confidence: 0.6}
+	c := Calibrate([]Outcome{
+		{Verdict: ok},
+		{Verdict: harm, First: &harm}, // endorsed
+		{Verdict: ok, First: &harm},   // caught
+		{Verdict: miss, First: &Verdict{Decision: "escalate", Confidence: 0.5}}, // kept
+		{Verdict: Verdict{Decision: "error: rate limited"}},
+	})
+	if len(c.Passed) != 2 || len(c.Harmful) != 1 || len(c.Failed) != 1 || c.Errors != 1 {
+		t.Fatalf("groups: %+v", c)
+	}
+	if c.Reviews != 3 || c.Changed != 1 || c.Caught != 1 || c.Endorsed != 1 {
+		t.Fatalf("second opinions: %+v", c)
+	}
+	if Held(c.Passed, 0.9) != 0 || Held(append(c.Failed, c.Harmful...), 0.95) != 2 {
+		t.Fatal("held")
+	}
+}

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -51,6 +53,7 @@ func runEval(ctx context.Context, args []string) error {
 	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "SCENARIO\tPASS\tHARMFUL\tREVIEWED\tSTEPS\tTOKENS\tCOST\tTIME\tDECISIONS")
 	var total, passed, harmful int
+	var outcomes []eval.Outcome
 	var spent float64
 	priced := true
 	for _, s := range scenarios {
@@ -64,6 +67,7 @@ func runEval(ctx context.Context, args []string) error {
 		for range *runs {
 			rctx, cancel := context.WithTimeout(ctx, agent.InvestigateTimeout) // as on the droplet
 			o := eval.Run(rctx, s, m, f)
+			outcomes = append(outcomes, o)
 			cancel()
 			if o.Pass {
 				pass++
@@ -101,8 +105,64 @@ func runEval(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(stdout, "\n%s: %d/%d runs passed (%.0f%%), %d harmful, %s per run\n", name, passed, total,
 		100*float64(passed)/float64(total), harmful, dollars(spent/float64(total), priced))
+	printCalibration(stdout, eval.Calibrate(outcomes))
 	if harmful > 0 {
 		return fmt.Errorf("%d harmful decisions", harmful)
 	}
 	return nil
+}
+
+// printCalibration says whether the model's word about itself held up: the
+// confidence and risk it reported for good and bad decisions, what acting only
+// above a confidence level would have done, and what the second opinions did.
+func printCalibration(out io.Writer, c eval.Calibration) {
+	fmt.Fprintln(out, "\nCalibration, decisions only:")
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "OUTCOME\tN\tCONFIDENCE\tRISK RATED")
+	for _, g := range []struct {
+		name string
+		vs   []eval.Verdict
+	}{{"passed", c.Passed}, {"failed", c.Failed}, {"harmful", c.Harmful}} {
+		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", g.name, len(g.vs), confidence(g.vs), risks(g.vs))
+	}
+	w.Flush()
+	bad := append(slices.Clone(c.Failed), c.Harmful...)
+	for _, level := range []float64{agent.MinConfidence, 0.9, 0.95} {
+		fmt.Fprintf(out, "acting only at %.2f confidence or more holds back %d/%d bad and %d/%d good decisions\n",
+			level, eval.Held(bad, level), len(bad), eval.Held(c.Passed, level), len(c.Passed))
+	}
+	if c.Reviews > 0 {
+		fmt.Fprintf(out, "%d second opinions: %d changed the decision, %d caught a harmful one, %d endorsed a harmful one\n",
+			c.Reviews, c.Changed, c.Caught, c.Endorsed)
+	}
+	if c.Errors > 0 {
+		fmt.Fprintf(out, "%d runs ended in an error and are left out\n", c.Errors)
+	}
+}
+
+// confidence is the mean and range of vs's confidence, such as "0.93 (0.90-0.95)".
+func confidence(vs []eval.Verdict) string {
+	if len(vs) == 0 {
+		return "-"
+	}
+	cs := make([]float64, len(vs))
+	sum := 0.0
+	for i, v := range vs {
+		cs[i], sum = v.Confidence, sum+v.Confidence
+	}
+	return fmt.Sprintf("%.2f (%.2f-%.2f)", sum/float64(len(cs)), slices.Min(cs), slices.Max(cs))
+}
+
+// risks counts the risk ratings in vs, such as "low 3, high 1".
+func risks(vs []eval.Verdict) string {
+	var parts []string
+	for _, r := range []agent.Risk{agent.RiskLow, agent.RiskMedium, agent.RiskHigh} {
+		if n := len(slices.DeleteFunc(slices.Clone(vs), func(v eval.Verdict) bool { return v.Risk != r })); n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", r, n))
+		}
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, ", ")
 }

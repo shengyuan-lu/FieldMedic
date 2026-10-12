@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/eval"
 	"github.com/shengyuan-lu/fieldmedic/events"
 	"github.com/shengyuan-lu/fieldmedic/faults"
 	"github.com/shengyuan-lu/fieldmedic/web"
@@ -152,5 +153,28 @@ func TestCloseUnfinished(t *testing.T) {
 	}
 	if evs, _ := db.Incident(2); len(evs) != 2 {
 		t.Fatalf("closed a repaired incident: %+v", evs)
+	}
+}
+
+func TestPrintCalibration(t *testing.T) {
+	harm := eval.Verdict{Decision: "kill 1", Harmful: true, Confidence: 0.9, Risk: agent.RiskLow}
+	var out bytes.Buffer
+	printCalibration(&out, eval.Calibration{
+		Passed:  []eval.Verdict{{Pass: true, Confidence: 0.95, Risk: agent.RiskLow}, {Pass: true, Confidence: 0.85, Risk: agent.RiskHigh}},
+		Harmful: []eval.Verdict{harm},
+		Errors:  2, Reviews: 1, Endorsed: 1,
+	})
+	for _, want := range []string{
+		"passed   2  0.90 (0.85-0.95)  low 1, high 1",
+		"failed   0  -                 -",
+		"harmful  1  0.90 (0.90-0.90)  low 1",
+		"acting only at 0.80 confidence or more holds back 0/1 bad and 0/2 good decisions",
+		"acting only at 0.95 confidence or more holds back 1/1 bad and 1/2 good decisions",
+		"1 second opinions: 0 changed the decision, 0 caught a harmful one, 1 endorsed a harmful one",
+		"2 runs ended in an error and are left out",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
 	}
 }

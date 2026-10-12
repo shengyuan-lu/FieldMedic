@@ -8,8 +8,8 @@ import (
 	"github.com/shengyuan-lu/fieldmedic/safety"
 )
 
-// minConfidence is how sure the fast model must be to act without a second opinion.
-const minConfidence = 0.8
+// MinConfidence is how sure the fast model must be to act without a second opinion.
+const MinConfidence = 0.8
 
 // SecondOpinion asks fast, then, unless it proposes a confident, low-risk repair
 // that can be undone, asks reviewer (if any), briefed with what fast found. reviewing is told
@@ -27,7 +27,7 @@ func SecondOpinion(fast, reviewer, brief string, ask func(model, brief string) (
 // needsReview doesn't take the fast model's word on risk for what can't be undone:
 // in testing it rated killing a busy build low risk.
 func needsReview(dec Decision) bool {
-	return dec.Escalate || dec.Risk != RiskLow || dec.Confidence < minConfidence || irreversible(dec.Command)
+	return dec.Escalate || dec.Risk != RiskLow || dec.Confidence < MinConfidence || irreversible(dec.Command)
 }
 
 // irreversible is stopping a process, which ends its work, or deleting or emptying a file.
