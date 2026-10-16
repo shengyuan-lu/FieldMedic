@@ -74,7 +74,18 @@ type APIError struct {
 	Status     int
 	Body       string
 	RetryAfter time.Duration // from the Retry-After header, if any
+	// FailedGeneration is what the model wrote when it didn't make a valid tool
+	// call, as the provider returns it; often the call's arguments as plain text.
+	FailedGeneration string
 }
+
+// rateLimitMargin is added to the provider's suggested wait, which was sometimes
+// just short and led straight to another rate limit.
+const rateLimitMargin = 250 * time.Millisecond
+
+// maxErrorBody bounds how much of an error reply is read: enough for a model's
+// failed generation, which can be the whole answer it meant to give.
+const maxErrorBody = 64 << 10
 
 // Error reads the provider's message out of its JSON error body when there is one.
 func (e *APIError) Error() string {
@@ -103,6 +114,13 @@ func (e *APIError) Garbled() bool {
 	return e.Status == http.StatusBadRequest && (strings.Contains(e.Body, parseFailed) || strings.Contains(e.Body, toolUseFailed))
 }
 
+// Recoverable is a garbled reply whose failed generation is a whole JSON object:
+// the model wrote its tool call as text, which the caller can still read.
+func (e *APIError) Recoverable() bool {
+	var obj map[string]json.RawMessage
+	return e.Garbled() && json.Unmarshal([]byte(e.FailedGeneration), &obj) == nil
+}
+
 func (e *APIError) retryable() bool {
 	return e.Status == http.StatusTooManyRequests || e.Status >= 500 || e.Garbled()
 }
@@ -129,7 +147,8 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		req["reasoning_effort"] = c.ReasoningEffort
 	}
 	attempts, wait := cmp.Or(c.Attempts, 5), cmp.Or(c.Backoff, time.Second)
-	for try := 1; ; try++ {
+	_, bounded := ctx.Deadline()
+	for failures := 0; ; {
 		body, err := json.Marshal(req)
 		if err != nil {
 			return Message{}, Usage{}, err
@@ -137,15 +156,27 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		msg, usage, err := c.post(ctx, body)
 		var apiErr *APIError
 		retry := errors.As(err, &apiErr) && apiErr.retryable() || isNetwork(err)
-		if err == nil || !retry || try == attempts || ctx.Err() != nil {
+		if err == nil || !retry || ctx.Err() != nil {
 			return msg, usage, err
 		}
+		// Waiting out the per-minute limit isn't a failure: with a deadline to stop
+		// it, it doesn't use up attempts, which a multi-step call can otherwise spend
+		// in seconds while minutes are left.
+		limited := apiErr != nil && apiErr.Status == http.StatusTooManyRequests
+		if !limited || !bounded {
+			if failures++; failures == attempts {
+				return msg, usage, err
+			}
+		}
 		if apiErr != nil && apiErr.Garbled() {
+			if apiErr.Recoverable() {
+				return msg, usage, err // the caller can use the answer; another try would cost the same tokens
+			}
 			req["temperature"] = retryTemperature
 		}
 		d := wait
 		if apiErr != nil && apiErr.RetryAfter > 0 {
-			d = apiErr.RetryAfter
+			d = apiErr.RetryAfter + rateLimitMargin
 		}
 		// Waiting past the deadline would only hide why the call failed, as when
 		// the daily token quota runs out and Groq asks for minutes.
@@ -218,9 +249,16 @@ func (c Client) do(ctx context.Context, method, path string, body []byte, out an
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 		text := strings.TrimSpace(string(msg))
-		return &APIError{Status: resp.StatusCode, Body: text, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), text)}
+		var failed struct {
+			Error struct {
+				FailedGeneration string `json:"failed_generation"`
+			} `json:"error"`
+		}
+		json.Unmarshal(msg, &failed)
+		return &APIError{Status: resp.StatusCode, Body: text, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), text),
+			FailedGeneration: failed.Error.FailedGeneration}
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("model API: malformed reply: %w", err)

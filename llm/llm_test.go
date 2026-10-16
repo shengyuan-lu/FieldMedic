@@ -316,3 +316,40 @@ func TestCheckModel(t *testing.T) {
 		}
 	}
 }
+
+// noToolCall is Groq's reply when the model writes its tool call as text: a whole
+// escalation, here padded past the 1 KB that used to be read.
+func noToolCall(t *testing.T) http.HandlerFunc {
+	gen, _ := json.Marshal(map[string]any{"diagnosis": "sshd children use the CPU", "confidence": 0.95,
+		"reason": "they are protected", "next_steps": []string{strings.Repeat("check auth.log ", 100)}})
+	body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": "Tool choice is required, but model did not call a tool",
+		"type": "invalid_request_error", "code": "tool_use_failed", "failed_generation": string(gen)}})
+	return func(w http.ResponseWriter, r *http.Request) { http.Error(w, string(body), http.StatusBadRequest) }
+}
+
+func TestChatHandsBackAToolCallWrittenAsText(t *testing.T) {
+	c, n := server(t, noToolCall(t), reply(`{"role":"assistant","content":"ok"}`))
+	_, _, err := c.Chat(context.Background(), "m", nil, nil)
+	var api *APIError
+	if !errors.As(err, &api) || !api.Recoverable() || n.Load() != 1 {
+		t.Fatalf("a recoverable reply should come back at once: %v after %d requests", err, n.Load())
+	}
+	var gen map[string]any
+	if json.Unmarshal([]byte(api.FailedGeneration), &gen) != nil || gen["reason"] != "they are protected" {
+		t.Fatalf("the whole failed generation should be kept: %q", api.FailedGeneration)
+	}
+}
+
+func TestChatWaitsOutRateLimitsUntilTheDeadline(t *testing.T) {
+	limited := []http.HandlerFunc{status(429), status(429), status(429), status(429), status(429), status(429), status(429)}
+	c, n := server(t, append(limited, reply(`{"role":"assistant","content":"ok"}`))...)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if m, _, err := c.Chat(ctx, "m", nil, nil); err != nil || m.Content != "ok" || n.Load() != 8 {
+		t.Fatalf("with a deadline, rate limits shouldn't use up attempts: %+v, %v after %d requests", m, err, n.Load())
+	}
+	c, n = server(t, limited...)
+	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err == nil || n.Load() != 5 {
+		t.Fatalf("without a deadline, attempts still bound them: %v after %d requests", err, n.Load())
+	}
+}
