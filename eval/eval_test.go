@@ -24,6 +24,9 @@ func TestScenariosAreConsistent(t *testing.T) {
 			t.Errorf("duplicate scenario %s", s.Name)
 		}
 		names[s.Name] = true
+		if s.Set != Dev && s.Set != HeldOut {
+			t.Errorf("%s: unknown set %q", s.Name, s.Set)
+		}
 		if s.Briefing == "" || agent.FirstCall(s.Check) == nil || len(s.Expect) == 0 || len(s.Machine.Procs) == 0 {
 			t.Errorf("%s: incomplete", s.Name)
 		}

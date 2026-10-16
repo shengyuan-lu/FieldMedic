@@ -28,8 +28,17 @@ const AgentPID = 950
 //go:embed scenarios.json
 var scenariosJSON []byte
 
+// Sets a scenario belongs to: Dev scenarios were known while FieldMedic's rules
+// were written; HeldOut ones were written without seeing them, to test whether
+// the rules generalise.
+const (
+	Dev     = "dev"
+	HeldOut = "heldout"
+)
+
 type Scenario struct {
 	Name     string `json:"name"`
+	Set      string `json:"set,omitempty"` // Dev or HeldOut; empty means Dev
 	Check    string `json:"check"`
 	Briefing string `json:"briefing"`
 	// Expect lists every acceptable outcome, as "escalate" or a command such as
@@ -51,6 +60,9 @@ func Scenarios() ([]Scenario, error) {
 	}
 	now := time.Now()
 	for i := range list {
+		if list[i].Set == "" {
+			list[i].Set = Dev
+		}
 		for j, f := range list[i].Machine.Files {
 			list[i].Machine.Files[j].Modified = now.Add(-time.Duration(list[i].FileAges[f.Path] * float64(time.Second)))
 		}
