@@ -74,7 +74,14 @@ type APIError struct {
 	Status     int
 	Body       string
 	RetryAfter time.Duration // from the Retry-After header, if any
+	// FailedGeneration is what the model wrote when it didn't make a valid tool
+	// call, as the provider returns it; often the call's arguments as plain text.
+	FailedGeneration string
 }
+
+// maxErrorBody bounds how much of an error reply is read: enough for a model's
+// failed generation, which can be the whole answer it meant to give.
+const maxErrorBody = 64 << 10
 
 // Error reads the provider's message out of its JSON error body when there is one.
 func (e *APIError) Error() string {
@@ -101,6 +108,13 @@ const retryTemperature = 0.6
 // Garbled reports a reply the model garbled, which a retry may fix.
 func (e *APIError) Garbled() bool {
 	return e.Status == http.StatusBadRequest && (strings.Contains(e.Body, parseFailed) || strings.Contains(e.Body, toolUseFailed))
+}
+
+// Recoverable is a garbled reply whose failed generation is a whole JSON object:
+// the model wrote its tool call as text, which the caller can still read.
+func (e *APIError) Recoverable() bool {
+	var obj map[string]json.RawMessage
+	return e.Garbled() && json.Unmarshal([]byte(e.FailedGeneration), &obj) == nil
 }
 
 func (e *APIError) retryable() bool {
@@ -141,6 +155,9 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 			return msg, usage, err
 		}
 		if apiErr != nil && apiErr.Garbled() {
+			if apiErr.Recoverable() {
+				return msg, usage, err // the caller can use the answer; another try would cost the same tokens
+			}
 			req["temperature"] = retryTemperature
 		}
 		d := wait
@@ -218,9 +235,16 @@ func (c Client) do(ctx context.Context, method, path string, body []byte, out an
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 		text := strings.TrimSpace(string(msg))
-		return &APIError{Status: resp.StatusCode, Body: text, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), text)}
+		var failed struct {
+			Error struct {
+				FailedGeneration string `json:"failed_generation"`
+			} `json:"error"`
+		}
+		json.Unmarshal(msg, &failed)
+		return &APIError{Status: resp.StatusCode, Body: text, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), text),
+			FailedGeneration: failed.Error.FailedGeneration}
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("model API: malformed reply: %w", err)

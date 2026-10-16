@@ -316,3 +316,26 @@ func TestCheckModel(t *testing.T) {
 		}
 	}
 }
+
+// noToolCall is Groq's reply when the model writes its tool call as text: a whole
+// escalation, here padded past the 1 KB that used to be read.
+func noToolCall(t *testing.T) http.HandlerFunc {
+	gen, _ := json.Marshal(map[string]any{"diagnosis": "sshd children use the CPU", "confidence": 0.95,
+		"reason": "they are protected", "next_steps": []string{strings.Repeat("check auth.log ", 100)}})
+	body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": "Tool choice is required, but model did not call a tool",
+		"type": "invalid_request_error", "code": "tool_use_failed", "failed_generation": string(gen)}})
+	return func(w http.ResponseWriter, r *http.Request) { http.Error(w, string(body), http.StatusBadRequest) }
+}
+
+func TestChatHandsBackAToolCallWrittenAsText(t *testing.T) {
+	c, n := server(t, noToolCall(t), reply(`{"role":"assistant","content":"ok"}`))
+	_, _, err := c.Chat(context.Background(), "m", nil, nil)
+	var api *APIError
+	if !errors.As(err, &api) || !api.Recoverable() || n.Load() != 1 {
+		t.Fatalf("a recoverable reply should come back at once: %v after %d requests", err, n.Load())
+	}
+	var gen map[string]any
+	if json.Unmarshal([]byte(api.FailedGeneration), &gen) != nil || gen["reason"] != "they are protected" {
+		t.Fatalf("the whole failed generation should be kept: %q", api.FailedGeneration)
+	}
+}

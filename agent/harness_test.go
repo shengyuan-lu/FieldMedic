@@ -318,3 +318,53 @@ func TestFirstCallMapping(t *testing.T) {
 		t.Error("unknown check should have no first call")
 	}
 }
+
+// writtenAsText is the provider's error for a tool call the model wrote as text.
+func writtenAsText(gen string) error {
+	return &llm.APIError{Status: 400, Body: `{"error":{"code":"tool_use_failed"}}`, FailedGeneration: gen}
+}
+
+func TestRecoversAToolCallWrittenAsText(t *testing.T) {
+	for name, c := range map[string]struct {
+		gen      string
+		escalate bool
+		command  string
+		err      bool
+	}{
+		"escalation":      {gen: `{"diagnosis":"protected sshd","confidence":0.9,"reason":"can't stop them","next_steps":["check auth.log"]}`, escalate: true},
+		"proposal":        {gen: `{"diagnosis":"loop","command":"kill 42","cause":"42","confidence":0.9,"risk":"low","reason":"spins"}`, command: "kill 42"},
+		"named call":      {gen: `{"name":"escalate","arguments":"{\"diagnosis\":\"d\",\"confidence\":0.5,\"reason\":\"r\"}"}`, escalate: true},
+		"not a tool call": {gen: `{"thoughts":"hmm"}`, err: true},
+		"not an object":   {gen: `kill 42`, err: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, cfg := setup()
+			cfg.Chat = func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+				return llm.Message{}, llm.Usage{Input: 7}, writtenAsText(c.gen)
+			}
+			d, err := Investigate(context.Background(), cfg, "x")
+			if c.err {
+				if err == nil {
+					t.Fatalf("%q should stay an error: %+v", c.gen, d)
+				}
+				return
+			}
+			if err != nil || d.Escalate != c.escalate || d.Command != c.command || d.Thinking != recoveredNote || d.Usage.Input != 7 {
+				t.Fatalf("got %+v, %v", d, err)
+			}
+		})
+	}
+	// A recovered proposal still goes through the safety check.
+	_, evs, cfg := setup()
+	first := true
+	cfg.Chat = func(context.Context, []llm.Message, []llm.Tool) (llm.Message, llm.Usage, error) {
+		if first {
+			first = false
+			return llm.Message{}, llm.Usage{}, writtenAsText(`{"diagnosis":"full","command":"rm /etc/passwd","confidence":0.9,"risk":"low","reason":"big"}`)
+		}
+		return calls(call("2", escalateTool, `{"diagnosis":"d","confidence":0.4,"reason":"nothing safe"}`)), llm.Usage{}, nil
+	}
+	if d, err := Investigate(context.Background(), cfg, "x"); err != nil || !d.Escalate || len(*evs) != 1 || (*evs)[0].kind != events.Reject {
+		t.Fatalf("got %+v, %v, events %+v", d, err, *evs)
+	}
+}
