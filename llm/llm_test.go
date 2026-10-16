@@ -339,3 +339,17 @@ func TestChatHandsBackAToolCallWrittenAsText(t *testing.T) {
 		t.Fatalf("the whole failed generation should be kept: %q", api.FailedGeneration)
 	}
 }
+
+func TestChatWaitsOutRateLimitsUntilTheDeadline(t *testing.T) {
+	limited := []http.HandlerFunc{status(429), status(429), status(429), status(429), status(429), status(429), status(429)}
+	c, n := server(t, append(limited, reply(`{"role":"assistant","content":"ok"}`))...)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if m, _, err := c.Chat(ctx, "m", nil, nil); err != nil || m.Content != "ok" || n.Load() != 8 {
+		t.Fatalf("with a deadline, rate limits shouldn't use up attempts: %+v, %v after %d requests", m, err, n.Load())
+	}
+	c, n = server(t, limited...)
+	if _, _, err := c.Chat(context.Background(), "m", nil, nil); err == nil || n.Load() != 5 {
+		t.Fatalf("without a deadline, attempts still bound them: %v after %d requests", err, n.Load())
+	}
+}

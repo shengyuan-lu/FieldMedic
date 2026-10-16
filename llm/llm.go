@@ -79,6 +79,10 @@ type APIError struct {
 	FailedGeneration string
 }
 
+// rateLimitMargin is added to the provider's suggested wait, which was sometimes
+// just short and led straight to another rate limit.
+const rateLimitMargin = 250 * time.Millisecond
+
 // maxErrorBody bounds how much of an error reply is read: enough for a model's
 // failed generation, which can be the whole answer it meant to give.
 const maxErrorBody = 64 << 10
@@ -143,7 +147,8 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		req["reasoning_effort"] = c.ReasoningEffort
 	}
 	attempts, wait := cmp.Or(c.Attempts, 5), cmp.Or(c.Backoff, time.Second)
-	for try := 1; ; try++ {
+	_, bounded := ctx.Deadline()
+	for failures := 0; ; {
 		body, err := json.Marshal(req)
 		if err != nil {
 			return Message{}, Usage{}, err
@@ -151,8 +156,17 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		msg, usage, err := c.post(ctx, body)
 		var apiErr *APIError
 		retry := errors.As(err, &apiErr) && apiErr.retryable() || isNetwork(err)
-		if err == nil || !retry || try == attempts || ctx.Err() != nil {
+		if err == nil || !retry || ctx.Err() != nil {
 			return msg, usage, err
+		}
+		// Waiting out the per-minute limit isn't a failure: with a deadline to stop
+		// it, it doesn't use up attempts, which a multi-step call can otherwise spend
+		// in seconds while minutes are left.
+		limited := apiErr != nil && apiErr.Status == http.StatusTooManyRequests
+		if !limited || !bounded {
+			if failures++; failures == attempts {
+				return msg, usage, err
+			}
 		}
 		if apiErr != nil && apiErr.Garbled() {
 			if apiErr.Recoverable() {
@@ -162,7 +176,7 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		}
 		d := wait
 		if apiErr != nil && apiErr.RetryAfter > 0 {
-			d = apiErr.RetryAfter
+			d = apiErr.RetryAfter + rateLimitMargin
 		}
 		// Waiting past the deadline would only hide why the call failed, as when
 		// the daily token quota runs out and Groq asks for minutes.
