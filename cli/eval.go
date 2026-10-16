@@ -31,6 +31,7 @@ func runEval(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	runs := fs.Int("runs", 3, "runs per scenario")
 	only := fs.String("scenario", "", "run only scenarios whose name contains this")
+	set := fs.String("set", "", "run only this set of scenarios: "+eval.Dev+" or "+eval.HeldOut+"; empty runs both")
 	model := fs.String("model", models()[0], "model to evaluate")
 	fast := fs.String("fast", "", "model to investigate first, with -model giving second opinions")
 	blind := fs.Bool("blind", false, "with -fast, give -model the fast model's evidence but not its conclusion")
@@ -61,7 +62,7 @@ func runEval(ctx context.Context, args []string) error {
 	var spent float64
 	priced := true
 	for _, s := range scenarios {
-		if !strings.Contains(s.Name, *only) {
+		if !strings.Contains(s.Name, *only) || *set != "" && s.Set != *set {
 			continue
 		}
 		var pass, harm, reviewed, steps, tokens int
