@@ -368,3 +368,27 @@ func TestRecoversAToolCallWrittenAsText(t *testing.T) {
 		t.Fatalf("got %+v, %v, events %+v", d, err, *evs)
 	}
 }
+
+func TestLastAffordableCallMustDecide(t *testing.T) {
+	escalate := calls(call("2", escalateTool, `{"diagnosis":"unclear","confidence":0.4,"reason":"ran out of looks"}`))
+	for name, limit := range map[string]func(*Investigation){
+		"tokens": func(c *Investigation) { c.MaxTokens = 200 }, // each call costs 110, so a second would cross 200
+		"steps":  func(c *Investigation) { c.MaxSteps = 2 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, cfg := setup(calls(call("1", "echo", `{"text":"a"}`)), escalate)
+			limit(&cfg)
+			d, err := Investigate(context.Background(), cfg, "x")
+			if err != nil || !d.Escalate || d.Steps != 2 {
+				t.Fatalf("the last call should end in a decision: %+v, %v", d, err)
+			}
+			var offered []string
+			for _, tl := range s.tools {
+				offered = append(offered, tl.Name)
+			}
+			if final := s.seen[1]; !slices.Equal(offered, []string{proposeTool, escalateTool}) || final[len(final)-1].Content != lastStepNote {
+				t.Fatalf("last call offered %v, ending with %q", offered, final[len(final)-1].Content)
+			}
+		})
+	}
+}
