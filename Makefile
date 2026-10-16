@@ -30,7 +30,8 @@ e2e:
 eval:
 	go run . eval -runs $(or $(RUNS),3) $(if $(FAST),-fast $(FAST))
 
-# Rebase onto main, push the current branch, open a PR into main, merge once CI passes (which deploys).
+# Rebase onto main, push the current branch, open a PR into main, merge once CI passes (which deploys),
+# then bring the branch up to main on both sides.
 ship:
 	git fetch origin
 	git rebase origin/main
@@ -40,6 +41,7 @@ ship:
 	sleep 10; gh pr checks --watch --interval 10
 	gh pr merge --merge
 	git pull --ff-only origin main
+	git push origin HEAD
 
 # Set up a fresh droplet and make it the deploy target (needs GROQ_API_KEY): make provision IP=…
 provision:
