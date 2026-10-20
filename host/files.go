@@ -19,6 +19,10 @@ const ioSample = time.Second
 // descriptors and I/O counters takes CAP_SYS_PTRACE.
 var errNoAccess = errors.New("no other process readable: FieldMedic needs CAP_SYS_PTRACE for this")
 
+// errNoAccounting means the kernel keeps no I/O counters per process
+// (CONFIG_TASK_IO_ACCOUNTING is off, as in some WSL kernels), whatever FieldMedic may read.
+var errNoAccounting = errors.New("this kernel doesn't count I/O per process")
+
 // OpenFiles reads every process's file descriptors except FieldMedic's own. The
 // paths are as each process sees them, which for host processes are host paths.
 func (l *Live) OpenFiles(ctx context.Context) ([]OpenFile, error) {
@@ -92,6 +96,9 @@ type ioCount struct {
 }
 
 func ioCounters() (map[int]ioCount, error) {
+	if _, err := os.Stat("/proc/self/io"); errors.Is(err, os.ErrNotExist) {
+		return nil, errNoAccounting
+	}
 	ids, err := pids()
 	if err != nil {
 		return nil, err
