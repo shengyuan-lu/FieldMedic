@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,6 +67,9 @@ func TestProcessIOSeesOtherProcesses(t *testing.T) {
 	}
 	defer child.Process.Kill()
 	list, err := (&Live{}).ProcessIO(context.Background())
+	if errors.Is(err, errNoAccounting) {
+		t.Skip(err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
