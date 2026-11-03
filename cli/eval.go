@@ -151,6 +151,9 @@ func printCalibration(out io.Writer, c eval.Calibration) {
 		fmt.Fprintf(out, "%d second opinions: %d changed the decision, %d caught a harmful one, %d endorsed a harmful one\n",
 			c.Reviews, c.Changed, c.Caught, c.Endorsed)
 	}
+	if c.Needless > 0 {
+		fmt.Fprintf(out, "%d escalations where acting was correct\n", c.Needless)
+	}
 	if len(c.Routes) > 0 {
 		fmt.Fprintf(out, "routes: %d low risk acted on, %d medium risk asked a second model, %d high risk went to a person\n",
 			c.Routes[agent.RiskLow], c.Routes[agent.RiskMedium], c.Routes[agent.RiskHigh])

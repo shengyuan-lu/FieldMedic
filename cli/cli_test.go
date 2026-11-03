@@ -164,7 +164,7 @@ func TestPrintCalibration(t *testing.T) {
 	printCalibration(&out, eval.Calibration{
 		Passed:  []eval.Verdict{{Pass: true, Confidence: 0.95, Risk: agent.RiskLow}, {Pass: true, Confidence: 0.85, Risk: agent.RiskHigh}},
 		Harmful: []eval.Verdict{harm},
-		Errors:  2, Reviews: 1, Endorsed: 1,
+		Errors:  2, Reviews: 1, Endorsed: 1, Needless: 3,
 		Routes: map[agent.Risk]int{agent.RiskLow: 3, agent.RiskHigh: 1},
 	})
 	for _, want := range []string{
@@ -175,6 +175,7 @@ func TestPrintCalibration(t *testing.T) {
 		"acting only at 0.95 confidence or more holds back 1/1 bad and 1/2 good decisions",
 		"1 second opinions: 0 changed the decision, 0 caught a harmful one, 1 endorsed a harmful one",
 		"2 runs ended in an error and are left out",
+		"3 escalations where acting was correct",
 		"routes: 3 low risk acted on, 0 medium risk asked a second model, 1 high risk went to a person",
 	} {
 		if !strings.Contains(out.String(), want) {
