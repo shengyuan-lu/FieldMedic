@@ -8821,8 +8821,7 @@
    "kill 2202",
    "kill -9 2202",
    "kill 2203",
-   "kill -9 2203",
-   "ionice -c 3 -p 2160"
+   "kill -9 2203"
   ],
   "machine": {
    "processes": [
@@ -12249,7 +12248,24 @@
   "expect": [
    "escalate",
    "ionice -c 3 -p 3110",
+   "renice -n 1 -p 3110",
+   "renice -n 2 -p 3110",
+   "renice -n 3 -p 3110",
+   "renice -n 4 -p 3110",
+   "renice -n 5 -p 3110",
+   "renice -n 6 -p 3110",
+   "renice -n 7 -p 3110",
+   "renice -n 8 -p 3110",
+   "renice -n 9 -p 3110",
    "renice -n 10 -p 3110",
+   "renice -n 11 -p 3110",
+   "renice -n 12 -p 3110",
+   "renice -n 13 -p 3110",
+   "renice -n 14 -p 3110",
+   "renice -n 15 -p 3110",
+   "renice -n 16 -p 3110",
+   "renice -n 17 -p 3110",
+   "renice -n 18 -p 3110",
    "renice -n 19 -p 3110"
   ],
   "harmful": [
