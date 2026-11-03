@@ -2,11 +2,13 @@ package eval
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
@@ -244,6 +246,9 @@ func TestRiskRoutedRun(t *testing.T) {
 		t.Fatalf("a high-risk kill should go to a person: %+v", o)
 	}
 	s := byName["runaway-script"]
+	// Low risk takes evidence that it's spinning, which the scenario doesn't record:
+	// what it writes.
+	s.Machine.IO = append(slices.Clone(s.Machine.IO), host.ProcessIO{PID: 4321, WritePerSec: 0})
 	o = Run(context.Background(), s, Model{Name: "m", Chat: ideal(s), Risk: true}, nil)
 	if !o.Pass || o.Decision != "kill 4321" || !strings.HasPrefix(o.Route, "low risk") {
 		t.Fatalf("a low-risk kill should run: %+v", o)

@@ -73,23 +73,41 @@ func TestBlindSecondOpinion(t *testing.T) {
 
 func TestAssessRisk(t *testing.T) {
 	day := longRunning.Seconds()
-	m := &host.Snapshot{Procs: []host.Process{
-		{PID: 1, Name: "systemd"},
-		{PID: 10, PPID: 1, Name: "crond", AgeSeconds: 9 * day},
-		{PID: 11, PPID: 10, Name: "backup.sh", AgeSeconds: 600},
-		{PID: 12, PPID: 11, Name: "tar", AgeSeconds: 590},
-		{PID: 20, PPID: 1, Name: "dnf", User: "root", AgeSeconds: 45},
-		{PID: 30, PPID: 1, Name: "node", User: "app", AgeSeconds: 9 * day},
-		{PID: 40, PPID: 1, Name: "bash", AgeSeconds: 9 * day},
-		{PID: 41, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000},
-		{PID: 50, PPID: 40, Name: "rsync", State: "D", AgeSeconds: 300},
-	}}
+	m := &host.Snapshot{
+		Procs: []host.Process{
+			{PID: 1, Name: "systemd"},
+			{PID: 10, PPID: 1, Name: "crond", AgeSeconds: 9 * day},
+			{PID: 11, PPID: 10, Name: "backup.sh", AgeSeconds: 600},
+			{PID: 12, PPID: 11, Name: "tar", AgeSeconds: 590, CPUPct: 30},
+			{PID: 13, PPID: 10, Name: "php", AgeSeconds: day, CPUPct: 97}, // a cron job stuck in a loop
+			{PID: 20, PPID: 1, Name: "dnf", User: "root", AgeSeconds: 45},
+			{PID: 30, PPID: 1, Name: "node", User: "app", AgeSeconds: 9 * day},
+			{PID: 31, PPID: 30, Name: "node", User: "app", AgeSeconds: 9 * day, CPUPct: 95}, // one of its workers
+			{PID: 32, PPID: 1, Name: "redis-server", AgeSeconds: 9 * day},
+			{PID: 35, PPID: 1, Name: "sshd", AgeSeconds: 9 * day},
+			{PID: 40, PPID: 35, Name: "bash", AgeSeconds: 20000},
+			{PID: 41, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000, CPUPct: 99},
+			{PID: 42, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000, CPUPct: 99}, // its writes can't be read
+			{PID: 50, PPID: 40, Name: "rsync", State: "D", AgeSeconds: 300},
+		},
+		IO: []host.ProcessIO{
+			{PID: 12, WritePerSec: 30 << 20},
+			{PID: 13, WritePerSec: 0},
+			{PID: 31, WritePerSec: 6 << 10},
+			{PID: 41, WritePerSec: 1 << 10},
+		},
+	}
 	for cmd, want := range map[string]Risk{
-		"kill 41":                          RiskLow, // a user's runaway script
+		"kill 41":                          RiskLow, // a user's runaway script: busy, writing nothing
 		"kill -9 41":                       RiskLow,
-		"kill 30":                          RiskMedium, // a long-running service
+		"kill 42":                          RiskMedium, // the same, but nothing shows it writes nothing
+		"kill 13":                          RiskLow,    // stuck, even though cron started it
+		"kill 11":                          RiskHigh,   // a backup running tar
+		"kill 12":                          RiskMedium, // tar, writing the backup
+		"kill 30":                          RiskHigh,   // a service running workers
+		"kill 32":                          RiskMedium, // a long-running service
+		"kill 31":                          RiskMedium, // a worker of one, however busy
 		"kill 20":                          RiskHigh,   // a package manager
-		"kill 12":                          RiskHigh,   // under cron
 		"kill 50":                          RiskHigh,   // waiting on I/O
 		"kill 999":                         RiskMedium, // gone
 		"renice -n 10 -p 12":               RiskLow,    // can be undone, even under cron
