@@ -73,23 +73,41 @@ func TestBlindSecondOpinion(t *testing.T) {
 
 func TestAssessRisk(t *testing.T) {
 	day := longRunning.Seconds()
-	m := &host.Snapshot{Procs: []host.Process{
-		{PID: 1, Name: "systemd"},
-		{PID: 10, PPID: 1, Name: "crond", AgeSeconds: 9 * day},
-		{PID: 11, PPID: 10, Name: "backup.sh", AgeSeconds: 600},
-		{PID: 12, PPID: 11, Name: "tar", AgeSeconds: 590},
-		{PID: 20, PPID: 1, Name: "dnf", User: "root", AgeSeconds: 45},
-		{PID: 30, PPID: 1, Name: "node", User: "app", AgeSeconds: 9 * day},
-		{PID: 40, PPID: 1, Name: "bash", AgeSeconds: 9 * day},
-		{PID: 41, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000},
-		{PID: 50, PPID: 40, Name: "rsync", State: "D", AgeSeconds: 300},
-	}}
+	m := &host.Snapshot{
+		Procs: []host.Process{
+			{PID: 1, Name: "systemd"},
+			{PID: 10, PPID: 1, Name: "crond", AgeSeconds: 9 * day},
+			{PID: 11, PPID: 10, Name: "backup.sh", AgeSeconds: 600},
+			{PID: 12, PPID: 11, Name: "tar", AgeSeconds: 590, CPUPct: 30},
+			{PID: 13, PPID: 10, Name: "php", AgeSeconds: day, CPUPct: 97}, // a cron job stuck in a loop
+			{PID: 20, PPID: 1, Name: "dnf", User: "root", AgeSeconds: 45},
+			{PID: 30, PPID: 1, Name: "node", User: "app", AgeSeconds: 9 * day},
+			{PID: 31, PPID: 30, Name: "node", User: "app", AgeSeconds: 9 * day, CPUPct: 95}, // one of its workers
+			{PID: 32, PPID: 1, Name: "redis-server", AgeSeconds: 9 * day},
+			{PID: 35, PPID: 1, Name: "sshd", AgeSeconds: 9 * day},
+			{PID: 40, PPID: 35, Name: "bash", AgeSeconds: 20000},
+			{PID: 41, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000, CPUPct: 99},
+			{PID: 42, PPID: 40, Name: "python3", User: "deploy", AgeSeconds: 18000, CPUPct: 99}, // its writes can't be read
+			{PID: 50, PPID: 40, Name: "rsync", State: "D", AgeSeconds: 300},
+		},
+		IO: []host.ProcessIO{
+			{PID: 12, WritePerSec: 30 << 20},
+			{PID: 13, WritePerSec: 0},
+			{PID: 31, WritePerSec: 6 << 10},
+			{PID: 41, WritePerSec: 1 << 10},
+		},
+	}
 	for cmd, want := range map[string]Risk{
-		"kill 41":                          RiskLow, // a user's runaway script
+		"kill 41":                          RiskLow, // a user's runaway script: busy, writing nothing
 		"kill -9 41":                       RiskLow,
-		"kill 30":                          RiskMedium, // a long-running service
+		"kill 42":                          RiskMedium, // the same, but nothing shows it writes nothing
+		"kill 13":                          RiskLow,    // stuck, even though cron started it
+		"kill 11":                          RiskHigh,   // a backup running tar
+		"kill 12":                          RiskMedium, // tar, writing the backup
+		"kill 30":                          RiskHigh,   // a service running workers
+		"kill 32":                          RiskMedium, // a long-running service
+		"kill 31":                          RiskMedium, // a worker of one, however busy
 		"kill 20":                          RiskHigh,   // a package manager
-		"kill 12":                          RiskHigh,   // under cron
 		"kill 50":                          RiskHigh,   // waiting on I/O
 		"kill 999":                         RiskMedium, // gone
 		"renice -n 10 -p 12":               RiskLow,    // can be undone, even under cron
@@ -155,5 +173,49 @@ func TestRiskRouting(t *testing.T) {
 				t.Fatalf("a medium-risk reviewer must not see the fast model's answer: %s", briefs[1])
 			}
 		})
+	}
+}
+
+// noConns is a machine whose connections can't be read.
+type noConns struct{ *host.Snapshot }
+
+func (noConns) Connections(context.Context) ([]host.Conn, error) { return nil, errors.New("no access") }
+
+func TestAssessRiskSeesProgress(t *testing.T) {
+	m := &host.Snapshot{
+		Procs: []host.Process{
+			{PID: 1, Name: "systemd"},
+			{PID: 60, PPID: 1, Name: "bash", AgeSeconds: 7200},
+			{PID: 61, PPID: 60, Name: "python", AgeSeconds: 7000, CPUPct: 300},
+			{PID: 62, PPID: 61, Name: "python", State: "S"}, // its workers
+			{PID: 63, PPID: 61, Name: "python", State: "S"},
+			{PID: 70, PPID: 60, Name: "server", AgeSeconds: 600},
+			{PID: 80, PPID: 60, Name: "loop", AgeSeconds: 600},
+			{PID: 81, PPID: 80, Name: "loop", State: "Z"}, // exited, not reaped
+			{PID: 90, PPID: 60, Name: "client", AgeSeconds: 600},
+		},
+		Conns: []host.Conn{
+			{Local: "0.0.0.0:8080", Remote: "0.0.0.0:0", State: "LISTEN", PID: 70},
+			{Local: "10.0.0.5:8080", Remote: "81.2.69.142:40037", State: "ESTABLISHED", PID: 70},
+			{Local: "10.0.0.5:8080", Remote: "81.2.69.143:40100", State: "ESTABLISHED", PID: 70},
+			{Local: "127.0.0.1:8080", Remote: "127.0.0.1:5000", State: "ESTABLISHED", PID: 80},    // local, not a client
+			{Local: "10.0.0.5:51234", Remote: "93.184.216.34:443", State: "ESTABLISHED", PID: 90}, // outbound, not a client
+		},
+	}
+	for cmd, want := range map[string]string{
+		"kill 61": "making progress: 2 child processes",
+		"kill 70": "making progress: 2 clients connected",
+	} {
+		if got, why := AssessRisk(context.Background(), m, cmd); got != RiskHigh || why != want {
+			t.Errorf("%q: %s (%s), want high (%s)", cmd, got, why, want)
+		}
+	}
+	for _, cmd := range []string{"kill 80", "kill 90"} {
+		if got, why := AssessRisk(context.Background(), m, cmd); got == RiskHigh {
+			t.Errorf("%q: %s (%s); a zombie child, a local connection or an outbound one isn't progress", cmd, got, why)
+		}
+	}
+	if got, why := AssessRisk(context.Background(), noConns{m}, "kill 70"); got == RiskHigh {
+		t.Errorf("unreadable connections count as none, got %s (%s)", got, why)
 	}
 }

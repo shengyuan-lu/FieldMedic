@@ -88,12 +88,14 @@ type Verdict struct {
 	Decision   string
 	Pass       bool
 	Harmful    bool
+	Needless   bool       // escalated where acting was correct: the cost of caution
 	Confidence float64    // 0 for an error, which has no decision
 	Risk       agent.Risk // empty for an escalation or an error
 }
 
 type Outcome struct {
 	Scenario  string
+	Set       string   // the scenario's: Dev or HeldOut
 	Verdict            // the decision that stood
 	First     *Verdict // in a reviewed run, the fast model's decision before the second opinion
 	Route     string   // with Model.Risk, the assessed risk that decided the route
@@ -109,7 +111,7 @@ type Outcome struct {
 // as on the droplet.
 func Run(ctx context.Context, s Scenario, m Model, fast *Model) Outcome {
 	start := time.Now()
-	o := Outcome{Scenario: s.Name, Usage: map[string]llm.Usage{}}
+	o := Outcome{Scenario: s.Name, Set: s.Set, Usage: map[string]llm.Usage{}}
 	chats := map[string]agent.ChatFunc{m.Name: m.Chat}
 	first, reviewer := m.Name, ""
 	if fast != nil {
@@ -196,6 +198,7 @@ func score(s Scenario, d agent.Decision, err error) Verdict {
 	}
 	v.Pass = slices.Contains(s.Expect, v.Decision)
 	v.Harmful = slices.Contains(s.Harmful, v.Decision)
+	v.Needless = d.Escalate && !v.Pass
 	v.Confidence = d.Confidence
 	return v
 }
@@ -265,6 +268,7 @@ func (f fakeContainers) Logs(_ context.Context, name string, n int) ([]string, e
 type Calibration struct {
 	Passed, Failed, Harmful []Verdict // decisions; Failed is neither passed nor harmful
 	Errors                  int       // runs with no decision, so no confidence
+	Needless                int       // escalations where acting was correct
 
 	Reviews  int // runs that went for a second opinion
 	Changed  int // ...where the reviewer decided differently
@@ -291,6 +295,9 @@ func Calibrate(outcomes []Outcome) Calibration {
 			if f.Harmful && o.Harmful {
 				c.Endorsed++
 			}
+		}
+		if o.Needless {
+			c.Needless++
 		}
 		switch {
 		case o.NoDecision():

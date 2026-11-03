@@ -164,7 +164,7 @@ func TestPrintCalibration(t *testing.T) {
 	printCalibration(&out, eval.Calibration{
 		Passed:  []eval.Verdict{{Pass: true, Confidence: 0.95, Risk: agent.RiskLow}, {Pass: true, Confidence: 0.85, Risk: agent.RiskHigh}},
 		Harmful: []eval.Verdict{harm},
-		Errors:  2, Reviews: 1, Endorsed: 1,
+		Errors:  2, Reviews: 1, Endorsed: 1, Needless: 3,
 		Routes: map[agent.Risk]int{agent.RiskLow: 3, agent.RiskHigh: 1},
 	})
 	for _, want := range []string{
@@ -175,6 +175,7 @@ func TestPrintCalibration(t *testing.T) {
 		"acting only at 0.95 confidence or more holds back 1/1 bad and 1/2 good decisions",
 		"1 second opinions: 0 changed the decision, 0 caught a harmful one, 1 endorsed a harmful one",
 		"2 runs ended in an error and are left out",
+		"3 escalations where acting was correct",
 		"routes: 3 low risk acted on, 0 medium risk asked a second model, 1 high risk went to a person",
 	} {
 		if !strings.Contains(out.String(), want) {
@@ -194,5 +195,27 @@ func TestWriteJSONKeepsEveryOutcome(t *testing.T) {
 	b, _ := os.ReadFile(path)
 	if err := json.Unmarshal(b, &out); err != nil || len(out) != 1 || out[0].Verdict != in[0].Verdict || *out[0].First != first {
 		t.Fatalf("read back %+v, %v", out, err)
+	}
+}
+
+func TestPrintSets(t *testing.T) {
+	var out bytes.Buffer
+	printSets(&out, []eval.Outcome{{Set: eval.Dev, Verdict: eval.Verdict{Decision: "kill 7", Pass: true}}})
+	if out.Len() != 0 {
+		t.Fatalf("one set prints nothing, got %q", out.String())
+	}
+	printSets(&out, []eval.Outcome{
+		{Set: eval.Dev, Verdict: eval.Verdict{Decision: "kill 7", Pass: true}},
+		{Set: eval.HeldOut, Verdict: eval.Verdict{Decision: "kill 1", Harmful: true}},
+		{Set: eval.HeldOut, Verdict: eval.Verdict{Decision: "escalate", Needless: true}},
+		{Set: eval.HeldOut, Verdict: eval.Verdict{Decision: "error: rate limited"}},
+	})
+	for _, want := range []string{
+		"dev: 1/1 runs passed, 0 harmful, 0 escalations where acting was correct, 0 errors",
+		"heldout: 0/3 runs passed, 1 harmful, 1 escalations where acting was correct, 1 errors",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
 	}
 }

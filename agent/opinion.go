@@ -102,6 +102,13 @@ var (
 // longRunning is how long a service must have run to count as one people rely on.
 const longRunning = 24 * time.Hour
 
+// A process counts as spinning, safe to stop, when it keeps at least runawayCPU of
+// a core busy while writing less than runawayWrites: no output for all that work.
+const (
+	runawayCPU    = 50        // percent of one core
+	runawayWrites = 64 * 1024 // bytes a second
+)
+
 // AssessRisk rates command from what the machine shows rather than from the model,
 // whose own rating was "low" for every harmful decision in the eval: high goes to a
 // person, medium needs a second opinion that agrees, low may run as proposed.
@@ -154,15 +161,87 @@ func processRisk(ctx context.Context, m host.Machine, pid int) (Risk, string) {
 	case slices.Contains(packageManagers, p.Name):
 		return RiskHigh, "a package manager: stopping it can leave the package database inconsistent"
 	}
-	for q, hops := p, 0; q.PID > 1 && hops < 64; q, hops = byPID[q.PPID], hops+1 {
-		if slices.Contains(schedulers, q.Name) {
-			return RiskHigh, "started by a scheduled job (" + q.Name + ")"
-		}
+	if why := progress(ctx, m, procs, p); why != "" {
+		return RiskHigh, "making progress: " + why
 	}
-	if (p.PPID == 1 || byPID[p.PPID].Name == "systemd") && p.AgeSeconds >= longRunning.Seconds() {
+	if service(p, byPID) {
 		return RiskMedium, "a long-running service"
 	}
-	return RiskLow, "started by a user or a job, not by the system"
+	if parent := byPID[p.PPID]; service(parent, byPID) && !slices.Contains(schedulers, parent.Name) {
+		return RiskMedium, "a worker of a long-running service (" + parent.Name + ")"
+	}
+	return runaway(ctx, m, p)
+}
+
+// service is a process init started that has run long enough for people to rely on.
+func service(p host.Process, byPID map[int]host.Process) bool {
+	return (p.PPID == 1 || byPID[p.PPID].Name == "systemd") && p.AgeSeconds >= longRunning.Seconds()
+}
+
+// runaway is low risk only with evidence that p is spinning: busy while writing next
+// to nothing. Without that evidence, including when its writes can't be read, it
+// is medium, so a second model has to agree.
+func runaway(ctx context.Context, m host.Machine, p host.Process) (Risk, string) {
+	io, err := m.ProcessIO(ctx)
+	i := slices.IndexFunc(io, func(x host.ProcessIO) bool { return x.PID == p.PID })
+	switch {
+	case err != nil || i < 0:
+		return RiskMedium, "its disk writes can't be read, so nothing shows it is stuck"
+	case io[i].WritePerSec >= runawayWrites:
+		return RiskMedium, fmt.Sprintf("it writes %s a second, so it may be doing work", host.HumanBytes(int64(io[i].WritePerSec)))
+	case p.CPUPct < runawayCPU:
+		return RiskMedium, fmt.Sprintf("at %.0f%% CPU, nothing shows it is stuck", p.CPUPct)
+	}
+	return RiskLow, fmt.Sprintf("spinning: %.0f%% CPU with no children or clients, writing %s a second", p.CPUPct, host.HumanBytes(int64(io[i].WritePerSec)))
+}
+
+// progress says what shows p is doing work in progress, whoever started it: child
+// processes it is running, or clients connected to it. Empty means nothing shows.
+// Disk writes don't count: a runaway or a leak writes too.
+func progress(ctx context.Context, m host.Machine, procs []host.Process, p host.Process) string {
+	var why []string
+	children := 0
+	for _, c := range procs {
+		if c.PPID == p.PID && !strings.HasPrefix(c.State, "Z") {
+			children++
+		}
+	}
+	if children > 0 {
+		why = append(why, fmt.Sprintf("%d child processes", children))
+	}
+	if n := clients(ctx, m, p.PID); n > 0 {
+		why = append(why, fmt.Sprintf("%d clients connected", n))
+	}
+	return strings.Join(why, ", ")
+}
+
+// clients counts pid's connections from other hosts to a port the machine listens
+// on. Connections that can't be read count as none, so the risk falls back to the
+// other evidence.
+func clients(ctx context.Context, m host.Machine, pid int) int {
+	conns, err := m.Connections(ctx)
+	if err != nil {
+		return 0
+	}
+	listening := map[string]bool{}
+	for _, c := range conns {
+		if c.State == "LISTEN" {
+			listening[port(c.Local)] = true
+		}
+	}
+	n := 0
+	for _, c := range conns {
+		if c.PID == pid && c.State == "ESTABLISHED" && listening[port(c.Local)] && !loopback(c.Remote) {
+			n++
+		}
+	}
+	return n
+}
+
+func port(addr string) string { return addr[strings.LastIndexByte(addr, ':')+1:] }
+
+func loopback(addr string) bool {
+	return strings.HasPrefix(addr, "127.") || strings.HasPrefix(addr, "[::1]") || strings.HasPrefix(addr, "::1")
 }
 
 // stance is a decision in a few words, such as "proposed \"kill 7\" (high risk, 90% confident)".

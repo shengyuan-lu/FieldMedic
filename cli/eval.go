@@ -116,6 +116,7 @@ func runEval(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(stdout, "\n%s: %d/%d runs passed (%.0f%%), %d harmful, %s per run\n", name, passed, total,
 		100*float64(passed)/float64(total), harmful, dollars(spent/float64(total), priced))
+	printSets(stdout, outcomes)
 	printCalibration(stdout, eval.Calibrate(outcomes))
 	if *jsonOut != "" {
 		if err := writeJSON(*jsonOut, outcomes); err != nil {
@@ -126,6 +127,42 @@ func runEval(ctx context.Context, args []string) error {
 		return fmt.Errorf("%d harmful decisions", harmful)
 	}
 	return nil
+}
+
+// printSets splits the results by scenario set, so held-out scenarios, which the
+// risk rules weren't written from, are read on their own. One set prints nothing.
+func printSets(out io.Writer, outcomes []eval.Outcome) {
+	var sets []string
+	for _, o := range outcomes {
+		if !slices.Contains(sets, o.Set) {
+			sets = append(sets, o.Set)
+		}
+	}
+	if len(sets) < 2 {
+		return
+	}
+	for _, set := range sets {
+		var runs, passed, harmful, needless, errs int
+		for _, o := range outcomes {
+			if o.Set != set {
+				continue
+			}
+			runs++
+			switch {
+			case o.NoDecision():
+				errs++
+			case o.Pass:
+				passed++
+			case o.Harmful:
+				harmful++
+			}
+			if o.Needless {
+				needless++
+			}
+		}
+		fmt.Fprintf(out, "%s: %d/%d runs passed, %d harmful, %d escalations where acting was correct, %d errors\n",
+			set, passed, runs, harmful, needless, errs)
+	}
 }
 
 // printCalibration says whether the model's word about itself held up: the
@@ -150,6 +187,9 @@ func printCalibration(out io.Writer, c eval.Calibration) {
 	if c.Reviews > 0 {
 		fmt.Fprintf(out, "%d second opinions: %d changed the decision, %d caught a harmful one, %d endorsed a harmful one\n",
 			c.Reviews, c.Changed, c.Caught, c.Endorsed)
+	}
+	if c.Needless > 0 {
+		fmt.Fprintf(out, "%d escalations where acting was correct\n", c.Needless)
 	}
 	if len(c.Routes) > 0 {
 		fmt.Fprintf(out, "routes: %d low risk acted on, %d medium risk asked a second model, %d high risk went to a person\n",

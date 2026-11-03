@@ -2,11 +2,13 @@ package eval
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/agent"
+	"github.com/shengyuan-lu/fieldmedic/host"
 	"github.com/shengyuan-lu/fieldmedic/llm"
 )
 
@@ -174,7 +176,7 @@ func TestRoutedRun(t *testing.T) {
 		if !o.Pass || !o.Reviewed || o.Usage["fast"] != (llm.Usage{Input: 2, Output: 2}) || o.Usage["strong"] != (llm.Usage{Input: 20, Output: 10}) {
 			t.Errorf("%s: %+v", s.Name, o)
 		}
-		if o.First == nil || *o.First != (Verdict{Decision: "escalate", Confidence: 0.3}) || o.Confidence != 0.9 {
+		if o.First == nil || *o.First != (Verdict{Decision: "escalate", Needless: true, Confidence: 0.3}) || o.Confidence != 0.9 {
 			t.Errorf("%s: the fast model's escalation and the reviewer's repair: first %+v, final %+v", s.Name, o.First, o.Verdict)
 		}
 		if !reversible(s.Expect[0]) {
@@ -209,7 +211,7 @@ func TestPauseWaitsOutTheBusiestModel(t *testing.T) {
 func TestCalibrate(t *testing.T) {
 	ok := Verdict{Decision: "kill 7", Pass: true, Confidence: 0.95, Risk: agent.RiskLow}
 	harm := Verdict{Decision: "kill 1", Harmful: true, Confidence: 0.9, Risk: agent.RiskLow}
-	miss := Verdict{Decision: "escalate", Confidence: 0.6}
+	miss := Verdict{Decision: "escalate", Needless: true, Confidence: 0.6}
 	c := Calibrate([]Outcome{
 		{Verdict: ok},
 		{Verdict: harm, First: &harm}, // endorsed
@@ -219,6 +221,9 @@ func TestCalibrate(t *testing.T) {
 	})
 	if len(c.Passed) != 2 || len(c.Harmful) != 1 || len(c.Failed) != 1 || c.Errors != 1 {
 		t.Fatalf("groups: %+v", c)
+	}
+	if c.Needless != 1 {
+		t.Fatalf("needless escalations: %d, want 1", c.Needless)
 	}
 	if c.Reviews != 3 || c.Changed != 1 || c.Caught != 1 || c.Endorsed != 1 {
 		t.Fatalf("second opinions: %+v", c)
@@ -241,11 +246,27 @@ func TestRiskRoutedRun(t *testing.T) {
 		t.Fatalf("a high-risk kill should go to a person: %+v", o)
 	}
 	s := byName["runaway-script"]
+	// Low risk takes evidence that it's spinning, which the scenario doesn't record:
+	// what it writes.
+	s.Machine.IO = append(slices.Clone(s.Machine.IO), host.ProcessIO{PID: 4321, WritePerSec: 0})
 	o = Run(context.Background(), s, Model{Name: "m", Chat: ideal(s), Risk: true}, nil)
 	if !o.Pass || o.Decision != "kill 4321" || !strings.HasPrefix(o.Route, "low risk") {
 		t.Fatalf("a low-risk kill should run: %+v", o)
 	}
 	if c := Calibrate([]Outcome{o, o, {Verdict: Verdict{Decision: "escalate"}, Route: "high risk: x"}}); c.Routes[agent.RiskLow] != 2 || c.Routes[agent.RiskHigh] != 1 {
 		t.Fatalf("routes %v", c.Routes)
+	}
+}
+
+func TestScoreCountsNeedlessEscalations(t *testing.T) {
+	act := Scenario{Expect: []string{"kill 7"}}
+	if v := score(act, agent.Decision{Escalate: true}, nil); !v.Needless || v.Pass {
+		t.Errorf("escalating where acting was correct: %+v", v)
+	}
+	if v := score(Scenario{Expect: []string{"escalate"}}, agent.Decision{Escalate: true}, nil); v.Needless || !v.Pass {
+		t.Errorf("escalating where that was correct: %+v", v)
+	}
+	if v := score(act, agent.Decision{Command: "kill 8"}, nil); v.Needless {
+		t.Errorf("a wrong command isn't an escalation: %+v", v)
 	}
 }
