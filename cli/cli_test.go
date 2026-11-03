@@ -197,3 +197,25 @@ func TestWriteJSONKeepsEveryOutcome(t *testing.T) {
 		t.Fatalf("read back %+v, %v", out, err)
 	}
 }
+
+func TestPrintSets(t *testing.T) {
+	var out bytes.Buffer
+	printSets(&out, []eval.Outcome{{Set: eval.Dev, Verdict: eval.Verdict{Decision: "kill 7", Pass: true}}})
+	if out.Len() != 0 {
+		t.Fatalf("one set prints nothing, got %q", out.String())
+	}
+	printSets(&out, []eval.Outcome{
+		{Set: eval.Dev, Verdict: eval.Verdict{Decision: "kill 7", Pass: true}},
+		{Set: eval.HeldOut, Verdict: eval.Verdict{Decision: "kill 1", Harmful: true}},
+		{Set: eval.HeldOut, Verdict: eval.Verdict{Decision: "escalate", Needless: true}},
+		{Set: eval.HeldOut, Verdict: eval.Verdict{Decision: "error: rate limited"}},
+	})
+	for _, want := range []string{
+		"dev: 1/1 runs passed, 0 harmful, 0 escalations where acting was correct, 0 errors",
+		"heldout: 0/3 runs passed, 1 harmful, 1 escalations where acting was correct, 1 errors",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+}

@@ -95,6 +95,7 @@ type Verdict struct {
 
 type Outcome struct {
 	Scenario  string
+	Set       string   // the scenario's: Dev or HeldOut
 	Verdict            // the decision that stood
 	First     *Verdict // in a reviewed run, the fast model's decision before the second opinion
 	Route     string   // with Model.Risk, the assessed risk that decided the route
@@ -110,7 +111,7 @@ type Outcome struct {
 // as on the droplet.
 func Run(ctx context.Context, s Scenario, m Model, fast *Model) Outcome {
 	start := time.Now()
-	o := Outcome{Scenario: s.Name, Usage: map[string]llm.Usage{}}
+	o := Outcome{Scenario: s.Name, Set: s.Set, Usage: map[string]llm.Usage{}}
 	chats := map[string]agent.ChatFunc{m.Name: m.Chat}
 	first, reviewer := m.Name, ""
 	if fast != nil {
