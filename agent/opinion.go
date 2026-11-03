@@ -154,6 +154,9 @@ func processRisk(ctx context.Context, m host.Machine, pid int) (Risk, string) {
 	case slices.Contains(packageManagers, p.Name):
 		return RiskHigh, "a package manager: stopping it can leave the package database inconsistent"
 	}
+	if why := progress(ctx, m, procs, p); why != "" {
+		return RiskHigh, "making progress: " + why
+	}
 	for q, hops := p, 0; q.PID > 1 && hops < 64; q, hops = byPID[q.PPID], hops+1 {
 		if slices.Contains(schedulers, q.Name) {
 			return RiskHigh, "started by a scheduled job (" + q.Name + ")"
@@ -163,6 +166,55 @@ func processRisk(ctx context.Context, m host.Machine, pid int) (Risk, string) {
 		return RiskMedium, "a long-running service"
 	}
 	return RiskLow, "started by a user or a job, not by the system"
+}
+
+// progress says what shows p is doing work in progress, whoever started it: child
+// processes it is running, or clients connected to it. Empty means nothing shows.
+// Disk writes don't count: a runaway or a leak writes too.
+func progress(ctx context.Context, m host.Machine, procs []host.Process, p host.Process) string {
+	var why []string
+	children := 0
+	for _, c := range procs {
+		if c.PPID == p.PID && !strings.HasPrefix(c.State, "Z") {
+			children++
+		}
+	}
+	if children > 0 {
+		why = append(why, fmt.Sprintf("%d child processes", children))
+	}
+	if n := clients(ctx, m, p.PID); n > 0 {
+		why = append(why, fmt.Sprintf("%d clients connected", n))
+	}
+	return strings.Join(why, ", ")
+}
+
+// clients counts pid's connections from other hosts to a port the machine listens
+// on. Connections that can't be read count as none, so the risk falls back to the
+// other evidence.
+func clients(ctx context.Context, m host.Machine, pid int) int {
+	conns, err := m.Connections(ctx)
+	if err != nil {
+		return 0
+	}
+	listening := map[string]bool{}
+	for _, c := range conns {
+		if c.State == "LISTEN" {
+			listening[port(c.Local)] = true
+		}
+	}
+	n := 0
+	for _, c := range conns {
+		if c.PID == pid && c.State == "ESTABLISHED" && listening[port(c.Local)] && !loopback(c.Remote) {
+			n++
+		}
+	}
+	return n
+}
+
+func port(addr string) string { return addr[strings.LastIndexByte(addr, ':')+1:] }
+
+func loopback(addr string) bool {
+	return strings.HasPrefix(addr, "127.") || strings.HasPrefix(addr, "[::1]") || strings.HasPrefix(addr, "::1")
 }
 
 // stance is a decision in a few words, such as "proposed \"kill 7\" (high risk, 90% confident)".

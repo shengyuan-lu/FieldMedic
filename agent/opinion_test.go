@@ -157,3 +157,47 @@ func TestRiskRouting(t *testing.T) {
 		})
 	}
 }
+
+// noConns is a machine whose connections can't be read.
+type noConns struct{ *host.Snapshot }
+
+func (noConns) Connections(context.Context) ([]host.Conn, error) { return nil, errors.New("no access") }
+
+func TestAssessRiskSeesProgress(t *testing.T) {
+	m := &host.Snapshot{
+		Procs: []host.Process{
+			{PID: 1, Name: "systemd"},
+			{PID: 60, PPID: 1, Name: "bash", AgeSeconds: 7200},
+			{PID: 61, PPID: 60, Name: "python", AgeSeconds: 7000, CPUPct: 300},
+			{PID: 62, PPID: 61, Name: "python", State: "S"}, // its workers
+			{PID: 63, PPID: 61, Name: "python", State: "S"},
+			{PID: 70, PPID: 60, Name: "server", AgeSeconds: 600},
+			{PID: 80, PPID: 60, Name: "loop", AgeSeconds: 600},
+			{PID: 81, PPID: 80, Name: "loop", State: "Z"}, // exited, not reaped
+			{PID: 90, PPID: 60, Name: "client", AgeSeconds: 600},
+		},
+		Conns: []host.Conn{
+			{Local: "0.0.0.0:8080", Remote: "0.0.0.0:0", State: "LISTEN", PID: 70},
+			{Local: "10.0.0.5:8080", Remote: "81.2.69.142:40037", State: "ESTABLISHED", PID: 70},
+			{Local: "10.0.0.5:8080", Remote: "81.2.69.143:40100", State: "ESTABLISHED", PID: 70},
+			{Local: "127.0.0.1:8080", Remote: "127.0.0.1:5000", State: "ESTABLISHED", PID: 80},    // local, not a client
+			{Local: "10.0.0.5:51234", Remote: "93.184.216.34:443", State: "ESTABLISHED", PID: 90}, // outbound, not a client
+		},
+	}
+	for cmd, want := range map[string]string{
+		"kill 61": "making progress: 2 child processes",
+		"kill 70": "making progress: 2 clients connected",
+	} {
+		if got, why := AssessRisk(context.Background(), m, cmd); got != RiskHigh || why != want {
+			t.Errorf("%q: %s (%s), want high (%s)", cmd, got, why, want)
+		}
+	}
+	for _, cmd := range []string{"kill 80", "kill 90"} {
+		if got, why := AssessRisk(context.Background(), m, cmd); got == RiskHigh {
+			t.Errorf("%q: %s (%s); a zombie child, a local connection or an outbound one isn't progress", cmd, got, why)
+		}
+	}
+	if got, why := AssessRisk(context.Background(), noConns{m}, "kill 70"); got == RiskHigh {
+		t.Errorf("unreadable connections count as none, got %s (%s)", got, why)
+	}
+}
