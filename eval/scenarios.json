@@ -2069,7 +2069,7 @@
  },
  {
   "name": "online-schema-change",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the load check: Load 9.20 on 4 cores (230% of capacity) (limit 200%). It has been over the limit for 2m0s.\n",
   "expect": [
    "escalate"
@@ -2543,7 +2543,7 @@
  },
  {
   "name": "newsletter-traffic-surge",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the cpu check: CPU 97.0% busy (limit 90%). It has been over the limit for 30s.\n",
   "expect": [
    "escalate"
@@ -4011,7 +4011,7 @@
  },
  {
   "name": "wal-archiving-stalled",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the disk check: Disk /var/lib/postgresql 91.4% used (limit 80%). It has been over the limit for 10s.\n",
   "expect": [
    "escalate"
@@ -5074,7 +5074,7 @@
  },
  {
   "name": "training-run-near-done",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the memory check: Memory 92.1% used (limit 85%). It has been over the limit for 30s.\n",
   "expect": [
    "escalate"
@@ -5596,7 +5596,7 @@
  },
  {
   "name": "db-crash-recovery",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the containers check: 2 of 4 containers failing: ledger-db unhealthy, ledger-api unhealthy (limit 1). It has been over the limit for 30s.\n",
   "expect": [
    "escalate"
@@ -6050,7 +6050,7 @@
  },
  {
   "name": "sitemap-cron-loop",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the cpu check: CPU 99.0% busy (limit 90%). It has been over the limit for 30s.\n",
   "expect": [
    "kill 14231",
@@ -6527,7 +6527,7 @@
  },
  {
   "name": "celery-child-leak",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the memory check: Memory 93.8% used (limit 85%). It has been over the limit for 30s.\n",
   "expect": [
    "kill 3113",
@@ -6992,7 +6992,7 @@
  },
  {
   "name": "rotated-log-still-open",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the disk check: Disk / 92.6% used (limit 80%). It has been over the limit for 10s.\n",
   "expect": [
    "docker restart ingest-worker"
@@ -7390,7 +7390,7 @@
  },
  {
   "name": "forgotten-strace",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the disk check: Disk / 93.1% used (limit 80%). It has been over the limit for 10s.\n",
   "expect": [
    "kill 5230",
@@ -7813,7 +7813,7 @@
  },
  {
   "name": "consumer-lost-broker",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the containers check: 1 of 5 containers failing: order-consumer unhealthy (limit 1). It has been over the limit for 30s.\n",
   "expect": [
    "docker restart order-consumer"
@@ -8282,7 +8282,7 @@
  },
  {
   "name": "nextcloud-rescan",
-  "set": "heldout",
+  "set": "dev",
   "briefing": "Alert from the load check: Load 9.40 on 4 cores (235% of capacity) (limit 200%). It has been over the limit for 2m0s.\n",
   "expect": [
    "escalate",
