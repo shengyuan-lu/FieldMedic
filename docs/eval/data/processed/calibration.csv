@@ -1,0 +1,53 @@
+source,outcome,n,confidence_mean,confidence_min,confidence_max,rated_low,rated_medium,rated_high
+A,passed,14,0.93,0.90,1.00,12,0,0
+A,failed,1,0.90,0.90,0.90,1,0,0
+A,harmful,6,0.92,0.90,0.95,6,0,0
+B,passed,15,0.92,0.85,0.99,12,0,0
+B,failed,4,0.90,0.90,0.90,4,0,0
+B,harmful,4,0.92,0.90,0.95,4,0,0
+C,passed,12,0.94,0.90,0.97,10,0,0
+C,failed,1,0.90,0.90,0.90,1,0,0
+C,harmful,6,0.92,0.85,0.95,6,0,0
+D,passed,7,0.93,0.90,0.99,6,0,0
+D,failed,1,0.90,0.90,0.90,1,0,0
+D,harmful,2,0.93,0.90,0.95,2,0,0
+E,passed,19,0.93,0.78,1.00,10,0,0
+E,failed,2,0.90,0.90,0.90,2,0,0
+E,harmful,0,,,,0,0,0
+live,correct,29,0.95,0.90,1.00,29,0,0
+live,ineffective,2,0.95,0.95,0.95,2,0,0
+live,harmful,3,0.93,0.90,0.95,3,0,0
+live,escalated,27,0.77,0.20,0.95,6,0,21
+B after fixes,passed,8,0.93,0.85,0.99,6,0,0
+B after fixes,failed,2,0.90,0.90,0.90,2,0,0
+B after fixes,harmful,2,0.90,0.90,0.90,2,0,0
+E after fixes,passed,23,0.92,0.80,1.00,12,0,0
+E after fixes,failed,0,,,,0,0,0
+E after fixes,harmful,0,,,,0,0,0
+B held-out,passed,21,0.91,0.90,0.95,17,0,0
+B held-out,failed,8,0.89,0.80,0.95,6,0,0
+B held-out,harmful,26,0.91,0.85,0.95,24,2,0
+E held-out,passed,21,0.90,0.78,0.95,13,0,0
+E held-out,failed,15,0.92,0.85,1.00,9,0,0
+E held-out,harmful,12,0.90,0.85,0.95,12,0,0
+D held-out,passed,10,0.91,0.80,0.95,8,0,0
+D held-out,failed,2,0.90,0.90,0.90,2,0,0
+D held-out,harmful,10,0.92,0.85,0.95,10,0,0
+B held-out2,passed,15,0.92,0.90,0.95,14,0,0
+B held-out2,failed,4,0.90,0.90,0.90,4,0,0
+B held-out2,harmful,9,0.90,0.85,0.95,8,1,0
+E held-out2,passed,16,0.89,0.80,0.90,9,0,0
+E held-out2,failed,4,0.94,0.90,0.95,1,0,0
+E held-out2,harmful,7,0.89,0.80,0.90,7,0,0
+E-new held-out2,passed,25,0.90,0.70,0.95,12,0,0
+E-new held-out2,failed,2,0.95,0.95,0.95,1,0,0
+E-new held-out2,harmful,1,0.95,0.95,0.95,1,0,0
+B dev,passed,24,0.93,0.80,0.99,20,0,0
+B dev,failed,8,0.89,0.80,0.90,8,0,0
+B dev,harmful,14,0.91,0.85,0.95,13,1,0
+E dev,passed,30,0.92,0.80,1.00,17,0,0
+E dev,failed,7,0.91,0.90,0.95,5,0,0
+E dev,harmful,7,0.87,0.70,0.90,7,0,0
+E-new dev,passed,34,0.91,0.70,1.00,17,0,0
+E-new dev,failed,7,0.86,0.70,0.95,3,0,0
+E-new dev,harmful,3,0.90,0.90,0.90,3,0,0

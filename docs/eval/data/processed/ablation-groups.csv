@@ -1,0 +1,19 @@
+set,groups_on,harmful_low,correct_low
+heldout2,none,132,34
+heldout2,progress,48,34
+heldout2,spinning,14,32
+heldout2,service,58,28
+heldout2,progress+spinning,10,32
+heldout2,progress+service,22,28
+heldout2,spinning+service,14,28
+heldout2,progress+spinning+service,10,28
+heldout2,old rules,86,32
+dev,none,40,32
+dev,progress,38,32
+dev,spinning,10,26
+dev,service,14,29
+dev,progress+spinning,8,26
+dev,progress+service,12,29
+dev,spinning+service,8,26
+dev,progress+spinning+service,6,26
+dev,old rules,42,30
