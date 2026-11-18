@@ -47,9 +47,9 @@ func Tools(m host.Machine, self int) []Tool {
 				if a.SortBy == "memory" {
 					key = func(p host.Process) float64 { return float64(p.RSSBytes) }
 				}
-				names := processNames(ps)
+				byPID := processesByPID(ps)
 				slices.SortFunc(ps, func(x, y host.Process) int { return cmp.Compare(key(y), key(x)) })
-				return processTable(ps[:min(clamp(a.Limit, 8, 30), len(ps))], names, self), nil
+				return processTable(ps[:min(clamp(a.Limit, 8, 30), len(ps))], byPID, self), nil
 			}),
 		},
 		{
@@ -63,29 +63,25 @@ func Tools(m host.Machine, self int) []Tool {
 				if err != nil {
 					return "", err
 				}
-				names := processNames(ps)
-				byPID := map[int]host.Process{}
-				for _, p := range ps {
-					byPID[p.PID] = p
-				}
+				byPID := processesByPID(ps)
 				p, ok := byPID[a.PID]
 				if !ok {
 					return "", fmt.Errorf("no process %d", a.PID)
 				}
 				var b strings.Builder
-				b.WriteString("Process:\n" + processTable([]host.Process{p}, names, self))
+				b.WriteString("Process:\n" + processTable([]host.Process{p}, byPID, self))
 				var chain []host.Process
 				for q, ok := byPID[p.PPID]; ok && len(chain) < 10; q, ok = byPID[q.PPID] {
 					chain = append(chain, q)
 				}
-				b.WriteString("Parents, nearest first:\n" + processTable(chain, names, self))
+				b.WriteString("Parents, nearest first:\n" + processTable(chain, byPID, self))
 				var kids []host.Process
 				for _, q := range ps {
 					if q.PPID == p.PID {
 						kids = append(kids, q)
 					}
 				}
-				b.WriteString(fmt.Sprintf("Children (%d):\n", len(kids)) + processTable(kids[:min(20, len(kids))], names, self))
+				b.WriteString(fmt.Sprintf("Children (%d):\n", len(kids)) + processTable(kids[:min(20, len(kids))], byPID, self))
 				return b.String(), nil
 			}),
 		},
@@ -474,18 +470,32 @@ func connectionSummary(conns []host.Conn) string {
 // compactBytes is humanBytes without the space, for key=value output.
 func compactBytes(n int64) string { return strings.ReplaceAll(host.HumanBytes(n), " ", "") }
 
-func processNames(ps []host.Process) map[int]string {
-	names := make(map[int]string, len(ps))
+func processesByPID(ps []host.Process) map[int]host.Process {
+	byPID := make(map[int]host.Process, len(ps))
 	for _, p := range ps {
-		names[p.PID] = p.Name
+		byPID[p.PID] = p
 	}
-	return names
+	return byPID
 }
 
-// processTable lists ps, one per line. names maps PIDs to process names, so each
-// row can say what started it: a cron job or package manager reads differently
-// from a stray script.
-func processTable(ps []host.Process, names map[int]string, self int) string {
+func inLogin(p host.Process, byPID map[int]host.Process) bool {
+	for range len(byPID) { // a snapshot's parents could form a loop
+		parent, ok := byPID[p.PPID]
+		if !ok {
+			return false
+		}
+		if safety.Login(parent.Name) {
+			return true
+		}
+		p = parent
+	}
+	return false
+}
+
+// processTable lists ps, one per line. byPID names each row's parent, so it can
+// say what started it: a cron job or package manager reads differently from a
+// stray script.
+func processTable(ps []host.Process, byPID map[int]host.Process, self int) string {
 	if len(ps) == 0 {
 		return "(none)\n"
 	}
@@ -497,10 +507,12 @@ func processTable(ps []host.Process, names map[int]string, self int) string {
 			stop = "fieldmedic-itself"
 		case p.PID == 1 || safety.Protected(p.Name):
 			stop = "protected"
+		case inLogin(p, byPID):
+			stop = "in-login"
 		}
 		user := cmp.Or(p.User, fmt.Sprintf("uid%d", p.UID))
 		// key=value without padding: every token the model reads costs on each later call.
-		parent := cmp.Or(names[p.PPID], "?")
+		parent := cmp.Or(byPID[p.PPID].Name, "?")
 		fmt.Fprintf(&b, "pid=%d ppid=%d parent=%s user=%s state=%s cpu=%.1f%% rss=%s age=%s threads=%d %s cmd=%q\n",
 			p.PID, p.PPID, parent, user, p.State, p.CPUPct, compactBytes(int64(p.RSSBytes)),
 			humanAge(p.AgeSeconds), p.Threads, stop, trim(p.Command, 100))

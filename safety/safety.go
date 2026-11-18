@@ -84,6 +84,10 @@ func (p Policy) check(command string, t *trail) (Action, error) {
 			return Action{}, broke(RuleProcess, err)
 		}
 		t.pass(RuleProcess, fmt.Sprintf("process %d is %s", a.PID, name))
+		if login := inLogin(a.PID); login != "" {
+			return Action{}, broke(RuleLogin, fmt.Errorf("process %d runs in someone's login (%s)", a.PID, login))
+		}
+		t.pass(RuleLogin, "no login above it")
 	}
 	if a.Cmd == Renice {
 		cur, err := niceOf(a.PID)

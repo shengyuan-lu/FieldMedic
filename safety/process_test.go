@@ -11,7 +11,14 @@ import (
 	"testing"
 )
 
+func skipInLogin(t *testing.T) {
+	if login := inLogin(os.Getpid()); login != "" {
+		t.Skipf("run from a login (%s), so its children are protected", login)
+	}
+}
+
 func TestKill(t *testing.T) {
+	skipInLogin(t)
 	child := exec.Command("sleep", "30")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
@@ -36,6 +43,7 @@ func TestKill(t *testing.T) {
 }
 
 func TestReniceIoniceAndForceKill(t *testing.T) {
+	skipInLogin(t)
 	child := exec.Command("sleep", "30")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)

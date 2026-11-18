@@ -295,9 +295,10 @@ The only commands that will run:
 Stopping a process ends its work, and busy is not broken: real work such as a package update, backup, build or
 cron task is often heavy for minutes, then finishes. Compare a process's age with how long the alert has lasted,
 and look at its parent to see what started it. Stop a process that is misbehaving: looping without progress,
-leaking, runaway or abandoned. A system job that will finish on its own, or a service people depend on, is not
-fair game: escalate and say why. Lowering its priority with renice or ionice lets it finish without starving the
-rest, but its usage stays high until then, so the alert does too. Deleting data is permanent and nothing stops you, so remove or empty only
+leaking, runaway or abandoned. A system job that will finish on its own, a service people depend on, or a process
+marked "in-login", which someone started from their SSH or console session, is not fair game: escalate and say
+why. Lowering its priority with renice or ionice lets it finish without starving the rest, but its usage stays
+high until then, so the alert does too. Deleting data is permanent and nothing stops you, so remove or empty only
 files whose loss costs nothing, such as a runaway log, a cache or a leftover temporary file, never configuration,
 programs, databases or a service's working data. Prefer truncate for a log that is still open.
 If the cause is unclear or no allowed command fixes it, escalate.

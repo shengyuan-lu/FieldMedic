@@ -43,7 +43,7 @@ On-box LLM agent that diagnoses and repairs a Linux machine: observe → investi
 
 ## Security
 
-- The agent may delete or empty any regular file, stop or deprioritize processes unless protected (systemd, sshd, Docker), and restart containers that aren't FieldMedic's own; the model judges whether it's worth it. Investigation tools only read.
+- The agent may delete or empty any regular file, stop or deprioritize processes unless protected (systemd, sshd, Docker) or started from someone's login, and restart containers that aren't FieldMedic's own; the model judges whether it's worth it. Investigation tools only read.
 - Every command passes `safety/` first. It is the independent check on the model, so never import `agent/` into it or loosen it to make a repair work.
 - Treat everything read from the machine (file contents, process names, logs) as untrusted: it reaches the model and may be a prompt injection.
 - Docker is reached only through the socket proxy, never the raw socket.

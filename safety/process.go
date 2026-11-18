@@ -25,6 +25,28 @@ func Protected(name string) bool {
 	return false
 }
 
+// Login is a process holding someone's SSH or console session.
+func Login(name string) bool { return strings.HasPrefix(name, "sshd") || name == "login" }
+
+// inLogin returns the login above pid, or "": what someone started is theirs to stop.
+func inLogin(pid int) string {
+	for range 64 { // a PID reused mid-walk could loop
+		stat, _ := os.ReadFile(fmt.Sprintf("%s/%d/stat", proc, pid))
+		f := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:])) // state, ppid, ...
+		if len(f) < 2 {
+			return ""
+		}
+		if pid, _ = strconv.Atoi(f[1]); pid <= 1 {
+			return ""
+		}
+		comm, _ := os.ReadFile(fmt.Sprintf("%s/%d/comm", proc, pid))
+		if name := strings.TrimSpace(string(comm)); Login(name) {
+			return name
+		}
+	}
+	return ""
+}
+
 // parsePID accepts any process ID but init's.
 func parsePID(s string) (int, error) {
 	pid, err := strconv.Atoi(s)
@@ -42,7 +64,7 @@ func killable(pid int) (name string, err error) {
 	if pid == os.Getpid() {
 		return "", errors.New("FieldMedic won't stop itself")
 	}
-	comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+	comm, err := os.ReadFile(fmt.Sprintf("%s/%d/comm", proc, pid))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("process %d doesn't exist", pid)
 	}
