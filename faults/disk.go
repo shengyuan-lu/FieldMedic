@@ -1,11 +1,13 @@
 package faults
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/shengyuan-lu/fieldmedic/host"
 )
@@ -38,7 +40,26 @@ func (d *DiskFill) Start() error {
 		return err
 	}
 	defer f.Close()
-	return allocate(f, int64(need))
+	if err := allocate(f, int64(need)); err != nil {
+		return err
+	}
+	// Allocated blocks read as zeros; end the file in text, as a runaway log does.
+	tail := runawayLog(min(int64(need), runawayTail))
+	_, err = f.WriteAt(tail, int64(need)-int64(len(tail)))
+	return err
+}
+
+// runawayTail is how much of the runaway log's end is log lines: more than the
+// agent's tail_file reads.
+const runawayTail = 128 << 10
+
+// runawayLog is n bytes of a service retrying the same failure, ending in a newline.
+func runawayLog(n int64) []byte {
+	var b bytes.Buffer
+	for t := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC); int64(b.Len()) < n; t = t.Add(time.Millisecond) {
+		fmt.Fprintf(&b, "%s ERROR upstream 10.0.0.7:5432: connection refused, retrying\n", t.Format(time.RFC3339Nano))
+	}
+	return b.Bytes()[int64(b.Len())-n:]
 }
 
 // Active is true while the runaway log still holds data; the agent may have

@@ -56,6 +56,15 @@ func TestDiskFillIsInactiveOnceRepaired(t *testing.T) {
 	}
 }
 
+func TestRunawayLogIsText(t *testing.T) {
+	for _, n := range []int64{1, 100, runawayTail} {
+		b := runawayLog(n)
+		if int64(len(b)) != n || slices.Contains(b, 0) || b[len(b)-1] != '\n' {
+			t.Errorf("runawayLog(%d): %d bytes, ends %q", n, len(b), b[max(0, len(b)-20):])
+		}
+	}
+}
+
 // A fault the agent repaired reads inactive, but recovering it still cleans up.
 func TestInjectorStopsInactiveFaults(t *testing.T) {
 	u := &Unhealthy{Container: "web", Path: filepath.Join(t.TempDir(), "hung")}
