@@ -13,7 +13,7 @@ docker images --format '{{.Repository}}:{{.Tag}}' |
   xargs -r docker rmi -f >/dev/null
 
 rm -rf /var/lib/fieldmedic
-rm -f /usr/local/bin/fieldmedic /etc/logrotate.d/fieldmedic
+rm -f /usr/local/bin/fieldmedic
 if id fieldmedic &>/dev/null; then
   userdel -r fieldmedic
 fi

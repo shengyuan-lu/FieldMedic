@@ -25,6 +25,7 @@ ssh "$root" 'bash -s' <scripts/bootstrap.sh | tail -1 # clones the repo now that
 echo "== runtime config"
 {
   echo "GROQ_API_KEY=$GROQ_API_KEY"
+  echo "FIELDMEDIC_ROUTING=risk"
   for v in FIELDMEDIC_ALERT_WEBHOOK FIELDMEDIC_HEARTBEAT_URL; do
     if [[ -n ${!v:-} ]]; then echo "$v=${!v}"; fi
   done
