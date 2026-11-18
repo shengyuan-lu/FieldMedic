@@ -199,3 +199,34 @@ func TestFieldMedicsOwnProcessesAreProtected(t *testing.T) {
 		t.Errorf("without Docker access there's nothing to check: %v", err)
 	}
 }
+
+func TestInLogin(t *testing.T) {
+	proc = t.TempDir()
+	t.Cleanup(func() { proc = "/proc" })
+	// 40 and 41 are each other's parent, as a reused PID could make them.
+	for pid, p := range map[int]struct {
+		comm string
+		ppid int
+	}{
+		800: {"sshd", 1}, 810: {"sshd-session", 800}, 820: {"bash", 810}, 830: {"node", 820},
+		700: {"login", 1}, 720: {"bash", 700},
+		900: {"python3", 1}, 40: {"a", 41}, 41: {"b", 40},
+	} {
+		dir := filepath.Join(proc, strconv.Itoa(pid))
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "comm"), []byte(p.comm+"\n"), 0o644)
+		os.WriteFile(filepath.Join(dir, "stat"), []byte(strconv.Itoa(pid)+" ("+p.comm+") S "+strconv.Itoa(p.ppid)+" 0 0"), 0o644)
+	}
+	for pid, want := range map[int]string{830: "sshd-session", 820: "sshd-session", 720: "login", 900: "", 40: "", 12345: ""} {
+		if got := inLogin(pid); got != want {
+			t.Errorf("inLogin(%d) = %q, want %q", pid, got, want)
+		}
+	}
+	for cmd, want := range map[string]bool{"kill 830": false, "ionice -c 3 -p 720": false, "kill 900": true} {
+		verdicts := Policy{}.Explain(cmd)
+		last := verdicts[len(verdicts)-1]
+		if last.Rule != RuleLogin || last.Passed != want {
+			t.Errorf("%s: %+v, want %s passed=%v", cmd, last, RuleLogin, want)
+		}
+	}
+}

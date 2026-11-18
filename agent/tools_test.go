@@ -381,3 +381,32 @@ func TestPressureOnlyWithPSI(t *testing.T) {
 		t.Fatal("offered the pressure tool on a kernel without PSI")
 	}
 }
+
+func TestInLoginLabel(t *testing.T) {
+	m := &host.Snapshot{Procs: []host.Process{
+		{PID: 1, Name: "systemd"},
+		{PID: 800, PPID: 1, Name: "sshd"},
+		{PID: 810, PPID: 800, Name: "sshd-session"},
+		{PID: 820, PPID: 810, Name: "bash"},
+		{PID: 830, PPID: 820, Name: "node", CPUPct: 80},
+		{PID: 900, PPID: 1, Name: "python3", CPUPct: 70},
+	}}
+	for _, tl := range Tools(m, 950) {
+		if tl.Name != "list_processes" {
+			continue
+		}
+		out, err := tl.Run(context.Background(), json.RawMessage(`{"sort_by":"cpu"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := lines(out)
+		if !strings.Contains(got[0], "pid=830 ") || !strings.Contains(got[0], " in-login ") {
+			t.Errorf("login child not marked in-login: %s", got[0])
+		}
+		if !strings.Contains(got[1], "pid=900 ") || !strings.Contains(got[1], " may-stop ") {
+			t.Errorf("service child not may-stop: %s", got[1])
+		}
+		return
+	}
+	t.Fatal("no list_processes tool")
+}

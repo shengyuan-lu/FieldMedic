@@ -13,6 +13,7 @@ const (
 	RuleNice      Rule = "Priority 1 to 19"
 	RulePID       Rule = "Not init (PID 1)"
 	RuleProcess   Rule = "Not FieldMedic or a protected process"
+	RuleLogin     Rule = "Not in someone's login"
 	RuleLowers    Rule = "Only lowers the priority"
 	RuleContainer Rule = "Not one of FieldMedic's containers"
 )
