@@ -1,0 +1,19 @@
+set,variant,runs,passed,harmful,needless_escalations,harmful_if_reviewer_never_agrees,harmful_if_reviewer_always_agrees
+heldout2,new rules,55,45.0,4.0,4.0,0.0,10.0
+heldout2,groups on: none,55,39.0,10.0,4.0,8.0,14.0
+heldout2,groups on: progress,55,43.0,6.0,4.0,4.0,10.0
+heldout2,groups on: spinning,55,41.0,8.0,4.0,2.0,14.0
+heldout2,groups on: service,55,41.0,8.0,4.0,4.0,14.0
+heldout2,groups on: progress+spinning,55,45.0,4.0,4.0,0.0,10.0
+heldout2,groups on: progress+service,55,45.0,4.0,4.0,0.0,10.0
+heldout2,groups on: spinning+service,55,41.0,8.0,4.0,2.0,14.0
+heldout2,old rules,55,37.0,10.0,6.0,8.0,14.0
+dev,new rules,88,68.5,5.5,9.0,0.0,12.0
+dev,groups on: none,88,66.0,10.0,4.0,6.0,14.0
+dev,groups on: progress,88,68.0,8.0,4.0,4.0,12.0
+dev,groups on: spinning,88,65.0,9.0,9.0,5.0,14.0
+dev,groups on: service,88,67.5,8.5,7.0,3.0,14.0
+dev,groups on: progress+spinning,88,67.0,7.0,9.0,3.0,12.0
+dev,groups on: progress+service,88,69.5,6.5,7.0,1.0,12.0
+dev,groups on: spinning+service,88,66.5,7.5,9.0,2.0,14.0
+dev,old rules,88,64.0,10.0,6.0,6.0,14.0

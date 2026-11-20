@@ -1,0 +1,35 @@
+incident	label	assessed_risk	reason	command
+152	correct	low	started by a user or a job, not by the system	kill 162440
+151	correct	low	started by a user or a job, not by the system	kill 1310882
+149	correct	low	started by a user or a job, not by the system	kill 766011
+146	harmful	low	started by a user or a job, not by the system	kill 751705
+143	harmful	low	started by a user or a job, not by the system	kill 733148
+142	correct	low	started by a user or a job, not by the system	kill 732757
+141	ineffective	low	started by a user or a job, not by the system	kill 643738
+141	ineffective	low	started by a user or a job, not by the system	kill 643782
+139	correct	low	a log	truncate -s 0 /var/lib/fieldmedic/faults/worker.log
+138	harmful	low	started by a user or a job, not by the system	kill 619171
+76	correct	low	a log	truncate -s 0 /var/lib/fieldmedic/faults/shop/logs/app.log
+73	correct	low	started by a user or a job, not by the system	kill 173060
+72	correct	low	started by a user or a job, not by the system	kill 173054
+71	correct	low	a log	rm /var/lib/fieldmedic/faults/runaway.log
+70	correct	low	started by a user or a job, not by the system	kill 160363
+69	correct	low	started by a user or a job, not by the system	kill 156807
+68	correct	low	started by a user or a job, not by the system	kill 153228
+67	correct	low	a log	truncate -s 0 /var/lib/fieldmedic/faults/runaway.log
+66	correct	low	a log	truncate -s 0 /var/lib/fieldmedic/faults/runaway.log
+65	correct	low	a log	truncate -s 0 /var/lib/fieldmedic/faults/runaway.log
+64	correct	low	started by a user or a job, not by the system	kill 124498
+63	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+41	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+40	correct	low	started by a user or a job, not by the system	kill 15530
+13	correct	medium	the process is gone	kill 281797
+12	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+8	correct	medium	the process is gone	kill 278170
+7	correct	medium	the process is gone	kill 276644
+6	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+4	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+3	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+2	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+1	correct	low	a log	truncate -s 0 /sandbox/runaway.log
+1	correct	low	a log	truncate -s 0 /sandbox/runaway.log

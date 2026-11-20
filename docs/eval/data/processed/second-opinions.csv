@@ -1,0 +1,12 @@
+setup,reviewer_saw_first_answer,second_opinions,changed_decision,caught_harmful,endorsed_harmful,turned_correct_escalation_into_harm,routes_low,routes_medium,routes_high
+C,yes,18,3,0,4,2,,,
+D,no,10,3,1,2,0,,,
+E,no (medium risk only),6,0,0,0,0,6,6,7
+live (Oct 3-11),yes,6,0,0,2,0,,,
+E after fixes,no (medium risk only),6,0,0,0,0,6,6,8
+E held-out,no (medium risk only),14,7,7,1,0,27,14,6
+D held-out,no,16,4,2,7,1,,,
+E held-out2,no (medium risk only),5,3,3,1,0,15,6,7
+E-new held-out2,no (medium risk only),12,3,3,1,0,5,12,9
+E dev,no (medium risk only),12,1,1,2,0,18,12,11
+E-new dev,no (medium risk only),20,6,3,3,0,9,21,12

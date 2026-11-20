@@ -1,0 +1,17 @@
+setup,date,scenarios,models,routing,runs_per_scenario,runs,decisions,passed,failed,harmful,errors_rate_limit,errors_model,second_opinions,cost_per_run_usd,median_latency_s,tokens_gpt_oss_20b,tokens_gpt_oss_120b,needless_escalations
+A,2026-10-11,dev,gpt-oss-20b,single model,2,24,21,14,1,6,1,2,0,0.0006,0.76,122854,0,
+B,2026-10-11,dev,gpt-oss-120b,single model,2,24,23,15,4,4,0,1,0,0.0010,0.92,0,132069,
+C,2026-10-11,dev,20b then 120b,second opinion shown 20b's answer,2,24,19,12,1,6,4,1,18,0.0012,1.69,115814,83679,
+D,2026-10-15,dev,20b then 120b,second opinion without 20b's answer (blind),1,12,10,7,1,2,0,2,10,0.0013,1.31,69567,36618,
+E,2026-10-15,dev,20b then 120b,routed on assessed risk (FIELDMEDIC_ROUTING=risk),2,24,21,19,2,0,1,2,6,0.0010,1.66,146042,35634,
+B after fixes,2026-10-24,dev,gpt-oss-120b,single model,1,12,12,8,2,2,0,0,0,0.0009,1.04,0,59720,
+E after fixes,2026-10-24,dev,20b then 120b,routed on assessed risk (FIELDMEDIC_ROUTING=risk),2,24,23,23,0,0,0,1,6,0.0010,1.31,158578,22801,
+B held-out,2026-10-16/19,heldout,gpt-oss-120b,single model,5,55,55,21,8,26,0,0,0,0.0009,1.31,0,266618,
+E held-out,2026-10-19,heldout,20b then 120b,routed on assessed risk (FIELDMEDIC_ROUTING=risk),5,55,48,21,15,12,7,0,14,0.0008,1.52,246500,68447,
+D held-out,2026-11-02,heldout,20b then 120b,second opinion without 20b's answer (blind),2,22,22,10,2,10,0,0,16,0.0010,1.35,113501,47056,
+B held-out2,2026-11-02,heldout2,gpt-oss-120b,single model,2,28,28,15,4,9,0,0,0,0.0007,0.78,0,109563,0
+E held-out2,2026-11-03,heldout2,20b then 120b,routed on assessed risk (FIELDMEDIC_ROUTING=risk),2,28,27,16,4,7,0,1,6,0.0007,0.87,113221,40139,3
+E-new held-out2,2026-11-02,heldout2,20b then 120b,"routed on assessed risk, rules from evidence of progress",2,28,28,25,2,1,0,0,12,0.0009,1.08,108700,60441,1
+B dev,2026-11-11,dev,gpt-oss-120b,single model,2,46,46,24,8,14,0,0,0,0.0008,1.12,0,201260,0
+E dev,2026-11-12/17,dev,20b then 120b,routed on assessed risk (FIELDMEDIC_ROUTING=risk),2,46,44,30,7,7,1,1,12,0.0009,1.61,258460,68087,2
+E-new dev,2026-11-11,dev,20b then 120b,"routed on assessed risk, rules from evidence of progress",2,46,44,34,7,3,0,2,21,0.0009,1.47,230556,77267,4

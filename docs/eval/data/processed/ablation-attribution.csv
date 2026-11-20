@@ -1,0 +1,13 @@
+set,rule,alone_harmful_low_prevented,alone_correct_low_lost,removed_harmful_low_added,removed_correct_low_gained,shapley_harmful_low_prevented,shapley_correct_low_lost
+heldout2,children,56,0,4,0,22.3,0.0
+heldout2,clients,30,0,0,0,13.5,0.0
+heldout2,service,74,6,0,4,27.8,4.7
+heldout2,writes,20,2,6,0,10.8,0.7
+heldout2,cpu,108,2,6,0,47.5,0.7
+heldout2,unreadable,0,0,0,0,0.0,0.0
+dev,children,2,0,2,0,2.0,0.0
+dev,clients,0,0,0,0,0.0,0.0
+dev,service,26,3,2,0,12.7,1.2
+dev,writes,14,4,0,0,5.7,1.7
+dev,cpu,18,4,2,0,8.7,1.7
+dev,unreadable,8,2,2,1,5.0,1.5
