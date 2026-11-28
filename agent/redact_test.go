@@ -5,7 +5,7 @@ import "testing"
 func TestRedact(t *testing.T) {
 	for in, want := range map[string]string{
 		`cmd="/srv/app --api-key=gsk_abcdEFGH12345678"`:             `cmd="/srv/app --api-key=[redacted]"`,
-		`RESEND=re_H7bpD75L_FbB6KvUr8AY1NQ58to5htzbH sent`:          `RESEND=re_[redacted] sent`,
+		`RESEND=re_EXAMPLE_notARealKey00 sent`:                      `RESEND=re_[redacted] sent`,
 		`Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def`:        `Authorization: Bearer [redacted]`,
 		`DB_PASSWORD=hunter2hunter2 next`:                           `DB_PASSWORD=[redacted] next`,
 		`"client_secret": "abc123xyz"`:                              `"client_secret": "[redacted]"`,
