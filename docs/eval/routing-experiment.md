@@ -1,6 +1,6 @@
 # Can FieldMedic trust a model's judgement? An evaluation of model routing, self-assessment and second opinions
 
-*Shengyuan Lu, Angela Hu. CS 329M, October–November 2026. Runs on Oct 11, 15, 16, 19 and 24 and Nov 2, 3, 11, 12 and 17, 2026; data in [`data/`](data/).*
+*Shengyuan Lu, Angela Hu. October–November 2026. Runs on Oct 11, 15, 16, 19 and 24 and Nov 2, 3, 11, 12 and 17, 2026; data in [`data/`](data/).*
 
 ## 1. Summary
 
