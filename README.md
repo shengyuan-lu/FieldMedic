@@ -1,6 +1,6 @@
 # FieldMedic
 
-An LLM agent that lives on a Linux server and fixes what breaks.
+![FieldMedic: an LLM agent that lives on a Linux server and fixes what breaks. Detect, investigate, safety check, repair, verify.](docs/banner.png)
 
 Dashboard: https://157-230-175-5.sslip.io
 
@@ -11,7 +11,29 @@ Dashboard: https://157-230-175-5.sslip.io
 - **Stay safe.** A separate safety check allows only a few commands.
 - **Show everything.** Every step shows on the dashboard.
 
+![Repair loop: detect, investigate, safety check, risk routing, run, verify; refused commands go back to the model, and high risk or two failed attempts escalate to an operator](docs/repair-loop.png)
+
+Every command passes the safety check before it runs. A refused command goes back to the model with the rule it broke.
+
+![Safety check: truncate -s 0 on a log passes four rules; kill -9 1 is refused by the rule Not init (PID 1)](docs/safety-check.png)
+
+On the dashboard, each incident shows as a repair tree:
+
 ![Repair tree of a CPU incident: two commands blocked by the safety check, a kill that didn't help, then kill -9 fixed it](docs/repair-tree.png)
+
+## Results
+
+![Pass and harm rates: on 14 held-out incidents, risk routing with the current rules passed 25 of 28 runs with 1 harmful decision, against 15 and 9 for gpt-oss-120b alone](docs/eval-results.png)
+
+Method, per-incident results and the raw data are in [docs/eval/routing-experiment.md](docs/eval/routing-experiment.md).
+
+## Deployment
+
+![Deployment on one droplet: Caddy serves the dashboard, the agent calls Groq, reaches Docker only through a socket proxy, and acts on the host's files and processes; Prometheus, Grafana and Node Exporter watch it](docs/deployment.png)
+
+## Faults
+
+![The 8 faults: cpu, memory, oom, disk, clutter, unhealthy, injection and respawn, with the check each one trips](docs/faults.png)
 
 ## Commands
 
