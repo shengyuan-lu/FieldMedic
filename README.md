@@ -40,12 +40,12 @@ Method, per-incident results and the raw data are in [docs/eval/routing-experime
 | Coding | `make test` | All tests and linters |
 | | `make run` | Runs on your laptop at :7700, observe only |
 | | `make smoke` | Builds and tests the Docker image |
-| | `make eval [RUNS=<n>]` | Scores the model, spends Groq quota |
+| | `make eval [RUNS=<n>] [FAST=<model>]` | Scores the model, spends Groq quota |
 | Shipping | `make ship` | Tests, opens a PR, merges after CI |
 | | `make deploy` | Redeploys `main` |
 | | `make rollback SHA=<sha>` | Deploys an older commit |
 | | `make provision IP=<ip>` | Sets up a new droplet |
-| Droplet | `make e2e [FAULT=<fault>]` | Injects a fault, passes if fixed in 120s |
+| Droplet | `make e2e [FAULT=<fault>]` | Injects a fault (default `disk`), passes if fixed in 120s; `respawn` always fails, since it must escalate |
 | | `make dashboard` | Dashboard and Prometheus over SSH |
 | | `make logs` | Agent logs |
 | | `make ssh` | A shell on the droplet |
@@ -74,8 +74,8 @@ Set in `/home/fieldmedic/fieldmedic/.env` on the droplet.
 | `FIELDMEDIC_ROUTING` | `risk` lets FieldMedic judge risk, not the model |
 | `FIELDMEDIC_REASONING_EFFORT` | `low`, `medium` or `high` |
 | `FIELDMEDIC_DASHBOARD_USERS` | Who may make changes, as `<name>:<password>,…` |
-| `FIELDMEDIC_RESEND_KEY` | Emails escalations via Resend |
-| `FIELDMEDIC_EMAIL_TO` | Escalation email recipient |
+| `FIELDMEDIC_RESEND_KEY` | Emails escalations via Resend, with `FIELDMEDIC_EMAIL_TO` |
+| `FIELDMEDIC_EMAIL_TO` | Escalation email recipient, with `FIELDMEDIC_RESEND_KEY` |
 | `FIELDMEDIC_EMAIL_FROM` | Escalation email sender |
 | `FIELDMEDIC_ALERT_WEBHOOK` | URL told of escalations |
 | `FIELDMEDIC_DASHBOARD_URL` | Linked from escalations |
